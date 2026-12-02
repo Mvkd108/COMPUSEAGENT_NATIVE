@@ -39,3 +39,4 @@ $RECYCLE.BIN/
 *.code-workspace
 __pycache__/
 *.pyc
+target/

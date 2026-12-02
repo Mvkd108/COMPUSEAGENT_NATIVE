@@ -1,0 +1,26 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+
+[workspace.dependencies]
+compuse-contracts = { path = "crates/compuse-contracts" }
+compuse-requests = { path = "crates/compuse-requests" }
+compuse-protocol = { path = "crates/compuse-protocol" }
+prost = "0.14.6"
+prost-types = "0.14.6"
+prost-build = "0.14.6"
+protoc-bin-vendored = "3.3.0"
+uuid = { version = "1.29.3", features = ["v4"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
