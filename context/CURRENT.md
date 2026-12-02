@@ -1,6 +1,9 @@
 # Current state
 
-Last updated: 2026-12-02 (rules and ADRs added; see `context/sessions/2026-12-02-rules.md`)
+Last updated: 2026-12-02. Rules and ADRs were added, and M001–M003 were ported to
+Rust; see `context/sessions/2026-12-02-rules.md` and
+`context/sessions/2026-12-02-rust-port.md`. The C# sections below are history.
+The live implementation is the Cargo workspace under `crates/`.
 
 ## M001 — Repository bootstrap and executable contract foundation
 

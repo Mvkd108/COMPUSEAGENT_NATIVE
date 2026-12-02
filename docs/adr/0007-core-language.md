@@ -1,6 +1,6 @@
 # 0007. Core implementation language: Rust
 
-- Status: Proposed, awaiting owner approval
+- Status: Accepted (owner approval, 2026-12-02)
 - Date: 2026-12-02
 - Governs: the runtime, the platform backends, the CLI, the MCP server, and the native ABI
 
@@ -12,7 +12,7 @@ Most of an agent's wall-clock latency comes from model round trips and accessibi
 
 Prior art: the closest projects, Vercel Labs agent-desktop and Terminator (mediar-ai), are Rust accessibility-tree automation layers. The first is reported to run on macOS, Windows, and Linux. The second is Windows-first, with experimental macOS support. See `docs/research/open-source-computer-use.md`.
 
-## Decision (proposed)
+## Decision
 
 - Write the runtime, platform backends, CLI, and MCP server in Rust: one codebase, one static binary per platform.
 - Windows backend: the `windows` crate (Microsoft's official bindings) for UI Automation through COM, using cache requests for batched property fetches, and `SendInput` for input.
@@ -26,6 +26,18 @@ Prior art: the closest projects, Vercel Labs agent-desktop and Terminator (media
 - One implementation for both platforms, with no runtime to install and a fast cold start.
 - UI Automation work in Rust is less ergonomic than FlaUI in C#. Hand-written COM wrappers are needed.
 - The Muesli C# safety logic is ported rather than reused directly.
+
+## Port of M001–M003 (done 2026-12-02)
+
+- The crates `compuse-contracts`, `compuse-requests`, and `compuse-protocol` replace `Compuse.Contracts`, `Compuse.Requests`, and `Compuse.Protocol`. The Rust encoders reproduce both C# canonical wire vectors byte for byte, and the C# projects were then deleted. Git history keeps them.
+- States the C# types rejected at runtime cannot be represented in Rust:
+  - `UtcInstant` replaces `DateTimeOffset`. It is UTC-only, at 100-nanosecond precision, for years 1 to 9999.
+  - The enums have no unspecified member.
+  - `OperationResult` stores its outcome detail as one enum, so an outcome cannot be paired with the wrong detail.
+- Text limits stay in UTF-16 code units. Duplicate-source detection keeps .NET `OrdinalIgnoreCase` semantics: per-character simple uppercasing, under which `ß` and `SS` stay distinct.
+- Unverified: Rust `char::is_whitespace` (the Unicode `White_Space` property) is assumed to match .NET `char.IsWhiteSpace` for every character. The two were not compared exhaustively.
+- Protobuf types are generated at build time by `prost-build`, with `protoc-bin-vendored`, into `target/`. Generated code is not committed.
+- The M001 JSON converter became `OperationOutcome::token` and `FromStr`. ProtoJSON was never an external contract.
 
 ## Alternatives considered
 

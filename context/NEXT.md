@@ -1,11 +1,11 @@
 # Next steps
 
-0. Owner decision on `docs/adr/0007-core-language.md` (Rust core). If
-   accepted: port the M001–M003 contracts to Rust with `prost`, carrying the
-   canonical wire vectors over as golden tests, then retire the .NET projects.
-   M003 review (step 1) still applies to the C# reference implementation.
-
-1. Independently review the M003 working tree against the actual diff and
+0. Done 2026-12-02: ADR 0007 accepted; M001–M003 ported to Rust and the C#
+   projects retired. Next module: the platform-neutral agent core (crate
+   `compuse-agent`), which brings Muesli's computer-use safety loop over with
+   the fixes listed in `docs/research/open-source-computer-use.md`, plus the
+   benchmark harness that `docs/performance.md` requires.
+1. (Historical, C#) Independently review the M003 working tree against the actual diff and
    rerun verification. Do not treat the implementer report as approval.
 2. After `APPROVED`, commit M003 as a clean follow-up to
    `0d8e66d538d019237268549c80bcdec753b9b9dd`. Do not include `bin/`, `obj/`,

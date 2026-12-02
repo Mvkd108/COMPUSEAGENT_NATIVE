@@ -16,15 +16,13 @@ as a mouse gesture.
 
 ## Settled stack
 
-- Under review: Rust for the runtime and backends (`docs/adr/0007-core-language.md`).
-- C# / .NET 10 for contracts, runtime, routing, policy, CLI, diagnostics, and
-  managed tests.
-- A later narrow C++/WinRT component only where native COM/OLE/Shell is
-  justified.
-- Protobuf binary package `compuse.v1` is the canonical external result
-  contract.
-- The native boundary will be a private, versioned C ABI. That ABI is not
-  defined yet.
+- Rust for contracts, runtime, platform backends, policy, CLI, MCP server,
+  and diagnostics (`docs/adr/0007-core-language.md`).
+- Windows backend: UI Automation over COM through the `windows` crate.
+  macOS backend: AX through `objc2`.
+- Protobuf binary package `compuse.v1` is the canonical external contract.
+- A C ABI will expose the core to other languages. That ABI is not defined
+  yet.
 - Platforms: Windows and macOS (`docs/adr/0006-target-windows-and-macos.md`).
 
 ## Outcome vocabulary

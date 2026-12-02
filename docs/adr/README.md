@@ -10,7 +10,7 @@ Each ADR records one decision. The decision says what was chosen and what it gov
 | [0004](0004-performance-hill-climbing.md) | Measure and hill-climb performance | Accepted |
 | [0005](0005-learn-from-open-source.md) | Take what is good from open source, legally | Accepted; supersedes the 2026-08-15 "no CUA" decision |
 | [0006](0006-target-windows-and-macos.md) | Target Windows and macOS | Accepted |
-| [0007](0007-core-language.md) | Core implementation language: Rust | Proposed |
+| [0007](0007-core-language.md) | Core implementation language: Rust | Accepted |
 
 Decisions made before 2026-12-02 are in `context/DECISIONS.md` and remain in force unless an ADR supersedes them.
 
