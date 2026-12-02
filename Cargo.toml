@@ -13,12 +13,23 @@ compuse-contracts = { path = "crates/compuse-contracts" }
 compuse-requests = { path = "crates/compuse-requests" }
 compuse-protocol = { path = "crates/compuse-protocol" }
 compuse-agent = { path = "crates/compuse-agent" }
+compuse-windows = { path = "crates/compuse-windows" }
 prost = "0.14.6"
 prost-types = "0.14.6"
 prost-build = "0.14.6"
 protoc-bin-vendored = "3.3.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+windows = { version = "0.101.0", features = [
+  "Win32_Foundation",
+  "Win32_System_Com",
+  "Win32_System_Ole",
+  "Win32_System_Threading",
+  "Win32_System_Variant",
+  "Win32_UI_Accessibility",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+] }
 uuid = { version = "1.29.3", features = ["v4"] }
 
 [workspace.lints.rust]

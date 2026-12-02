@@ -13,6 +13,7 @@ Each ADR records one decision. The decision says what was chosen and what it gov
 | [0007](0007-core-language.md) | Core implementation language: Rust | Accepted |
 | [0008](0008-think-before-every-step.md) | Think before every step | Accepted |
 | [0009](0009-agent-engine.md) | Platform-neutral agent engine | Accepted |
+| [0010](0010-windows-backend.md) | Windows backend over UI Automation | Accepted |
 
 Decisions made before 2026-12-02 are in `context/DECISIONS.md` and remain in force unless an ADR supersedes them.
 

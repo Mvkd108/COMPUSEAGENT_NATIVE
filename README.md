@@ -1,6 +1,6 @@
 # CompuseAgent Native
 
-CompuseAgent Native is an open-source computer-use agent for Windows and macOS. It is written in Rust ([ADR 0007](docs/adr/0007-core-language.md)). The repository contains the typed contract foundation, its canonical Protobuf v1 result representation, the v1 `drop_files` request contract, and the platform-neutral agent engine ([ADR 0009](docs/adr/0009-agent-engine.md)). Platform backends (Windows UI Automation, macOS AX) and model providers come next.
+CompuseAgent Native is an open-source computer-use agent for Windows and macOS. It is written in Rust ([ADR 0007](docs/adr/0007-core-language.md)). The repository contains the typed contract foundation, its canonical Protobuf v1 result representation, the v1 `drop_files` request contract, the platform-neutral agent engine ([ADR 0009](docs/adr/0009-agent-engine.md)), and the Windows UI Automation backend ([ADR 0010](docs/adr/0010-windows-backend.md)). A model provider and the macOS backend come next.
 
 ## Repository rules
 
@@ -70,9 +70,11 @@ crates/compuse-contracts/    correlation ids, outcomes, evidence, results, UTC i
 crates/compuse-requests/     drop_files request, Windows path normalization
 crates/compuse-protocol/     generated compuse.v1 types and validating mappers
 crates/compuse-agent/        observe → plan → act → verify engine, policy, plan contract
+crates/compuse-windows/      Windows backend: UI Automation snapshot and actions, SendInput keys
 crates/compuse-bench/        benchmark harness writing perf/baseline.json
 perf/baseline.json
 docs/research/agent-engine.md
+docs/research/windows-backend.md
 scripts/comment_lint.py
 scripts/tests/
 ```
@@ -117,6 +119,22 @@ python3 -m unittest discover -s scripts/tests
 python3 scripts/comment_lint.py
 ```
 
-Expected: formatting and clippy report nothing, at least 108 Rust tests pass with none failing, 19 lint tests pass, and the comment ratchet reports `ok`. CI runs the Rust checks on Linux, Windows, and macOS.
+Expected: formatting and clippy report nothing, at least 117 Rust tests pass with none failing, 19 lint tests pass, and the comment ratchet reports `ok`. CI runs the Rust checks on Linux, Windows, and macOS.
 
 Performance: `cargo run --release -p compuse-bench` (see `docs/performance.md`).
+
+Windows backend cross-check from any OS (needs `rustup target add x86_64-pc-windows-msvc`):
+
+```bash
+cargo clippy -p compuse-windows --target x86_64-pc-windows-msvc --all-targets -- -D warnings
+```
+
+## Try it on Windows
+
+Print what the model would see for any window, and measure real observation latency:
+
+```powershell
+cargo run --release -p compuse-windows --example snapshot -- 3 20
+```
+
+Within 3 seconds, focus the window you want to inspect. The example prints the observation to stdout and `observe_ms` percentiles over 20 snapshots to stderr. A live test exists for interactive desktops: `cargo test -p compuse-windows -- --ignored`.

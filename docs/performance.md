@@ -60,6 +60,10 @@ Each metric runs 5 rounds of 2,000 iterations, after 200 warm-up iterations per 
 | plan parse, 3 actions (p50) | 4 µs | — | — |
 | two-step engine run, instant backend and planner (p50) | 193 µs | — | About 0.1 ms per step of engine overhead, against roughly 10 s per model call reported by UFO2 |
 
+## Measuring `observe_ms` on Windows
+
+`cargo run --release -p compuse-windows --example snapshot -- 3 20` takes 20 snapshots of the window focused within 3 seconds. It reports the p50, p95, and max of `observe_ms`, which covers UIA access, value reads, and the in-process walk, together with element and byte counts. There are no Windows measurements yet. When there are, record them per application (for example `notepad.exe`, `explorer.exe`, a Chromium browser) with the machine described, as for `perf/baseline.json`.
+
 ## First hill-climb target: request size
 
 At 14.9 KB per step for a 300-element window, request size is the metric furthest over budget. Candidate levers, none applied yet:

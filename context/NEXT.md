@@ -2,8 +2,10 @@
 
 0. Done 2026-12-02: Rust port (ADR 0007) and the platform-neutral engine
    `compuse-agent` (ADR 0009), with the benchmark harness and baseline. Next, in order:
-   a. Windows backend crate: UI Automation through the `windows` crate, using
-      cache requests and RuntimeId handles. Research the UIA COM APIs first.
+   a. Done 2026-12-02: Windows backend `compuse-windows` (ADR 0010), compile-
+      checked for x86_64-pc-windows-msvc and built and tested on CI's
+      windows-latest. Next for it: run the `snapshot` example on a real
+      desktop, record `observe_ms` per application, and run the ignored live test.
    b. Model provider crate: a `Planner` over the Anthropic Messages API, with
       prompt caching of `PLANNER_CONTRACT`. Read `docs` through the claude-api
       skill first.
