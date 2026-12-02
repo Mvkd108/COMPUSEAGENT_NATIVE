@@ -4,7 +4,7 @@ CompuseAgent Native is an open-source computer-use agent for Windows and macOS. 
 
 ## Repository rules
 
-Read [`AGENTS.md`](AGENTS.md) before changing anything. It has four rules: research before doing anything, no source comments (enforced by a ratchet), measure and hill-climb performance, and take what is good from open source only under the license rules. Decisions are recorded in [`docs/adr/`](docs/adr/README.md).
+Read [`AGENTS.md`](AGENTS.md) before changing anything. It has five rules: research before doing anything, think through every step, no source comments (enforced by a ratchet), measure and hill-climb performance, and take what is good from open source only under the license rules. Decisions are recorded in [`docs/adr/`](docs/adr/README.md).
 
 ## Module boundary
 

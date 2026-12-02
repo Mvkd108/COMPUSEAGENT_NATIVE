@@ -35,7 +35,7 @@ Prior art: the closest projects, Vercel Labs agent-desktop and Terminator (media
   - The enums have no unspecified member.
   - `OperationResult` stores its outcome detail as one enum, so an outcome cannot be paired with the wrong detail.
 - Text limits stay in UTF-16 code units. Duplicate-source detection keeps .NET `OrdinalIgnoreCase` semantics: per-character simple uppercasing, under which `ß` and `SS` stay distinct.
-- Unverified: Rust `char::is_whitespace` (the Unicode `White_Space` property) is assumed to match .NET `char.IsWhiteSpace` for every character. The two were not compared exhaustively.
+- Verified: Rust `char::is_whitespace` matches the code points that Microsoft's `Char.IsWhiteSpace` documentation lists: U+0009–U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, and U+3000. `crates/compuse-contracts/tests/text.rs` asserts this over every Unicode scalar value. Residual caveat: the documentation says the SpaceSeparator category "includes" its listed characters, so the list's completeness rests on the Unicode `Zs` category, not on the documentation.
 - Protobuf types are generated at build time by `prost-build`, with `protoc-bin-vendored`, into `target/`. Generated code is not committed.
 - The M001 JSON converter became `OperationOutcome::token` and `FromStr`. ProtoJSON was never an external contract.
 

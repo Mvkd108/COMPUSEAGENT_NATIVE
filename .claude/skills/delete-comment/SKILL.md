@@ -5,7 +5,7 @@ description: Audit and remove source comments in this repository or a section of
 
 # /delete-comment
 
-Rules: `AGENTS.md` §2 and `docs/adr/0002-no-source-comments.md`. Arguments: an optional list of paths to limit the scope. With no arguments, the whole repository is in scope.
+Rules: `AGENTS.md` §3 and `docs/adr/0002-no-source-comments.md`. Arguments: an optional list of paths to limit the scope. With no arguments, the whole repository is in scope.
 
 ## 1. Research
 

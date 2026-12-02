@@ -4,18 +4,45 @@ These rules apply to every agent and every person changing this repository. They
 
 ## 1. Research before doing anything
 
-Before writing or changing anything:
+Research is targeted: it answers the specific question raised by the step at hand, not the topic in general. Before writing or changing anything:
 
 1. Read this file, `context/CURRENT.md`, `context/NEXT.md`, the ADRs that touch the area, and the code you will change.
-2. Find out how open-source projects and platform owners already solve the problem. Start from `docs/research/open-source-computer-use.md`. For any Windows, macOS, or browser API call, read the vendor's API documentation rather than relying on memory.
-3. Write down what you learned. Write non-trivial research up in `docs/research/<topic>.md`, with links to the sources. Write each decision up as an ADR.
-4. Label every claim you could not verify as unverified. Never present a guess as a finding.
+2. State the question this research must answer, for example "How should observations reference UI elements so a model can act on them reliably?" or "How do agents resist prompt injection from page content?"
+3. Consult the best sources for that question, in this order of authority:
+   1. **Specifications and vendor documentation.** Microsoft UI Automation and Win32 docs, Apple Accessibility and AppKit docs, the Chrome DevTools Protocol, the W3C ARIA and WCAG specs, RFCs, and the documentation or source code of every library used, at the version used.
+   2. **Research papers.** Peer-reviewed papers and leading preprints, together with their benchmarks: for computer-use agents, OSWorld, WindowsAgentArena, ScreenSpot, Mind2Web, WebArena, and the papers behind UFO, Agent S, UI-TARS, OmniParser, and Set-of-Mark prompting; for safety, the prompt-injection literature. Prefer the latest version of a paper and its published results.
+   3. **Authoritative books.** Standard references for the area, for example Brendan Gregg's *Systems Performance* for performance work, or the Rust reference and Rustonomicon for language questions.
+   4. **Source code of leading open-source projects** (`docs/research/open-source-computer-use.md`).
+   5. **Blog posts, talks, and forums.** Use these only to find better sources, or when nothing above covers the question.
+4. Read the source itself, not a summary of it. Cite each one precisely: title, authors or owner, year, version, and a link. Never cite a source you have not opened. Never invent a citation.
+5. Write down what you learned in `docs/research/<topic>.md`: the question, the sources, what each one says, what we adopt or reject and why, and what remains open. Write decisions up as ADRs, which cite the research.
+6. Label every claim you could not verify as unverified. Never present a guess as a finding. When sources disagree, record the disagreement and say which source you followed.
 
-Skipping research is never a way to save time. If the research is impossible, for example because there is no network, say so in the change description.
+Skipping research is never a way to save time. If research is impossible, for example because there is no network, say so in the change description.
 
 ADR: `docs/adr/0003-research-before-change.md`.
 
-## 2. No comments in source code
+## 2. Think before every step, trivial or important
+
+Research tells you what is known. Thinking applies it to the step in front of you. No step is too small for this: most bugs come from steps that looked trivial.
+
+Before each step (an edit, a command, a dependency, an API call, a commit):
+
+1. **Goal.** State in one line what this step must achieve and how it serves the task.
+2. **Assumptions.** List what you are relying on. Separate what you have verified (read in code, docs, or output) from what you remember. Anything remembered about an API, a crate, a platform behavior, or the existing code must be checked before you rely on it.
+3. **Failure modes.** Ask what could go wrong: edge cases, ordering, encodings, platform differences, security, performance, and what breaks downstream if this is wrong.
+4. **Alternatives.** For any decision that is not forced, consider at least two options, and pick one for a stated reason. If the decision is non-obvious, write it up as an ADR.
+5. **Check.** Decide in advance how you will know the step worked: a test, an exact expected output, or a measurement.
+
+After each step, compare the result with what you expected. A surprise means your understanding was wrong. Stop and work out why before continuing, even when the surprise is a success you did not expect.
+
+How much to write scales with the step. A trivial step gets one line per point. An important step (a public API, a contract, a safety rule, the hot path, a deletion) gets its reasoning written into the change description or an ADR.
+
+Checked in review: a change description names the assumptions it verified and the alternatives it rejected. "It compiled" is not verification.
+
+ADR: `docs/adr/0008-think-before-every-step.md`.
+
+## 3. No comments in source code
 
 - Write no comments of any kind: line comments (`//`, `#`), block comments (`/* */`, `<# #>`), documentation comments (`///`, `/** */`), and XML comments (`<!-- -->`) are all banned, in code, build files, scripts, and configuration.
 - Names, types, small functions, and tests carry the meaning. If code needs a comment to be understood, rename or restructure it.
@@ -28,7 +55,7 @@ ADR: `docs/adr/0003-research-before-change.md`.
 
 ADR: `docs/adr/0002-no-source-comments.md`.
 
-## 3. Performance is measured and hill-climbed
+## 4. Performance is measured and hill-climbed
 
 The product must feel instant. Treat latency, bytes, and lag as tracked metrics, not impressions.
 
@@ -40,7 +67,7 @@ The product must feel instant. Treat latency, bytes, and lag as tracked metrics,
 
 ADR: `docs/adr/0004-performance-hill-climbing.md`.
 
-## 4. Take what is good from open source, legally
+## 5. Take what is good from open source, legally
 
 - Ideas, designs, and protocols from any project are free to adopt. Record where they came from in `docs/research/`.
 - Copy or port code only from projects licensed MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, or Zlib. Read the LICENSE file at the exact commit you copy from. Record the project, URL, commit, license, and the files you took in `THIRD-PARTY-NOTICES.md`.
@@ -49,14 +76,14 @@ ADR: `docs/adr/0004-performance-hill-climbing.md`.
 
 ADR: `docs/adr/0005-learn-from-open-source.md`.
 
-## 5. Product invariants
+## 6. Product invariants
 
 - Outcomes are exactly `committed`, `refused`, `failed`, and `indeterminate`. `committed` requires an `ExternalSideEffectObservation`. An OS or API success return is never proof.
 - Model output is untrusted data. Validate every proposed action locally before running it. Actions that are destructive, external, financial, credential-related, or irreversible require user confirmation.
 - Never type into or read password fields. Never write commands, typed values, page text, screenshots, or credentials to diagnostics.
 - Target platforms are Windows and macOS (`docs/adr/0006-target-windows-and-macos.md`).
 
-## 6. Verification
+## 7. Verification
 
 - Run the verification commands in `README.md`, `python3 scripts/comment_lint.py`, and `python3 -m unittest discover -s scripts/tests` before calling work done. Report the actual output.
 - If a check cannot run in your environment, say which check, and why.

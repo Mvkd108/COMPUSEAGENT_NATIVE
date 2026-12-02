@@ -1,6 +1,6 @@
 # Performance
 
-Rule: `AGENTS.md` §3. Decision: `docs/adr/0004-performance-hill-climbing.md`.
+Rule: `AGENTS.md` §4. Decision: `docs/adr/0004-performance-hill-climbing.md`.
 
 There is no runnable agent path yet, so there are no measurements. The budgets below are **targets**. The first runtime module ships a benchmark harness and commits a measured baseline to `perf/baseline.json`. From then on, every hot-path change reports its before-and-after numbers against that baseline.
 
