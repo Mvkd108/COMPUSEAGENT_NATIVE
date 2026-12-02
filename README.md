@@ -1,6 +1,10 @@
 # CompuseAgent Native
 
-CompuseAgent Native is independent Windows software. C# and .NET 10 own contracts, runtime, routing, policy, CLI, diagnostics, and managed tests. A later narrow C++/WinRT component may own justified OLE/Shell operations. This repository currently contains the typed contract foundation, its canonical Protobuf v1 result representation, and the v1 `drop_files` request contract.
+CompuseAgent Native is an open-source computer-use agent for Windows and macOS. This repository currently contains the typed contract foundation, its canonical Protobuf v1 result representation, and the v1 `drop_files` request contract.
+
+## Repository rules
+
+Read [`AGENTS.md`](AGENTS.md) before changing anything. It has four rules: research before doing anything, no source comments (enforced by a ratchet), measure and hill-climb performance, and take what is good from open source only under the license rules. Decisions are recorded in [`docs/adr/`](docs/adr/README.md). The implementation language is under review in [ADR 0007](docs/adr/0007-core-language.md) (proposed: Rust). Until that ADR is accepted, the C# projects below remain the reference implementation.
 
 ## Module boundary
 
@@ -8,7 +12,7 @@ M001 establishes the executable contract vocabulary and repository bootstrap. M0
 
 These modules do **not** implement runtime services, platform integration, file transfer execution, CLI, GUI, native projects, transports, or placeholders for later work.
 
-Windows 11 x64 is the initial product platform. `Compuse.Contracts`, `Compuse.Requests`, and `Compuse.Protocol` target `net10.0` with no platform API dependency so later runtime and native projects can own Windows-specific behavior.
+Windows and macOS are the product platforms ([ADR 0006](docs/adr/0006-target-windows-and-macos.md)). The existing `drop_files` contract covers Windows paths only. `Compuse.Contracts`, `Compuse.Requests`, and `Compuse.Protocol` target `net10.0` with no platform API dependency so later runtime and native projects can own Windows-specific behavior.
 
 ## Settled architecture
 
@@ -21,7 +25,7 @@ Windows 11 x64 is the initial product platform. `Compuse.Contracts`, `Compuse.Re
 - v1 `drop_files` sources are physical files only. Supported transfer effects are copy and move. Directories, virtual files, and link creation are out of this module.
 - Request paths are absolute Windows paths, lexically normalized without filesystem access or reparse-point resolution. HWND and PID values on an application-surface target are hints, never identity.
 - The future native boundary is a private, versioned C ABI. These modules do not define C ABI details.
-- CUA is independent software. This repository does not copy, vendor, modify, reference, download, or integrate CUA. A later module may consume a pinned external backend solely through its public interface.
+- Ideas from any open-source computer-use project may be adopted. Code may be copied only under permissive licenses, with attribution in `THIRD-PARTY-NOTICES.md` ([ADR 0005](docs/adr/0005-learn-from-open-source.md)).
 
 ## Prerequisites
 
@@ -36,9 +40,20 @@ Do not use SDK 8, another .NET 10 feature band, or a preview SDK.
 ## Repository layout
 
 ```text
+.comment-baseline.json
 .editorconfig
 .gitattributes
+.github/workflows/guardrails.yml
 .gitignore
+.claude/skills/delete-comment/SKILL.md
+AGENTS.md
+CLAUDE.md
+THIRD-PARTY-NOTICES.md
+docs/adr/
+docs/performance.md
+docs/research/open-source-computer-use.md
+scripts/comment_lint.py
+scripts/tests/
 global.json
 Directory.Build.props
 Directory.Packages.props
@@ -95,7 +110,14 @@ Paths are normalized lexically (`/` to `\`, `.` / `..` collapse) without touchin
 
 ## Verification
 
-Run every command from the repository root. Restore lock files once after changing package versions, then use locked mode.
+Guardrails, runnable on any OS with Python 3.10 or later:
+
+```bash
+python3 -m unittest discover -s scripts/tests
+python3 scripts/comment_lint.py
+```
+
+.NET verification: run every command from the repository root. Restore lock files once after changing package versions, then use locked mode.
 
 ```powershell
 dotnet --version

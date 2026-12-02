@@ -1,11 +1,9 @@
-# Build outputs
 [Bb]in/
 [Oo]bj/
 .artifacts/
 [Ll]og/
 [Ll]ogs/
 
-# Test and coverage output
 [Tt]est[Rr]esults/
 *.trx
 coverage*.json
@@ -14,7 +12,6 @@ coverage*.xml
 *.coveragexml
 TestResult.xml
 
-# Visual Studio / MSBuild user state
 .vs/
 *.user
 *.userosscache
@@ -30,7 +27,6 @@ TestResult.xml
 project.lock.json
 project.fragment.lock.json
 
-# OS and editor noise
 Thumbs.db
 ehthumbs.db
 Desktop.ini
@@ -41,3 +37,5 @@ $RECYCLE.BIN/
 *.swo
 .idea/
 *.code-workspace
+__pycache__/
+*.pyc

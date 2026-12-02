@@ -1,5 +1,10 @@
 # Next steps
 
+0. Owner decision on `docs/adr/0007-core-language.md` (Rust core). If
+   accepted: port the M001–M003 contracts to Rust with `prost`, carrying the
+   canonical wire vectors over as golden tests, then retire the .NET projects.
+   M003 review (step 1) still applies to the C# reference implementation.
+
 1. Independently review the M003 working tree against the actual diff and
    rerun verification. Do not treat the implementer report as approval.
 2. After `APPROVED`, commit M003 as a clean follow-up to
@@ -17,5 +22,6 @@
    - M010 integrated `drop_files` orchestration
    - M011 CLI and structured diagnostics
 
-Do not resume Hyper-V, GUI, cloud, networking, or CUA vendoring. Do not
+Do not resume Hyper-V, GUI, cloud, or networking work. Borrowing from CUA and
+other projects follows `docs/adr/0005-learn-from-open-source.md`. Do not
 implement file transfer in M004.

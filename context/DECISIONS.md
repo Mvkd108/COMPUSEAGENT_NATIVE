@@ -1,5 +1,8 @@
 # Decisions
 
+Frozen on 2026-12-02. New decisions are ADRs in `docs/adr/`. ADR 0005
+supersedes "Independent product, not a CUA fork".
+
 ## 2026-08-15 — Independent product, not a CUA fork
 
 Do not copy, vendor, modify, or integrate CUA source. A later module may
@@ -54,3 +57,8 @@ lexically normalized without resolving reparse points or touching the
 filesystem. HWND and PID values are optional hints, never identity. Request
 validation failures cannot become operation results.
 
+
+## 2026-12-02 — Moved to ADRs
+
+See `docs/adr/README.md`. ADRs 0001–0006 are accepted. ADR 0007 (Rust core)
+is proposed and awaiting owner approval.

@@ -2,10 +2,13 @@
 
 ## Thesis
 
-COMPUSEAGENT_NATIVE is independent Windows semantic-automation software. It is
-not a CUA fork and must not copy, vendor, modify, reference, download, or
-integrate CUA source. A later module may consume a pinned external backend
-solely through CUA’s public interface.
+COMPUSEAGENT_NATIVE is an open-source computer-use agent for Windows and macOS.
+The aim is to be the best open-source alternative: accessibility-first, fast,
+verified, and safe. It is deep enough to carry out long tasks in signed-in apps
+and browsers, such as finding a specific movie scene on a streaming service.
+It learns from every open-source project, but copies code only under the
+license rules (`docs/adr/0005-learn-from-open-source.md`). Rules for agents
+are in `AGENTS.md`.
 
 The first product capability is a reliable `drop_files` semantic operation. It
 must use the correct Windows mechanism instead of treating every file transfer
@@ -13,6 +16,7 @@ as a mouse gesture.
 
 ## Settled stack
 
+- Under review: Rust for the runtime and backends (`docs/adr/0007-core-language.md`).
 - C# / .NET 10 for contracts, runtime, routing, policy, CLI, diagnostics, and
   managed tests.
 - A later narrow C++/WinRT component only where native COM/OLE/Shell is
@@ -21,7 +25,7 @@ as a mouse gesture.
   contract.
 - The native boundary will be a private, versioned C ABI. That ABI is not
   defined yet.
-- Initial platform: Windows 11 x64.
+- Platforms: Windows and macOS (`docs/adr/0006-target-windows-and-macos.md`).
 
 ## Outcome vocabulary
 
@@ -34,5 +38,4 @@ requires at least one `ExternalSideEffectObservation`.
 
 - Hyper-V, GUI, cloud platform, networking, installers, browsers
 - Runtime, CLI, C ABI, OLE/Shell, or actual `drop_files` execution
-- CUA vendoring or integration
 - The superseded C++/Go/Hyper-V platform plan from 2026-08-15

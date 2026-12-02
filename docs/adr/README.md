@@ -1,0 +1,35 @@
+# Architecture decision records
+
+Each ADR records one decision. The decision says what was chosen and what it governs, and the record keeps the context, the consequences, and the alternatives considered. ADRs replace source comments that would otherwise explain a decision (`0002`).
+
+| ADR | Title | Status |
+| --- | --- | --- |
+| [0001](0001-record-decisions-as-adrs.md) | Record decisions as ADRs | Accepted |
+| [0002](0002-no-source-comments.md) | No source comments, enforced by a ratchet | Accepted |
+| [0003](0003-research-before-change.md) | Research before every change | Accepted |
+| [0004](0004-performance-hill-climbing.md) | Measure and hill-climb performance | Accepted |
+| [0005](0005-learn-from-open-source.md) | Take what is good from open source, legally | Accepted; supersedes the 2026-08-15 "no CUA" decision |
+| [0006](0006-target-windows-and-macos.md) | Target Windows and macOS | Accepted |
+| [0007](0007-core-language.md) | Core implementation language: Rust | Proposed |
+
+Decisions made before 2026-12-02 are in `context/DECISIONS.md` and remain in force unless an ADR supersedes them.
+
+## Template
+
+Copy this into `NNNN-short-title.md`, using the next free number.
+
+```markdown
+# NNNN. Title
+
+- Status: Proposed | Accepted | Superseded by NNNN
+- Date: YYYY-MM-DD
+- Governs: paths, types, or processes this decision constrains
+
+## Context
+
+## Decision
+
+## Consequences
+
+## Alternatives considered
+```

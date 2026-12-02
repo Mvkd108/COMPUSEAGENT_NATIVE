@@ -1,6 +1,6 @@
 # Current state
 
-Last updated: 2026-08-18
+Last updated: 2026-12-02 (rules and ADRs added; see `context/sessions/2026-12-02-rules.md`)
 
 ## M001 — Repository bootstrap and executable contract foundation
 
