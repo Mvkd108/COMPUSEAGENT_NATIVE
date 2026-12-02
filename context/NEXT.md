@@ -1,10 +1,17 @@
 # Next steps
 
-0. Done 2026-12-02: ADR 0007 accepted; M001–M003 ported to Rust and the C#
-   projects retired. Next module: the platform-neutral agent core (crate
-   `compuse-agent`), which brings Muesli's computer-use safety loop over with
-   the fixes listed in `docs/research/open-source-computer-use.md`, plus the
-   benchmark harness that `docs/performance.md` requires.
+0. Done 2026-12-02: Rust port (ADR 0007) and the platform-neutral engine
+   `compuse-agent` (ADR 0009), with the benchmark harness and baseline. Next, in order:
+   a. Windows backend crate: UI Automation through the `windows` crate, using
+      cache requests and RuntimeId handles. Research the UIA COM APIs first.
+   b. Model provider crate: a `Planner` over the Anthropic Messages API, with
+      prompt caching of `PLANNER_CONTRACT`. Read `docs` through the claude-api
+      skill first.
+   c. Live evaluation suite (`success_rate`), which must exist before the
+      observation format is changed to cut request size (`docs/performance.md`).
+   d. macOS backend: find an authoritative AX source first, because the
+      Apple docs pages failed to load (`docs/research/agent-engine.md`).
+   e. CLI and MCP server.
 1. (Historical, C#) Independently review the M003 working tree against the actual diff and
    rerun verification. Do not treat the implementer report as approval.
 2. After `APPROVED`, commit M003 as a clean follow-up to

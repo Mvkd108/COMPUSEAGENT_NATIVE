@@ -1,6 +1,6 @@
 # CompuseAgent Native
 
-CompuseAgent Native is an open-source computer-use agent for Windows and macOS. It is written in Rust ([ADR 0007](docs/adr/0007-core-language.md)). The repository currently contains the typed contract foundation, its canonical Protobuf v1 result representation, and the v1 `drop_files` request contract.
+CompuseAgent Native is an open-source computer-use agent for Windows and macOS. It is written in Rust ([ADR 0007](docs/adr/0007-core-language.md)). The repository contains the typed contract foundation, its canonical Protobuf v1 result representation, the v1 `drop_files` request contract, and the platform-neutral agent engine ([ADR 0009](docs/adr/0009-agent-engine.md)). Platform backends (Windows UI Automation, macOS AX) and model providers come next.
 
 ## Repository rules
 
@@ -12,7 +12,18 @@ M001 establishes the contract vocabulary. M002 adds the versioned `compuse.v1` P
 
 These modules were first written in C# and then ported to Rust. The Rust crates reproduce the C# canonical wire vectors byte for byte, and the C# projects were retired afterwards. Git history keeps them.
 
-These modules do **not** implement runtime services, platform integration, file transfer execution, a CLI, a GUI, transports, or placeholders for later work.
+These modules do **not** implement platform integration, file transfer execution, a CLI, a GUI, transports, or placeholders for later work.
+
+## Agent engine
+
+`compuse-agent` runs the loop: observe → plan → validate → confirm → act → verify. Backends (`Backend`), models (`Planner`), and user prompts (`Confirmer`) plug in as traits.
+
+- **Observation:** each snapshot numbers its elements `e1…eN`. The model refers to elements by these refs, never by coordinates. Element identity is the backend's opaque handle, so elements without an AutomationId are still usable. Password fields show neither name nor value, and every screen string is JSON-escaped.
+- **Plan:** the model replies with one strict JSON object of up to three actions. Unknown fields, duplicate keys, wrong snapshots, unknown or disabled targets, unsupported actions, and writes to password fields are all rejected before anything runs.
+- **Risk:** risk is derived locally from the action and its target's name, never asked of the model. Destructive, financial, external, and credential actions need user confirmation.
+- **Execution:** later actions in a batch are skipped when their target changed. The snapshot taken after each action is its evidence.
+- **Outcome:** `committed` only when the planner reports done and the last action's effect was observed. Otherwise the run ends `indeterminate`, `refused`, or `failed`.
+- **Diagnostics:** step traces hold only action kinds, risks, outcomes, timings, and byte counts.
 
 Windows and macOS are the product platforms ([ADR 0006](docs/adr/0006-target-windows-and-macos.md)). The existing `drop_files` contract covers Windows paths only. The three crates have no platform API dependency.
 
@@ -58,6 +69,10 @@ proto/compuse/v1/drop_files.proto
 crates/compuse-contracts/    correlation ids, outcomes, evidence, results, UTC instants
 crates/compuse-requests/     drop_files request, Windows path normalization
 crates/compuse-protocol/     generated compuse.v1 types and validating mappers
+crates/compuse-agent/        observe → plan → act → verify engine, policy, plan contract
+crates/compuse-bench/        benchmark harness writing perf/baseline.json
+perf/baseline.json
+docs/research/agent-engine.md
 scripts/comment_lint.py
 scripts/tests/
 ```
@@ -102,4 +117,6 @@ python3 -m unittest discover -s scripts/tests
 python3 scripts/comment_lint.py
 ```
 
-Expected: formatting and clippy report nothing, at least 73 Rust tests pass with none failing, 19 lint tests pass, and the comment ratchet reports `ok`. CI runs the Rust checks on Linux, Windows, and macOS.
+Expected: formatting and clippy report nothing, at least 108 Rust tests pass with none failing, 19 lint tests pass, and the comment ratchet reports `ok`. CI runs the Rust checks on Linux, Windows, and macOS.
+
+Performance: `cargo run --release -p compuse-bench` (see `docs/performance.md`).

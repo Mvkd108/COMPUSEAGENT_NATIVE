@@ -6,7 +6,7 @@ Researched 2026-12-02 through web search, plus a direct reading of `Muesli-HQ/mu
 
 | Project | What it is | Language | Platforms | License | Take |
 | --- | --- | --- | --- | --- | --- |
-| Vercel Labs `agent-desktop` | A CLI and C library that agents call. It reads apps through the accessibility tree and has no model inside. | Rust | macOS, Windows, Linux (reported) | Apache-2.0 (reported) | Snapshot-and-ref model. Skeleton snapshots that read three levels deep. A tool that is not itself an agent. A C library surface. |
+| Vercel Labs `agent-desktop` | A CLI and C library that agents call. It reads apps through the accessibility tree and has no model inside. | Rust (per README development section) | macOS 13+, Windows 10 1809+, Linux (README) | Apache-2.0 (LICENSE read 2026-12-02) | Snapshot-and-ref model. Skeleton snapshots that read three levels deep. A tool that is not itself an agent. A C library surface. |
 | `lahfir/agent-desktop` | Rust accessibility-tree CLI with `@e1`-style deterministic element refs | Rust | macOS (+) | verify | Ref format and snapshot envelope |
 | Terminator (`mediar-ai`) | Playwright-style SDK and MCP server for desktop apps | Rust | Windows first, macOS experimental (reported) | verify | Selector language over roles and names; MCP surface |
 | Cua / Cua Driver (`trycua/cua`) | Background computer use that acts on native apps without taking the cursor or focus. Also has Lume VMs and Cua Bench. | mixed | macOS, Windows, Linux (pre-release) | MIT (reported) | Background input without stealing focus; a benchmark harness |

@@ -12,10 +12,13 @@ publish = false
 compuse-contracts = { path = "crates/compuse-contracts" }
 compuse-requests = { path = "crates/compuse-requests" }
 compuse-protocol = { path = "crates/compuse-protocol" }
+compuse-agent = { path = "crates/compuse-agent" }
 prost = "0.14.6"
 prost-types = "0.14.6"
 prost-build = "0.14.6"
 protoc-bin-vendored = "3.3.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
 uuid = { version = "1.29.3", features = ["v4"] }
 
 [workspace.lints.rust]

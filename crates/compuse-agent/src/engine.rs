@@ -1,0 +1,586 @@
+use std::collections::VecDeque;
+use std::fmt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use compuse_contracts::{
+    CorrelationId, FailureInfo, OperationResult, RefusalInfo, UtcInstant, VerificationEvidence,
+    VerificationEvidenceKind,
+};
+
+use crate::element::{ElementHandle, RawElement, RawSnapshot, Role};
+use crate::observation::{ObservationBudget, Snapshot, SnapshotId};
+use crate::plan::{Command, PlanStatus, ValidatedAction, parse_plan};
+use crate::policy::{Policy, Risk, derive_risk};
+use crate::request::{PlannerRequest, build_request};
+use crate::trace::{ActionOutcome, ActionTrace, HistoryEntry, PlanTrace, StepTimings, StepTrace};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackendError {
+    StaleElement,
+    Unsupported,
+    Unavailable,
+    Failed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlannerError {
+    Unavailable,
+    Timeout,
+    Refused,
+}
+
+pub trait Backend {
+    fn snapshot(&mut self) -> Result<RawSnapshot, BackendError>;
+    fn perform(
+        &mut self,
+        target: Option<&ElementHandle>,
+        command: &Command,
+    ) -> Result<(), BackendError>;
+}
+
+pub trait Planner {
+    fn plan(&mut self, request: &PlannerRequest) -> Result<String, PlannerError>;
+}
+
+pub struct ConfirmationRequest<'a> {
+    pub application: &'a str,
+    pub command: &'a Command,
+    pub risk: Risk,
+    pub target_role: Option<Role>,
+    pub target_name: Option<&'a str>,
+}
+
+pub trait Confirmer {
+    fn confirm(&mut self, request: &ConfirmationRequest<'_>) -> bool;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RunLimits {
+    pub max_steps: usize,
+    pub max_actions: usize,
+    pub max_consecutive_rejections: usize,
+    pub history_len: usize,
+    pub deadline: Duration,
+    pub budget: ObservationBudget,
+}
+
+impl Default for RunLimits {
+    fn default() -> Self {
+        Self {
+            max_steps: 25,
+            max_actions: 60,
+            max_consecutive_rejections: 2,
+            history_len: 8,
+            deadline: Duration::from_secs(300),
+            budget: ObservationBudget::default(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunReport {
+    pub result: OperationResult,
+    pub steps: Vec<StepTrace>,
+}
+
+pub struct Engine<B, P, C> {
+    backend: B,
+    planner: P,
+    confirmer: C,
+    policy: Policy,
+    limits: RunLimits,
+    cancelled: Arc<AtomicBool>,
+}
+
+enum End {
+    Committed,
+    Indeterminate,
+    Refused(&'static str, &'static str),
+    Failed(&'static str, &'static str, bool),
+}
+
+struct Run<'a> {
+    task: &'a str,
+    correlation_id: CorrelationId,
+    evidence: Vec<VerificationEvidence>,
+    steps: Vec<StepTrace>,
+    history: VecDeque<HistoryEntry>,
+    next_snapshot: u32,
+    timings: StepTimings,
+    actions_run: usize,
+    last_effect_observed: bool,
+}
+
+impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
+    pub fn new(backend: B, planner: P, confirmer: C, policy: Policy, limits: RunLimits) -> Self {
+        Self {
+            backend,
+            planner,
+            confirmer,
+            policy,
+            limits,
+            cancelled: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    pub fn cancel_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.cancelled)
+    }
+
+    pub fn backend(&self) -> &B {
+        &self.backend
+    }
+
+    pub fn into_parts(self) -> (B, P, C) {
+        (self.backend, self.planner, self.confirmer)
+    }
+
+    pub fn run(&mut self, task: &str) -> RunReport {
+        let mut run = Run {
+            task,
+            correlation_id: CorrelationId::generate(),
+            evidence: Vec::new(),
+            steps: Vec::new(),
+            history: VecDeque::with_capacity(self.limits.history_len + 1),
+            next_snapshot: 1,
+            timings: StepTimings::default(),
+            actions_run: 0,
+            last_effect_observed: false,
+        };
+        let end = self.drive(&mut run);
+        RunReport {
+            result: finish(end, run.correlation_id, run.evidence),
+            steps: run.steps,
+        }
+    }
+
+    fn drive(&mut self, run: &mut Run<'_>) -> End {
+        let started = Instant::now();
+        let clock = Instant::now();
+        let mut snapshot = match self.observe(run) {
+            Ok(snapshot) => snapshot,
+            Err(end) => return end,
+        };
+        run.timings.observe = clock.elapsed();
+        let mut consecutive_rejections = 0;
+        for step in 1..=self.limits.max_steps {
+            if self.cancelled.load(Ordering::SeqCst) {
+                return End::Refused("cancelled", "The run was cancelled before completion.");
+            }
+            if started.elapsed() > self.limits.deadline {
+                return End::Indeterminate;
+            }
+            let request = build_request(run.task, run.history.make_contiguous(), &snapshot);
+            let clock = Instant::now();
+            let reply = self.planner.plan(&request);
+            run.timings.plan = clock.elapsed();
+            let reply = match reply {
+                Ok(reply) => reply,
+                Err(error) => {
+                    return End::Failed(
+                        "planner_error",
+                        "The planner did not return a reply.",
+                        matches!(error, PlannerError::Timeout | PlannerError::Unavailable),
+                    );
+                }
+            };
+            if self.cancelled.load(Ordering::SeqCst) {
+                return End::Refused("cancelled", "The run was cancelled before completion.");
+            }
+            let plan = match parse_plan(&reply, &snapshot, &self.policy) {
+                Ok(plan) => {
+                    consecutive_rejections = 0;
+                    plan
+                }
+                Err(rejection) => {
+                    consecutive_rejections += 1;
+                    self.record_step(
+                        run,
+                        step,
+                        PlanTrace::Rejected(rejection),
+                        Vec::new(),
+                        &request,
+                        &snapshot,
+                    );
+                    self.remember(run, HistoryEntry::Rejected { step, rejection });
+                    if consecutive_rejections >= self.limits.max_consecutive_rejections {
+                        return End::Refused(
+                            "plan_rejected",
+                            "The planner repeatedly proposed actions that failed validation.",
+                        );
+                    }
+                    continue;
+                }
+            };
+            match plan.status {
+                PlanStatus::Done => {
+                    self.record_step(
+                        run,
+                        step,
+                        PlanTrace::Accepted(PlanStatus::Done),
+                        Vec::new(),
+                        &request,
+                        &snapshot,
+                    );
+                    return if run.last_effect_observed {
+                        End::Committed
+                    } else {
+                        End::Indeterminate
+                    };
+                }
+                PlanStatus::GiveUp => {
+                    self.record_step(
+                        run,
+                        step,
+                        PlanTrace::Accepted(PlanStatus::GiveUp),
+                        Vec::new(),
+                        &request,
+                        &snapshot,
+                    );
+                    return End::Refused(
+                        "planner_gave_up",
+                        "The planner reported that it cannot complete the task.",
+                    );
+                }
+                PlanStatus::Continue => {}
+            }
+            let planned_id = snapshot.id();
+            let (next, traces, end) =
+                self.execute_batch(run, step, planned_id, plan.actions, snapshot);
+            self.record_step(
+                run,
+                step,
+                PlanTrace::Accepted(PlanStatus::Continue),
+                traces,
+                &request,
+                &next,
+            );
+            if let Some(end) = end {
+                return end;
+            }
+            snapshot = next;
+        }
+        End::Indeterminate
+    }
+
+    fn execute_batch(
+        &mut self,
+        run: &mut Run<'_>,
+        step: usize,
+        planned_id: SnapshotId,
+        actions: Vec<ValidatedAction>,
+        mut current: Snapshot,
+    ) -> (Snapshot, Vec<ActionTrace>, Option<End>) {
+        let mut traces = Vec::with_capacity(actions.len());
+        for action in actions {
+            let kind = action.command.kind();
+            let planned_target = action
+                .target
+                .as_ref()
+                .map(|(reference, _)| (planned_id, *reference));
+            if run.actions_run >= self.limits.max_actions {
+                return (current, traces, Some(End::Indeterminate));
+            }
+            let target_element = match &action.target {
+                Some((_, handle)) => match current.find_by_handle(handle) {
+                    Some(element) if element.raw.states.enabled => Some(element.raw.clone()),
+                    _ => {
+                        traces.push(ActionTrace {
+                            kind,
+                            risk: action.risk,
+                            outcome: ActionOutcome::Stale,
+                        });
+                        self.remember(
+                            run,
+                            HistoryEntry::Action {
+                                step,
+                                kind,
+                                target: planned_target,
+                                outcome: ActionOutcome::Stale,
+                            },
+                        );
+                        break;
+                    }
+                },
+                None => None,
+            };
+            let risk = action
+                .risk
+                .max(derive_risk(&action.command, target_element.as_ref()));
+            if risk.requires_confirmation() {
+                let request = ConfirmationRequest {
+                    application: current.application(),
+                    command: &action.command,
+                    risk,
+                    target_role: target_element.as_ref().map(|element| element.role),
+                    target_name: target_element.as_ref().map(|element| element.name.as_str()),
+                };
+                if !self.confirmer.confirm(&request) {
+                    traces.push(ActionTrace {
+                        kind,
+                        risk,
+                        outcome: ActionOutcome::Declined,
+                    });
+                    self.remember(
+                        run,
+                        HistoryEntry::Action {
+                            step,
+                            kind,
+                            target: planned_target,
+                            outcome: ActionOutcome::Declined,
+                        },
+                    );
+                    return (
+                        current,
+                        traces,
+                        Some(End::Refused(
+                            "confirmation_declined",
+                            "The user declined a required confirmation.",
+                        )),
+                    );
+                }
+            }
+            if self.cancelled.load(Ordering::SeqCst) {
+                return (
+                    current,
+                    traces,
+                    Some(End::Refused(
+                        "cancelled",
+                        "The run was cancelled before completion.",
+                    )),
+                );
+            }
+            let handle = action.target.as_ref().map(|(_, handle)| handle);
+            let clock = Instant::now();
+            let performed = self.backend.perform(handle, &action.command);
+            run.timings.act += clock.elapsed();
+            match performed {
+                Ok(()) => {}
+                Err(BackendError::StaleElement) => {
+                    traces.push(ActionTrace {
+                        kind,
+                        risk,
+                        outcome: ActionOutcome::Stale,
+                    });
+                    self.remember(
+                        run,
+                        HistoryEntry::Action {
+                            step,
+                            kind,
+                            target: planned_target,
+                            outcome: ActionOutcome::Stale,
+                        },
+                    );
+                    break;
+                }
+                Err(_) => {
+                    traces.push(ActionTrace {
+                        kind,
+                        risk,
+                        outcome: ActionOutcome::Failed,
+                    });
+                    return (
+                        current,
+                        traces,
+                        Some(End::Failed(
+                            "backend_error",
+                            "The platform backend could not perform an action.",
+                            false,
+                        )),
+                    );
+                }
+            }
+            run.actions_run += 1;
+            push_evidence(
+                run,
+                VerificationEvidenceKind::OsApiReturn,
+                "action_returned",
+                "The platform backend reported that the action was performed.",
+            );
+            let clock = Instant::now();
+            let after = match self.observe(run) {
+                Ok(after) => after,
+                Err(end) => {
+                    traces.push(ActionTrace {
+                        kind,
+                        risk,
+                        outcome: ActionOutcome::Unverified,
+                    });
+                    return (current, traces, Some(end));
+                }
+            };
+            let effect = observed_effect(
+                &action.command,
+                target_element.as_ref(),
+                handle,
+                &current,
+                &after,
+            );
+            run.timings.verify += clock.elapsed();
+            let outcome = match effect {
+                Some((code, description)) => {
+                    push_evidence(
+                        run,
+                        VerificationEvidenceKind::ExternalSideEffectObservation,
+                        code,
+                        description,
+                    );
+                    ActionOutcome::Verified
+                }
+                None => ActionOutcome::Unverified,
+            };
+            run.last_effect_observed = outcome == ActionOutcome::Verified;
+            traces.push(ActionTrace {
+                kind,
+                risk,
+                outcome,
+            });
+            self.remember(
+                run,
+                HistoryEntry::Action {
+                    step,
+                    kind,
+                    target: planned_target,
+                    outcome,
+                },
+            );
+            current = after;
+        }
+        (current, traces, None)
+    }
+
+    fn observe(&mut self, run: &mut Run<'_>) -> Result<Snapshot, End> {
+        let raw = self.backend.snapshot().map_err(|_| {
+            End::Failed(
+                "backend_error",
+                "The platform backend could not observe the application.",
+                true,
+            )
+        })?;
+        let snapshot = Snapshot::build(SnapshotId(run.next_snapshot), raw, self.limits.budget);
+        run.next_snapshot += 1;
+        if self.policy.allows_application(snapshot.application()) {
+            Ok(snapshot)
+        } else {
+            Err(End::Refused(
+                "application_not_allowed",
+                "The observed application is not on the allowlist.",
+            ))
+        }
+    }
+
+    fn remember(&self, run: &mut Run<'_>, entry: HistoryEntry) {
+        run.history.push_back(entry);
+        while run.history.len() > self.limits.history_len {
+            run.history.pop_front();
+        }
+    }
+
+    fn record_step(
+        &self,
+        run: &mut Run<'_>,
+        index: usize,
+        plan: PlanTrace,
+        actions: Vec<ActionTrace>,
+        request: &PlannerRequest,
+        snapshot: &Snapshot,
+    ) {
+        run.steps.push(StepTrace {
+            index,
+            plan,
+            actions,
+            timings: std::mem::take(&mut run.timings),
+            request_bytes: request.byte_len(),
+            observed_elements: snapshot.elements().len(),
+        });
+    }
+}
+
+fn observed_effect(
+    command: &Command,
+    before: Option<&RawElement>,
+    handle: Option<&ElementHandle>,
+    previous: &Snapshot,
+    after: &Snapshot,
+) -> Option<(&'static str, &'static str)> {
+    let now = handle
+        .and_then(|handle| after.find_by_handle(handle))
+        .map(|element| &element.raw);
+    let state = ("state_observed", "The target's state changed as requested.");
+    match command {
+        Command::SetValue(text) => (now?.value.as_deref() == Some(text.as_str())).then_some((
+            "value_observed",
+            "The target's value equals the requested text.",
+        )),
+        Command::Toggle => {
+            let (was, is) = (before?.states.checked?, now?.states.checked?);
+            (was != is).then_some(state)
+        }
+        Command::Expand => (now?.states.expanded == Some(true)).then_some(state),
+        Command::Collapse => (now?.states.expanded == Some(false)).then_some(state),
+        Command::Select => (now?.states.selected == Some(true)).then_some(state),
+        Command::Invoke
+        | Command::Focus
+        | Command::ScrollIntoView
+        | Command::Scroll(_)
+        | Command::Key(_) => (previous.fingerprint() != after.fingerprint()).then_some((
+            "ui_changed",
+            "The application's observed state changed after the action.",
+        )),
+    }
+}
+
+fn push_evidence(run: &mut Run<'_>, kind: VerificationEvidenceKind, code: &str, description: &str) {
+    if let Ok(evidence) =
+        VerificationEvidence::new(kind, code, description, UtcInstant::now(), None)
+    {
+        run.evidence.push(evidence);
+    }
+}
+
+fn finish(
+    end: End,
+    correlation_id: CorrelationId,
+    evidence: Vec<VerificationEvidence>,
+) -> OperationResult {
+    match end {
+        End::Committed => OperationResult::committed(correlation_id, evidence.clone())
+            .unwrap_or_else(|_| OperationResult::indeterminate(correlation_id, evidence)),
+        End::Indeterminate => OperationResult::indeterminate(correlation_id, evidence),
+        End::Refused(code, message) => match RefusalInfo::new(code, message) {
+            Ok(refusal) => OperationResult::refused(correlation_id, refusal, evidence),
+            Err(_) => OperationResult::indeterminate(correlation_id, evidence),
+        },
+        End::Failed(code, message, transient) => match FailureInfo::new(code, message, transient) {
+            Ok(failure) => OperationResult::failed(correlation_id, failure, evidence),
+            Err(_) => OperationResult::indeterminate(correlation_id, evidence),
+        },
+    }
+}
+
+impl fmt::Display for BackendError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::StaleElement => "the target element no longer exists",
+            Self::Unsupported => "the target does not support the action",
+            Self::Unavailable => "the application is unavailable",
+            Self::Failed => "the platform call failed",
+        })
+    }
+}
+
+impl std::error::Error for BackendError {}
+
+impl fmt::Display for PlannerError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Unavailable => "the planner is unavailable",
+            Self::Timeout => "the planner timed out",
+            Self::Refused => "the planner refused the request",
+        })
+    }
+}
+
+impl std::error::Error for PlannerError {}

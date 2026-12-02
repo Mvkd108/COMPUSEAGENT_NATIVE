@@ -2,7 +2,7 @@
 
 Rule: `AGENTS.md` §4. Decision: `docs/adr/0004-performance-hill-climbing.md`.
 
-There is no runnable agent path yet, so there are no measurements. The budgets below are **targets**. The first runtime module ships a benchmark harness and commits a measured baseline to `perf/baseline.json`. From then on, every hot-path change reports its before-and-after numbers against that baseline.
+The budgets below are **targets**. Measured numbers live in `perf/baseline.json`, produced by `crates/compuse-bench`. Every hot-path change reports its before-and-after numbers from that harness.
 
 ## Metrics
 
@@ -31,6 +31,45 @@ Speed never comes at the cost of `success_rate`. A faster change that lowers suc
 - Same machine, same build configuration, warm caches unless the metric is a cold metric. Report p50, p95, and the number of runs.
 - Model metrics are measured against a recorded-replay model stub, so planner variance does not hide local regressions. They are also measured against the live model on the reference suite.
 - Results are written as JSON next to the commit hash. Only measured numbers are recorded.
+
+## Harness and baseline
+
+```bash
+cargo run --release -p compuse-bench                           # print to stdout
+cargo run --release -p compuse-bench -- --write perf/baseline.json
+```
+
+The harness runs the engine (`crates/compuse-agent`) against a synthetic window of 300 elements, with a backend and planner that respond instantly. It therefore measures our own overhead and our request size. It does **not** measure accessibility API calls, input injection, or model latency. Those need a real desktop and a model provider, and their harness arrives with the platform backends.
+
+Each metric runs 5 rounds of 2,000 iterations, after 200 warm-up iterations per round. The file reports median p50, p95, and p99 across rounds, plus the p50 spread between rounds.
+
+**Noise (measured 2026-12-02 on a 4-CPU Linux x86_64 cloud container):**
+
+- p50 medians differed by up to about 1.5× between separate processes, while the spread within one process was often 1.01–1.03×.
+- Compare a change only against the median of at least three separate runs on the same machine.
+- Treat differences under about 1.6× as noise on this kind of machine. Use a dedicated machine for finer comparisons.
+
+**Baseline (2026-12-02, same container, one run; see the noise note above):**
+
+| Metric | Value | Budget | Status |
+| --- | --- | --- | --- |
+| `model_bytes_per_step` (300-element window) | 14,864 B | p50 ≤ 8 KB | **Over budget**; first hill-climb target |
+| observation bytes within that request | 13,760 B | — | 258 of 300 elements kept, 42 dropped (unnamed, non-interactive) |
+| snapshot build (p50) | 32 µs | part of `observe_ms` ≤ 40 ms | Engine share only. The accessibility API call that dominates `observe_ms` is not measured here |
+| request build (p50) | 38 µs | — | — |
+| plan parse, 3 actions (p50) | 4 µs | — | — |
+| two-step engine run, instant backend and planner (p50) | 193 µs | — | About 0.1 ms per step of engine overhead, against roughly 10 s per model call reported by UFO2 |
+
+## First hill-climb target: request size
+
+At 14.9 KB per step for a 300-element window, request size is the metric furthest over budget. Candidate levers, none applied yet:
+
+- Leave out actions that are a role's default (a button's `invoke`, a checkbox's `toggle`).
+- Send skeleton snapshots with expansion on request.
+- Send only the elements that changed since the previous step.
+- Drop indentation.
+
+Each of these changes what the model reads, so each can lower `success_rate`. This harness cannot measure `success_rate`. A change to the observation format waits for the live-model evaluation suite, and must not lower success there.
 
 ## Hill-climbing loop
 

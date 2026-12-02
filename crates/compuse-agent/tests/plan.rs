@@ -1,0 +1,154 @@
+mod support;
+
+use compuse_agent::{
+    Backend, Command, ObservationBudget, PlanRejection, PlanStatus, Policy, Snapshot, SnapshotId,
+    parse_plan,
+};
+use support::FakeApp;
+
+fn snapshot() -> Snapshot {
+    Snapshot::build(
+        SnapshotId(1),
+        FakeApp::new().snapshot().unwrap(),
+        ObservationBudget::default(),
+    )
+}
+
+fn parse(reply: &str) -> Result<compuse_agent::ValidatedPlan, PlanRejection> {
+    parse_plan(reply, &snapshot(), &Policy::new(["notes.exe"]))
+}
+
+#[test]
+fn valid_plans_parse() {
+    let plan = parse(r#"{"snapshot":"s1","status":"continue","actions":[{"do":"set_value","ref":"e2","text":"a\nb"},{"do":"key","keys":"Enter"},{"do":"focus","ref":"e2"}]}"#).unwrap();
+    assert_eq!(plan.status, PlanStatus::Continue);
+    assert_eq!(plan.actions.len(), 3);
+    assert!(matches!(plan.actions[0].command, Command::SetValue(ref text) if text == "a\nb"));
+    assert!(plan.actions[1].target.is_none());
+    assert_eq!(
+        parse(" {\"snapshot\":\"s1\",\"status\":\"done\",\"actions\":[]} \n")
+            .unwrap()
+            .status,
+        PlanStatus::Done
+    );
+}
+
+#[test]
+fn structural_violations_are_malformed() {
+    let cases = [
+        "",
+        "not json",
+        r#"{"snapshot":"s1","status":"done","actions":[]} trailing"#,
+        r#"{"snapshot":"s1","status":"done","actions":[],"risk":"none"}"#,
+        r#"{"snapshot":"s1","snapshot":"s1","status":"done","actions":[]}"#,
+        r#"{"snapshot":"s1","status":"finished","actions":[]}"#,
+        r#"{"snapshot":"s1","status":"continue","actions":[{"do":"click","ref":"e4"}]}"#,
+        r#"{"snapshot":"s1","status":"continue","actions":[{"do":"invoke","ref":"e4","x":10}]}"#,
+        r#"{"snapshot":"s1","status":"continue","actions":[{"do":"invoke","ref":"e4","text":"x"}]}"#,
+        r#"{"snapshot":"s1","status":"continue","actions":[{"do":"set_value","ref":"e2"}]}"#,
+        r#"{"snapshot":"s1","status":"continue","actions":[{"do":"scroll","ref":"e2"}]}"#,
+        r#"[{"snapshot":"s1","status":"done","actions":[]}]"#,
+    ];
+    for reply in cases {
+        assert_eq!(
+            parse(reply).unwrap_err(),
+            PlanRejection::Malformed,
+            "{reply}"
+        );
+    }
+}
+
+#[test]
+fn semantic_violations_are_specific() {
+    let long_text = format!(
+        r#"{{"snapshot":"s1","status":"continue","actions":[{{"do":"set_value","ref":"e2","text":"{}"}}]}}"#,
+        "a".repeat(4097)
+    );
+    let huge = format!(
+        r#"{{"snapshot":"s1","status":"done","actions":[],"pad":"{}"}}"#,
+        "a".repeat(17 * 1024)
+    );
+    let cases = [
+        (
+            r#"{"snapshot":"s2","status":"done","actions":[]}"#,
+            PlanRejection::WrongSnapshot,
+        ),
+        (
+            r#"{"snapshot":"s01","status":"done","actions":[]}"#,
+            PlanRejection::WrongSnapshot,
+        ),
+        (
+            r#"{"snapshot":"s1","status":"done","actions":[{"do":"focus","ref":"e2"}]}"#,
+            PlanRejection::ActionCount,
+        ),
+        (
+            r#"{"snapshot":"s1","status":"continue","actions":[]}"#,
+            PlanRejection::ActionCount,
+        ),
+        (
+            r#"{"snapshot":"s1","status":"continue","actions":[{"do":"focus","ref":"e2"},{"do":"focus","ref":"e2"},{"do":"focus","ref":"e2"},{"do":"focus","ref":"e2"}]}"#,
+            PlanRejection::ActionCount,
+        ),
+        (
+            r#"{"snapshot":"s1","status":"continue","actions":[{"do":"invoke","ref":"e99"}]}"#,
+            PlanRejection::UnknownRef { index: 0 },
+        ),
+        (
+            r#"{"snapshot":"s1","status":"continue","actions":[{"do":"invoke","ref":"e0"}]}"#,
+            PlanRejection::UnknownRef { index: 0 },
+        ),
+        (
+            r#"{"snapshot":"s1","status":"continue","actions":[{"do":"invoke","ref":"@s1:e4"}]}"#,
+            PlanRejection::UnknownRef { index: 0 },
+        ),
+        (
+            r#"{"snapshot":"s1","status":"continue","actions":[{"do":"invoke"}]}"#,
+            PlanRejection::MissingRef { index: 0 },
+        ),
+        (
+            r#"{"snapshot":"s1","status":"continue","actions":[{"do":"focus","ref":"e2"},{"do":"key","ref":"e2","keys":"a"}]}"#,
+            PlanRejection::UnexpectedRef { index: 1 },
+        ),
+        (
+            r#"{"snapshot":"s1","status":"continue","actions":[{"do":"toggle","ref":"e4"}]}"#,
+            PlanRejection::Unsupported { index: 0 },
+        ),
+        (
+            r#"{"snapshot":"s1","status":"continue","actions":[{"do":"scroll","ref":"e2","direction":"down"}]}"#,
+            PlanRejection::Unsupported { index: 0 },
+        ),
+        (
+            r#"{"snapshot":"s1","status":"continue","actions":[{"do":"invoke","ref":"e7"}]}"#,
+            PlanRejection::Disabled { index: 0 },
+        ),
+        (
+            r#"{"snapshot":"s1","status":"continue","actions":[{"do":"set_value","ref":"e6","text":"x"}]}"#,
+            PlanRejection::PasswordTarget { index: 0 },
+        ),
+        (
+            r#"{"snapshot":"s1","status":"continue","actions":[{"do":"set_value","ref":"e2","text":""}]}"#,
+            PlanRejection::InvalidText { index: 0 },
+        ),
+        (
+            r#"{"snapshot":"s1","status":"continue","actions":[{"do":"set_value","ref":"e2","text":"a\u0007"}]}"#,
+            PlanRejection::InvalidText { index: 0 },
+        ),
+        (long_text.as_str(), PlanRejection::InvalidText { index: 0 }),
+        (
+            r#"{"snapshot":"s1","status":"continue","actions":[{"do":"key","keys":"ctrl+ctrl+a"}]}"#,
+            PlanRejection::InvalidKeys { index: 0 },
+        ),
+        (huge.as_str(), PlanRejection::TooLarge),
+    ];
+    for (reply, expected) in cases {
+        assert_eq!(parse(reply).unwrap_err(), expected, "{reply:.120}");
+    }
+}
+
+#[test]
+fn focusing_a_password_field_is_allowed() {
+    let plan =
+        parse(r#"{"snapshot":"s1","status":"continue","actions":[{"do":"focus","ref":"e6"}]}"#)
+            .unwrap();
+    assert_eq!(plan.actions[0].command, Command::Focus);
+}

@@ -1,0 +1,67 @@
+{
+  "harness": "crates/compuse-bench",
+  "machine": {
+    "arch": "x86_64",
+    "logical_cpus": 4,
+    "note": "Each metric is the median over rounds; compare only against runs on the same machine, and treat differences within p50_spread_between_rounds as noise.",
+    "os": "linux"
+  },
+  "metrics": {
+    "engine_run_two_steps_with_zero_latency_backend_and_planner": {
+      "iterations_per_round": 2000,
+      "p50": 193.25,
+      "p50_spread_between_rounds": 1.02,
+      "p95": 222.01,
+      "p99": 254.76,
+      "rounds": 5,
+      "unit": "microseconds"
+    },
+    "engine_steps_per_run": 2,
+    "model_bytes_per_step": 14864,
+    "observation_bytes": 13760,
+    "plan_parse_three_actions": {
+      "iterations_per_round": 2000,
+      "p50": 4.3,
+      "p50_spread_between_rounds": 1.01,
+      "p95": 4.39,
+      "p99": 6.23,
+      "rounds": 5,
+      "unit": "microseconds"
+    },
+    "raw_snapshot_clone_included_in_snapshot_build": {
+      "iterations_per_round": 2000,
+      "p50": 15.38,
+      "p50_spread_between_rounds": 1.0,
+      "p95": 17.89,
+      "p99": 32.3,
+      "rounds": 5,
+      "unit": "microseconds"
+    },
+    "request_build": {
+      "iterations_per_round": 2000,
+      "p50": 37.73,
+      "p50_spread_between_rounds": 1.0,
+      "p95": 53.29,
+      "p99": 61.16,
+      "rounds": 5,
+      "unit": "microseconds"
+    },
+    "snapshot_build": {
+      "iterations_per_round": 2000,
+      "p50": 32.14,
+      "p50_spread_between_rounds": 1.54,
+      "p95": 45.0,
+      "p99": 54.83,
+      "rounds": 5,
+      "unit": "microseconds"
+    }
+  },
+  "schema": 1,
+  "workload": {
+    "dropped_elements": 42,
+    "excludes": "real accessibility API calls, input injection, and model latency, which need a real desktop and provider",
+    "observed_elements": 258,
+    "synthetic": true,
+    "window_elements": 300
+  }
+}
