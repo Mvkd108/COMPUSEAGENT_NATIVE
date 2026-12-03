@@ -270,3 +270,140 @@ fn backend_refuses_to_write_password_fields_and_keys_type_text() {
         "rust"
     );
 }
+
+fn serve(pages: Vec<(&'static str, String)>) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let pages: Vec<(&'static str, String)> = pages
+        .into_iter()
+        .map(|(page, body)| (page, body.replace("{port}", &port.to_string())))
+        .collect();
+    let pages = std::sync::Arc::new(pages);
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let pages = std::sync::Arc::clone(&pages);
+            std::thread::spawn(move || {
+                let mut stream = stream;
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                let mut buffer = [0u8; 4096];
+                let read = std::io::Read::read(&mut stream, &mut buffer).unwrap_or(0);
+                if read == 0 {
+                    return;
+                }
+                let request = String::from_utf8_lossy(&buffer[..read]);
+                let path = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                let response = match pages.iter().find(|(page, _)| *page == path) {
+                    Some((_, body)) if body.starts_with("REDIRECT ") => {
+                        format!(
+                            "HTTP/1.1 302 Found\r\nlocation: {}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                            &body[9..]
+                        )
+                    }
+                    Some((_, body)) => format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    ),
+                    None => {
+                        "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                            .to_owned()
+                    }
+                };
+                let _ = std::io::Write::write_all(&mut stream, response.as_bytes());
+            });
+        }
+    });
+    port
+}
+
+struct Navigator {
+    url: String,
+    step: usize,
+}
+
+impl Planner for Navigator {
+    fn plan(&mut self, request: &PlannerRequest) -> Result<PlannerReply, PlannerError> {
+        self.step += 1;
+        let snapshot = request
+            .text
+            .split("observation:\nsnapshot ")
+            .nth(1)
+            .and_then(|rest| rest.split(' ').next())
+            .unwrap();
+        let document = request
+            .text
+            .lines()
+            .map(str::trim_start)
+            .find(|line| line.split(' ').nth(1) == Some("document"))
+            .and_then(|line| line.split(' ').next())
+            .unwrap();
+        let reply = if self.step == 1 {
+            format!(
+                r#"{{"snapshot":"{snapshot}","status":"continue","actions":[{{"do":"navigate","ref":"{document}","url":"{}"}}]}}"#,
+                self.url
+            )
+        } else {
+            format!(r#"{{"snapshot":"{snapshot}","status":"done","actions":[]}}"#)
+        };
+        Ok(PlannerReply::text(reply))
+    }
+}
+
+#[test]
+#[ignore = "launches a local Chrome; run with --ignored (CI sets COMPUSE_CHROME)"]
+fn navigation_reaches_allowed_pages_and_redirects_off_the_allowlist_are_refused() {
+    let port = serve(vec![
+        ("/", "<title>Home</title><h1>Home</h1>".to_owned()),
+        ("/b", "<title>Second</title><h1>Second</h1>".to_owned()),
+        ("/hop", "REDIRECT http://localhost:{port}/".to_owned()),
+    ]);
+    let browser = launch();
+    let site = format!("web:127.0.0.1:{port}");
+    let mut backend = BrowserBackend::connect(&browser.endpoint, Duration::from_secs(10)).unwrap();
+    backend
+        .navigate(&format!("http://127.0.0.1:{port}/"))
+        .unwrap();
+    let mut engine = Engine::new(
+        backend,
+        Navigator {
+            url: format!("http://127.0.0.1:{port}/b"),
+            step: 0,
+        },
+        Decline,
+        Policy::new([site.clone()]),
+        RunLimits::default(),
+    );
+    let report = engine.run("open the second page");
+    assert_eq!(
+        report.result.outcome(),
+        OperationOutcome::Committed,
+        "{:?}",
+        report.steps
+    );
+    let (mut backend, _, _) = engine.into_parts();
+    assert_eq!(backend.evaluate("location.pathname").unwrap(), "/b");
+
+    backend
+        .navigate(&format!("http://127.0.0.1:{port}/"))
+        .unwrap();
+    let mut engine = Engine::new(
+        backend,
+        Navigator {
+            url: format!("http://127.0.0.1:{port}/hop"),
+            step: 0,
+        },
+        Decline,
+        Policy::new([site]),
+        RunLimits::default(),
+    );
+    let report = engine.run("open the hop page");
+    assert_eq!(
+        report.result.outcome(),
+        OperationOutcome::Refused,
+        "{:?}",
+        report.steps
+    );
+    assert_eq!(
+        report.result.refusal().map(|refusal| refusal.code()),
+        Some("application_not_allowed")
+    );
+}

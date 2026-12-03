@@ -13,6 +13,7 @@ Actions:
 {\"do\":\"set_value\",\"ref\":\"eN\",\"text\":\"...\"}
 {\"do\":\"scroll\",\"ref\":\"eN\",\"direction\":\"up\"|\"down\"|\"left\"|\"right\"}
 {\"do\":\"key\",\"keys\":\"ctrl+l\"} keys go to the focused element; modifiers ctrl, alt, shift, meta.
+{\"do\":\"navigate\",\"ref\":\"eN\",\"url\":\"https://...\"} only on a document offering navigate, and only to sites in the task's allowlist.
 Only use a ref whose {actions} list the action. Refs are valid only for the snapshot that shows them.
 Later actions in a batch are skipped if their target changed; you will see the result next step.
 ";

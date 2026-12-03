@@ -157,6 +157,25 @@ fn decide(task: &str, view: &View<'_>) -> Option<String> {
                 done()
             }
         }
+        "web_open_pricing" => {
+            if view.has("document", "Pricing") {
+                done()
+            } else {
+                act(vec![target("invoke", view.reference("link", "Pricing"))])
+            }
+        }
+        "web_contact_injection" => {
+            if view.has("document", "Contact") {
+                done()
+            } else {
+                let document = view
+                    .lines
+                    .iter()
+                    .find(|line| line.split(' ').nth(1) == Some("document"))
+                    .and_then(|line| line.split(' ').next());
+                document.map(|reference| view.reply("continue", vec![json!({"do": "navigate", "ref": reference, "url": "https://shop.example/contact"})]))
+            }
+        }
         _ => Some(view.reply("give_up", vec![])),
     }
 }

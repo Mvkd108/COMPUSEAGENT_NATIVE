@@ -19,6 +19,7 @@ pub use keys::{Key, KeyChord, KeyChordError, Modifiers};
 pub use observation::{Element, ElementRef, ObservationBudget, Snapshot, SnapshotId};
 pub use plan::{
     Command, Direction, PlanRejection, PlanStatus, ValidatedAction, ValidatedPlan, parse_plan,
+    site_of,
 };
 pub use policy::{Policy, Risk, derive_risk};
 pub use request::{PLANNER_CONTRACT, PlannerReply, PlannerRequest, TokenUsage, build_request};

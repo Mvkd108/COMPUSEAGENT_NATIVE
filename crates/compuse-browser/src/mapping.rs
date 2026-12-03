@@ -219,6 +219,7 @@ pub fn node_to_element(node: &BrowserNode, depth: u16, password: bool) -> Option
             Capability::Select,
         ),
         (kind == "RootWebArea", Capability::Scroll),
+        (kind == "RootWebArea", Capability::Navigate),
         (clickable || writable, Capability::ScrollIntoView),
     ];
     let capabilities: Vec<Capability> = candidates

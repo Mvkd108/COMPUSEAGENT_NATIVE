@@ -121,7 +121,8 @@ pub fn derive_risk(command: &Command, target: Option<&RawElement>) -> Risk {
         | Command::Collapse
         | Command::ScrollIntoView
         | Command::Scroll(_)
-        | Command::SetValue(_) => Risk::None,
+        | Command::SetValue(_)
+        | Command::Navigate(_) => Risk::None,
     }
 }
 

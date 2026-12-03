@@ -44,7 +44,12 @@ fn capabilities_follow_patterns_and_respect_read_only_and_leaf_nodes() {
         keyboard_focusable: true,
     };
     let all: Vec<Capability> = capabilities(everything).iter().collect();
-    assert_eq!(all, Capability::ALL);
+    let expected: Vec<Capability> = Capability::ALL
+        .into_iter()
+        .filter(|capability| *capability != Capability::Navigate)
+        .collect();
+    assert_eq!(all, expected);
+    assert!(!capabilities(everything).contains(Capability::Navigate));
     let restricted = capabilities(PatternAvailability {
         value_read_only: true,
         expand_collapse_is_leaf: true,

@@ -98,10 +98,11 @@ pub enum Capability {
     Select,
     Scroll,
     ScrollIntoView,
+    Navigate,
 }
 
 impl Capability {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Invoke,
         Self::Focus,
         Self::SetValue,
@@ -110,6 +111,7 @@ impl Capability {
         Self::Select,
         Self::Scroll,
         Self::ScrollIntoView,
+        Self::Navigate,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -122,6 +124,7 @@ impl Capability {
             Self::Select => "select",
             Self::Scroll => "scroll",
             Self::ScrollIntoView => "scroll_into_view",
+            Self::Navigate => "navigate",
         }
     }
 

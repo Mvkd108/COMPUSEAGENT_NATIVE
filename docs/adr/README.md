@@ -21,6 +21,7 @@ Each ADR records one decision. The decision says what was chosen and what it gov
 | [0015](0015-command-line-tool.md) | `compuse` command-line tool | Accepted |
 | [0016](0016-browser-backend.md) | Browser backend over the Chrome DevTools Protocol | Accepted |
 | [0017](0017-macos-backend.md) | macOS backend over the Accessibility API | Accepted |
+| [0018](0018-navigation.md) | Navigation between allowlisted sites | Accepted |
 
 Decisions made before 2026-12-02 are in `context/DECISIONS.md` and remain in force unless an ADR supersedes them.
 

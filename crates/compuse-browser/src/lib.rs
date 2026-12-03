@@ -267,6 +267,13 @@ impl Backend for BrowserBackend {
                     .map_err(|_| BackendError::StaleElement)?;
                 json!("ok")
             }
+            Command::Navigate(url) => {
+                if compuse_agent::site_of(url).is_none() {
+                    return Err(BackendError::Unsupported);
+                }
+                self.navigate(url).map_err(|_| BackendError::Failed)?;
+                json!("ok")
+            }
             Command::Key(_) => return Err(BackendError::Unsupported),
         };
         if result == json!("password") {

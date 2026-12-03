@@ -28,6 +28,7 @@ pub enum Command {
     Scroll(Direction),
     SetValue(String),
     Key(KeyChord),
+    Navigate(String),
 }
 
 impl Command {
@@ -43,6 +44,7 @@ impl Command {
             Self::Scroll(_) => "scroll",
             Self::SetValue(_) => "set_value",
             Self::Key(_) => "key",
+            Self::Navigate(_) => "navigate",
         }
     }
 
@@ -57,6 +59,7 @@ impl Command {
             Self::Scroll(_) => Some(Capability::Scroll),
             Self::SetValue(_) => Some(Capability::SetValue),
             Self::Key(_) => None,
+            Self::Navigate(_) => Some(Capability::Navigate),
         }
     }
 }
@@ -95,6 +98,8 @@ pub enum PlanRejection {
     PasswordTarget { index: usize },
     InvalidText { index: usize },
     InvalidKeys { index: usize },
+    InvalidUrl { index: usize },
+    DisallowedSite { index: usize },
 }
 
 impl PlanRejection {
@@ -116,6 +121,12 @@ impl PlanRejection {
                 format!("action {index} text is empty, too long, or has control characters")
             }
             Self::InvalidKeys { index } => format!("action {index} keys are not a valid chord"),
+            Self::InvalidUrl { index } => format!(
+                "action {index} url must be https (http only for localhost) without credentials"
+            ),
+            Self::DisallowedSite { index } => {
+                format!("action {index} url is not on an allowed site")
+            }
         }
     }
 }
@@ -154,6 +165,7 @@ struct ReplyAction {
     text: Option<String>,
     direction: Option<Direction>,
     keys: Option<String>,
+    url: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -169,6 +181,7 @@ enum ReplyKind {
     Scroll,
     SetValue,
     Key,
+    Navigate,
 }
 
 pub fn parse_plan(
@@ -211,7 +224,21 @@ fn validate_action(
     policy: &Policy,
 ) -> Result<ValidatedAction, PlanRejection> {
     let malformed = || PlanRejection::Malformed;
+    if action.url.is_some() && action.kind != ReplyKind::Navigate {
+        return Err(malformed());
+    }
     let command = match action.kind {
+        ReplyKind::Navigate => {
+            if action.text.is_some() || action.direction.is_some() || action.keys.is_some() {
+                return Err(malformed());
+            }
+            let url = action.url.ok_or_else(malformed)?;
+            let site = site_of(&url).ok_or(PlanRejection::InvalidUrl { index })?;
+            if !policy.allows_application(&site) {
+                return Err(PlanRejection::DisallowedSite { index });
+            }
+            Command::Navigate(url)
+        }
         ReplyKind::SetValue => {
             if action.direction.is_some() || action.keys.is_some() {
                 return Err(malformed());
@@ -283,6 +310,27 @@ fn validate_action(
         target: Some((element.reference, raw.handle.clone())),
         risk,
     })
+}
+
+const MAX_URL_BYTES: usize = 2048;
+const LOOPBACK_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
+
+pub fn site_of(raw: &str) -> Option<String> {
+    if raw.len() > MAX_URL_BYTES {
+        return None;
+    }
+    let parsed = url::Url::parse(raw).ok()?;
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    let secure = parsed.scheme() == "https";
+    let loopback = parsed.scheme() == "http" && LOOPBACK_HOSTS.contains(&host.as_str());
+    if !(secure || loopback) || !parsed.username().is_empty() || parsed.password().is_some() {
+        return None;
+    }
+    let site = match parsed.port() {
+        Some(port) => format!("web:{host}:{port}"),
+        None => format!("web:{host}"),
+    };
+    Some(site)
 }
 
 fn valid_text(text: &str, max_chars: usize) -> bool {

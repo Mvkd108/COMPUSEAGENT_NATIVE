@@ -3,7 +3,7 @@ mod oracle;
 mod runner;
 mod sim;
 
-pub use apps::{NotesApp, SettingsApp, SignInApp, TodoApp};
+pub use apps::{NotesApp, SettingsApp, SignInApp, TodoApp, WebSite};
 pub use oracle::OraclePlanner;
 pub use runner::{SuiteReport, TaskReport, run_suite};
 pub use sim::{SimBackend, SimulatedApp, Widget};

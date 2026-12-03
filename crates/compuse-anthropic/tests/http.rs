@@ -363,18 +363,19 @@ fn every_action_shape_in_the_schema_is_accepted_by_the_engine_parser() {
         Elements.snapshot().unwrap(),
         ObservationBudget::default(),
     );
-    let policy = Policy::new(["notes.exe"]);
+    let policy = Policy::new(["notes.exe", "web:example.com"]);
     let variants = plan_schema()["properties"]["actions"]["items"]["anyOf"]
         .as_array()
         .unwrap()
         .clone();
-    assert_eq!(variants.len(), 4);
+    assert_eq!(variants.len(), 5);
     let samples = [
         r#"{"do":"invoke","ref":"e1"}"#,
         r#"{"do":"scroll_into_view","ref":"e1"}"#,
         r#"{"do":"set_value","ref":"e1","text":"hello"}"#,
         r#"{"do":"scroll","ref":"e1","direction":"up"}"#,
         r#"{"do":"key","keys":"ctrl+l"}"#,
+        r#"{"do":"navigate","ref":"e1","url":"https://example.com/pricing"}"#,
     ];
     for sample in samples {
         let reply = format!(r#"{{"snapshot":"s1","status":"continue","actions":[{sample}]}}"#);

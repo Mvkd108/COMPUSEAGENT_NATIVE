@@ -357,9 +357,10 @@ impl Backend for MacBackend {
                 let value: &CFType = &CFString::from_str(text);
                 checked(unsafe { element.set_attribute_value(&name(attribute::VALUE), value) })
             }
-            Command::Scroll(_) | Command::ScrollIntoView | Command::Key(_) => {
-                Err(BackendError::Unsupported)
-            }
+            Command::Scroll(_)
+            | Command::ScrollIntoView
+            | Command::Key(_)
+            | Command::Navigate(_) => Err(BackendError::Unsupported),
         }
     }
 }

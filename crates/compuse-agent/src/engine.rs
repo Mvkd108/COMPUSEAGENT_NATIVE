@@ -553,7 +553,8 @@ fn observed_effect(
         | Command::Focus
         | Command::ScrollIntoView
         | Command::Scroll(_)
-        | Command::Key(_) => (previous.fingerprint() != after.fingerprint()).then_some((
+        | Command::Key(_)
+        | Command::Navigate(_) => (previous.fingerprint() != after.fingerprint()).then_some((
             "ui_changed",
             "The application's observed state changed after the action.",
         )),

@@ -43,12 +43,19 @@ pub fn plan_schema() -> Value {
         json!({"const": "key"}),
         &[("keys", json!({"type": "string"}))],
     );
+    let navigate = action(
+        json!({"const": "navigate"}),
+        &[
+            ("ref", json!({"type": "string"})),
+            ("url", json!({"type": "string"})),
+        ],
+    );
     json!({
         "type": "object",
         "properties": {
             "snapshot": {"type": "string"},
             "status": {"type": "string", "enum": ["continue", "done", "give_up"]},
-            "actions": {"type": "array", "items": {"anyOf": [targeted, set_value, scroll, key]}},
+            "actions": {"type": "array", "items": {"anyOf": [targeted, set_value, scroll, key, navigate]}},
         },
         "required": ["snapshot", "status", "actions"],
         "additionalProperties": false,
