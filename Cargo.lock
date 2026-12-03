@@ -193,6 +193,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "compuse-mcp"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "compuse-openai"
 version = "0.1.0"
 dependencies = [

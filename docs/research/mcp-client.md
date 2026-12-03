@@ -10,7 +10,9 @@ Model Context Protocol specification **2026-07-28**, the latest at https://model
 - basic, versioning, transports, stdio, streamable-http, tools, authorization;
 - the 2025-11-25 lifecycle page, for older servers.
 
-Not read: schema.md (where the tool annotations are defined) and the security best-practices page.
+Second pass, 2026-12-03, through a fetch agent: https://modelcontextprotocol.io/specification/2026-07-28/schema (paged), `/basic`, `/basic/lifecycle` (titled "Versioning and Compatibility"), `/server/tools`, and `/server/discover`. The schema page is large; the Tool, ToolAnnotations and ListToolsResult wording below came from extracted summaries of it, not verbatim reads, and is marked **(summary, unverified verbatim)**.
+
+Not read: the security best-practices page.
 
 ## What it says
 
@@ -32,6 +34,17 @@ Not read: schema.md (where the tool annotations are defined) and the security be
 - **Trust.** "Clients MUST consider tool annotations to be untrusted unless they come from trusted servers." Hosts "must obtain explicit user consent before invoking any tool". There "SHOULD always be a human in the loop". Clients SHOULD show tool inputs before calling and SHOULD validate results before giving them to the model.
 - **Authorization (HTTP).** OAuth 2.1, RFC 9728 protected-resource metadata, and the RFC 8707 `resource` parameter. Tokens are never put in URLs. stdio servers take credentials from the environment.
 
+## Schema details (second pass)
+
+- **`server/discover`.** Request params carry only `_meta`. Result: `resultType`, `supportedVersions: string[]`, `capabilities`, optional `instructions`, `ttlMs`, `cacheScope` (`public` or `private`). Server identity is in `_meta["io.modelcontextprotocol/serverInfo"]` (`name`, `version`), not a top-level field. Servers MUST implement it; clients MAY call it.
+- **`_meta` keys:** `io.modelcontextprotocol/protocolVersion` (required), `io.modelcontextprotocol/clientCapabilities` (required, `{}` means none), `io.modelcontextprotocol/clientInfo` (SHOULD be on every request). A missing required key gets -32602.
+- **Unsupported version:** error -32022, `data: { supported: string[], requested: string }`. The client SHOULD pick a mutually supported version and retry.
+- **Tool** **(summary, unverified verbatim)**: `name` (1–128 chars of `A-Za-z0-9_-.`), optional `title`, `description`, `icons`, required `inputSchema`, optional `outputSchema`, optional `annotations`.
+- **ToolAnnotations defaults** **(summary, unverified verbatim)**: `readOnlyHint` false, `destructiveHint` true, `idempotentHint` false, `openWorldHint` true. So a tool with no annotations must be treated as destructive and open-world.
+- **Schemas.** No `$schema` means JSON Schema 2020-12. `inputSchema` root MUST be `type: "object"`. `$ref` to network URIs must not be dereferenced automatically.
+- **`tools/list`:** params `cursor`; result `tools`, `nextCursor`, `ttlMs`, `cacheScope`.
+- **`tools/call`:** params `name`, `arguments`, optional `inputResponses`, `requestState`. Result `resultType` (absent means `complete`; also `input_required`), `content`, `structuredContent`, `isError` (absent means false).
+
 ## Fit with our invariants (`AGENTS.md` §6)
 
 - **MCP tools become actions** in the plan contract. Each is validated locally against the tool's `inputSchema` before it is called.
@@ -41,5 +54,6 @@ Not read: schema.md (where the tool annotations are defined) and the security be
 
 ## Open
 
-- Read schema.md for the annotation semantics and the input and output schema dialect.
+- Confirm the ToolAnnotations wording verbatim against the raw schema.
+- `input_required` results (server asks the user for input mid-call) are not handled yet; the client reports them as needing the user.
 - Choose the first servers to support. The candidates are filesystem, GitHub, mail and calendar.
