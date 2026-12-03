@@ -18,6 +18,7 @@ compuse-contracts.workspace = true
 compuse-delegate.workspace = true
 compuse-eval.workspace = true
 compuse-mcp.workspace = true
+compuse-observer.workspace = true
 compuse-openai.workspace = true
 compuse-switchboard.workspace = true
 ctrlc.workspace = true

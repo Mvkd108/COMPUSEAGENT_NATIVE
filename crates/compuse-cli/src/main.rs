@@ -3,6 +3,7 @@ mod companion;
 mod providers;
 mod report;
 mod sessions;
+mod watch;
 
 use std::io::{BufRead, Write};
 use std::sync::Arc;
@@ -47,6 +48,10 @@ MEMORY:
 
   compuse companion day FILE...
       Score the companion on scripted days (see crates/compuse-companion/days).
+  compuse companion watch [--minutes N] [--delay S] [--utc-offset MINUTES]
+      Watch the window you focus (Windows) or the app you bring to the front (macOS),
+      after you agree, and print what needs you: requests, promises, questions, deadlines.
+      Nothing is written to disk; password fields are never read.
   compuse delegate [--to claude|codex] --goal \"...\" [--from NAME] [--file F] [--link URL]
                    [--context TEXT] [--folder DIR] [--allow-tool T] [--budget USD] [--model M]
                    [--timeout-minutes N] [--dry-run]

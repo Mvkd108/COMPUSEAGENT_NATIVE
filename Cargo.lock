@@ -151,6 +151,7 @@ dependencies = [
  "compuse-eval",
  "compuse-macos",
  "compuse-mcp",
+ "compuse-observer",
  "compuse-openai",
  "compuse-switchboard",
  "compuse-windows",

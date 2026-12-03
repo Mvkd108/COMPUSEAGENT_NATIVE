@@ -195,6 +195,10 @@ impl WindowTarget {
         &self.image_name
     }
 
+    pub fn raw_handle(&self) -> isize {
+        self.raw_handle
+    }
+
     pub fn process_id(&self) -> u32 {
         self.process_id
     }

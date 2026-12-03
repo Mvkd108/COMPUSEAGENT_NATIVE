@@ -170,6 +170,9 @@ compuse sessions
 # Companion: score the attention engine on scripted days
 compuse companion day crates/compuse-companion/days/*.json
 
+# Companion, live: watch one chat window you choose (asks first; memory only)
+compuse companion watch --minutes 30 --utc-offset 330
+
 # Put an agent on it: your own Claude Code or Codex drafts in a private job folder (asks first)
 compuse delegate --dry-run --goal "Cut the video to 60 seconds with captions" --from Alex --link https://drive.example/raw.mp4
 compuse delegate --goal "..." --allow-tool "Bash(ffmpeg *)" --budget 2

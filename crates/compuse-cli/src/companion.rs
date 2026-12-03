@@ -22,7 +22,7 @@ pub fn printable(text: &str) -> String {
         .collect()
 }
 
-fn ask(question: &str) -> bool {
+pub(crate) fn ask(question: &str) -> bool {
     eprint!("{question} [y/N] ");
     let _ = std::io::stderr().flush();
     let mut answer = String::new();
@@ -33,7 +33,8 @@ fn ask(question: &str) -> bool {
 pub fn companion(arguments: &Arguments) -> Result<(), String> {
     match arguments.positional.first().map(String::as_str) {
         Some("day") => days(&arguments.positional[1..]),
-        _ => Err("usage: compuse companion day FILE...".to_owned()),
+        Some("watch") => crate::watch::watch(arguments),
+        _ => Err("usage: compuse companion day FILE... | compuse companion watch".to_owned()),
     }
 }
 
