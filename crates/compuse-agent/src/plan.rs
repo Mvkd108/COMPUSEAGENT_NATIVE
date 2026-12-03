@@ -7,7 +7,7 @@ use crate::keys::KeyChord;
 use crate::observation::{ElementRef, Snapshot, SnapshotId};
 use crate::policy::{Policy, Risk, derive_risk};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Direction {
     Up,

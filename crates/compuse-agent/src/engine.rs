@@ -10,6 +10,7 @@ use compuse_contracts::{
 };
 
 use crate::element::{ElementHandle, RawElement, RawSnapshot, Role};
+use crate::memory::{self, RecipeBook, RecipeStep, Replay};
 use crate::observation::{ObservationBudget, Snapshot, SnapshotId};
 use crate::plan::{Command, PlanStatus, ValidatedAction, parse_plan};
 use crate::policy::{Policy, Risk, derive_risk};
@@ -114,8 +115,10 @@ pub struct Engine<B, P, C> {
     policy: Policy,
     limits: RunLimits,
     cancelled: Arc<AtomicBool>,
+    memory: Option<RecipeBook>,
 }
 
+#[derive(PartialEq, Eq)]
 enum End {
     Committed,
     Indeterminate,
@@ -134,6 +137,18 @@ struct Run<'a> {
     actions_run: usize,
     last_effect_observed: bool,
     tokens: Option<TokenUsage>,
+    application: String,
+    replay: Option<Replay>,
+    replay_used: bool,
+    model_calls: usize,
+    executed: Vec<RecipeStep>,
+    source: StepSource,
+}
+
+#[derive(Clone, Copy, Default)]
+struct StepSource {
+    request_bytes: usize,
+    from_memory: bool,
 }
 
 impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
@@ -145,7 +160,21 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             policy,
             limits,
             cancelled: Arc::new(AtomicBool::new(false)),
+            memory: None,
         }
+    }
+
+    pub fn with_memory(mut self, memory: RecipeBook) -> Self {
+        self.memory = Some(memory);
+        self
+    }
+
+    pub fn memory(&self) -> Option<&RecipeBook> {
+        self.memory.as_ref()
+    }
+
+    pub fn take_memory(&mut self) -> Option<RecipeBook> {
+        self.memory.take()
     }
 
     pub fn cancel_flag(&self) -> Arc<AtomicBool> {
@@ -172,8 +201,23 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             actions_run: 0,
             last_effect_observed: false,
             tokens: None,
+            application: String::new(),
+            replay: None,
+            replay_used: false,
+            model_calls: 0,
+            executed: Vec::new(),
+            source: StepSource::default(),
         };
         let end = self.drive(&mut run);
+        if end == End::Committed
+            && let Some(memory) = self.memory.as_mut()
+        {
+            if run.replay_used && run.model_calls == 0 {
+                memory.reinforce(task, &run.application);
+            } else if !run.executed.is_empty() {
+                memory.record(task, &run.application, std::mem::take(&mut run.executed));
+            }
+        }
         RunReport {
             result: finish(end, run.correlation_id, run.evidence),
             steps: run.steps,
@@ -188,6 +232,12 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             Err(end) => return end,
         };
         run.timings.observe = clock.elapsed();
+        run.application = snapshot.application().to_owned();
+        run.replay = self
+            .memory
+            .as_ref()
+            .and_then(|memory| memory.find(run.task, snapshot.application()))
+            .map(Replay::new);
         let mut consecutive_rejections = 0;
         for step in 1..=self.limits.max_steps {
             if self.cancelled.load(Ordering::SeqCst) {
@@ -196,22 +246,41 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             if started.elapsed() > self.limits.deadline {
                 return End::Indeterminate;
             }
-            let request = build_request(run.task, run.history.make_contiguous(), &snapshot);
-            let clock = Instant::now();
-            let reply = self.planner.plan(&request);
-            run.timings.plan = clock.elapsed();
-            let reply = match reply {
-                Ok(reply) => {
-                    run.tokens = reply.usage;
-                    reply.text
+            let remembered = run
+                .replay
+                .as_mut()
+                .and_then(|replay| replay.next_reply(&snapshot));
+            if remembered.is_none() {
+                run.replay = None;
+            }
+            let from_memory = remembered.is_some();
+            run.replay_used |= from_memory;
+            let (reply, request_bytes) = match remembered {
+                Some(reply) => (reply, 0),
+                None => {
+                    let request = build_request(run.task, run.history.make_contiguous(), &snapshot);
+                    let clock = Instant::now();
+                    let reply = self.planner.plan(&request);
+                    run.timings.plan = clock.elapsed();
+                    run.model_calls += 1;
+                    match reply {
+                        Ok(reply) => {
+                            run.tokens = reply.usage;
+                            (reply.text, request.byte_len())
+                        }
+                        Err(error) => {
+                            return End::Failed(
+                                "planner_error",
+                                "The planner did not return a reply.",
+                                matches!(error, PlannerError::Timeout | PlannerError::Unavailable),
+                            );
+                        }
+                    }
                 }
-                Err(error) => {
-                    return End::Failed(
-                        "planner_error",
-                        "The planner did not return a reply.",
-                        matches!(error, PlannerError::Timeout | PlannerError::Unavailable),
-                    );
-                }
+            };
+            run.source = StepSource {
+                request_bytes,
+                from_memory,
             };
             if self.cancelled.load(Ordering::SeqCst) {
                 return End::Refused("cancelled", "The run was cancelled before completion.");
@@ -221,6 +290,17 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                     consecutive_rejections = 0;
                     plan
                 }
+                Err(rejection) if from_memory => {
+                    run.replay = None;
+                    self.record_step(
+                        run,
+                        step,
+                        PlanTrace::Rejected(rejection),
+                        Vec::new(),
+                        &snapshot,
+                    );
+                    continue;
+                }
                 Err(rejection) => {
                     consecutive_rejections += 1;
                     self.record_step(
@@ -228,7 +308,6 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                         step,
                         PlanTrace::Rejected(rejection),
                         Vec::new(),
-                        &request,
                         &snapshot,
                     );
                     self.remember(run, HistoryEntry::Rejected { step, rejection });
@@ -248,7 +327,6 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                         step,
                         PlanTrace::Accepted(PlanStatus::Done),
                         Vec::new(),
-                        &request,
                         &snapshot,
                     );
                     return if run.last_effect_observed {
@@ -263,7 +341,6 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                         step,
                         PlanTrace::Accepted(PlanStatus::GiveUp),
                         Vec::new(),
-                        &request,
                         &snapshot,
                     );
                     return End::Refused(
@@ -274,14 +351,39 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                 PlanStatus::Continue => {}
             }
             let planned_id = snapshot.id();
+            let recorded: Vec<RecipeStep> = plan
+                .actions
+                .iter()
+                .map(|action| RecipeStep {
+                    action: memory::stored(&action.command),
+                    target: action
+                        .target
+                        .as_ref()
+                        .and_then(|(reference, _)| memory::signature(&snapshot, *reference)),
+                })
+                .collect();
             let (next, traces, end) =
                 self.execute_batch(run, step, planned_id, plan.actions, snapshot);
+            for (trace, recipe_step) in traces.iter().zip(recorded) {
+                if matches!(
+                    trace.outcome,
+                    ActionOutcome::Verified | ActionOutcome::Unverified
+                ) {
+                    run.executed.push(recipe_step);
+                }
+            }
+            if from_memory
+                && traces
+                    .iter()
+                    .any(|trace| trace.outcome == ActionOutcome::Stale)
+            {
+                run.replay = None;
+            }
             self.record_step(
                 run,
                 step,
                 PlanTrace::Accepted(PlanStatus::Continue),
                 traces,
-                &request,
                 &next,
             );
             if let Some(end) = end {
@@ -511,17 +613,18 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
         index: usize,
         plan: PlanTrace,
         actions: Vec<ActionTrace>,
-        request: &PlannerRequest,
         snapshot: &Snapshot,
     ) {
+        let source = std::mem::take(&mut run.source);
         run.steps.push(StepTrace {
             index,
             plan,
             actions,
             timings: std::mem::take(&mut run.timings),
-            request_bytes: request.byte_len(),
+            request_bytes: source.request_bytes,
             observed_elements: snapshot.elements().len(),
             tokens: run.tokens.take(),
+            from_memory: source.from_memory,
         });
     }
 }

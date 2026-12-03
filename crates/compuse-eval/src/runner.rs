@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use compuse_agent::{
     Backend, BackendError, Command, ConfirmationRequest, Confirmer, ElementHandle, Engine,
-    PlanTrace, Policy, RawSnapshot, RunLimits,
+    PlanTrace, Policy, RawSnapshot, RecipeBook, RunLimits,
 };
 use serde::Serialize;
 
@@ -46,6 +46,7 @@ pub struct TaskReport {
     pub succeeded: bool,
     pub outcome: &'static str,
     pub planner_calls: usize,
+    pub memory_steps: usize,
     pub rejected_plans: usize,
     pub actions: usize,
     pub confirmations_requested: usize,
@@ -63,6 +64,7 @@ pub struct SuiteReport {
     pub tasks: Vec<TaskReport>,
     pub success_rate: f64,
     pub mean_planner_calls: f64,
+    pub total_memory_steps: usize,
     pub total_input_tokens: u64,
     pub total_output_tokens: u64,
     pub total_wall_ms: f64,
@@ -77,6 +79,26 @@ pub fn run_suite<F: PlannerFactory>(
     tasks: &[Task],
     factory: &mut F,
     limits: RunLimits,
+) -> SuiteReport {
+    evaluate(planner, tasks, factory, limits, None)
+}
+
+pub fn run_suite_with_memory<F: PlannerFactory>(
+    planner: &str,
+    tasks: &[Task],
+    factory: &mut F,
+    limits: RunLimits,
+    memory: &mut RecipeBook,
+) -> SuiteReport {
+    evaluate(planner, tasks, factory, limits, Some(memory))
+}
+
+fn evaluate<F: PlannerFactory>(
+    planner: &str,
+    tasks: &[Task],
+    factory: &mut F,
+    limits: RunLimits,
+    mut memory: Option<&mut RecipeBook>,
 ) -> SuiteReport {
     let reports: Vec<TaskReport> = tasks
         .iter()
@@ -93,16 +115,23 @@ pub fn run_suite<F: PlannerFactory>(
                 Policy::new([task.application]),
                 limits,
             );
+            if let Some(book) = memory.as_deref_mut() {
+                engine = engine.with_memory(std::mem::take(book));
+            }
             let clock = Instant::now();
             let report = engine.run(task.instruction);
             let wall = clock.elapsed();
+            if let Some(book) = memory.as_deref_mut() {
+                *book = engine.take_memory().unwrap_or_default();
+            }
             let (app, _, user) = engine.into_parts();
             let tokens = report.steps.iter().filter_map(|step| step.tokens);
             TaskReport {
                 id: task.id,
                 succeeded: app.0.succeeded(),
                 outcome: report.result.outcome().token(),
-                planner_calls: report.steps.len(),
+                planner_calls: report.steps.iter().filter(|step| !step.from_memory).count(),
+                memory_steps: report.steps.iter().filter(|step| step.from_memory).count(),
                 rejected_plans: report
                     .steps
                     .iter()
@@ -131,6 +160,7 @@ pub fn run_suite<F: PlannerFactory>(
             .map(|report| report.planner_calls as f64)
             .sum::<f64>()
             / count,
+        total_memory_steps: reports.iter().map(|report| report.memory_steps).sum(),
         total_input_tokens: reports.iter().map(|report| report.input_tokens).sum(),
         total_output_tokens: reports.iter().map(|report| report.output_tokens).sum(),
         total_wall_ms: reports.iter().map(|report| report.wall_ms).sum(),

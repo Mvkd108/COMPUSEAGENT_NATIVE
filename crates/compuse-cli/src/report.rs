@@ -13,6 +13,7 @@ pub fn run_json(planner: &str, report: &RunReport, wall: std::time::Duration) ->
         .map(|step| {
             json!({
                 "step": step.index,
+                "source": if step.from_memory { "memory" } else { "model" },
                 "plan": match step.plan {
                     PlanTrace::Accepted(status) => format!("{status:?}").to_lowercase(),
                     PlanTrace::Rejected(rejection) => format!("rejected: {rejection}"),
@@ -75,9 +76,10 @@ pub fn run_summary(value: &Value) -> String {
             })
             .collect();
         text.push_str(&format!(
-            "step {}: {} | plan {} ms, act {} ms, verify {} ms, {} bytes{}{}\n",
+            "step {}: {} from {} | plan {} ms, act {} ms, verify {} ms, {} bytes{}{}\n",
             step["step"],
             step["plan"].as_str().unwrap_or(""),
+            step["source"].as_str().unwrap_or(""),
             step["plan_ms"],
             step["act_ms"],
             step["verify_ms"],

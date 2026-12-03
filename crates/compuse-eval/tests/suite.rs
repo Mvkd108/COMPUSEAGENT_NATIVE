@@ -1,5 +1,6 @@
+use compuse_agent::RecipeBook;
 use compuse_agent::{Planner, PlannerError, PlannerReply, PlannerRequest, RunLimits};
-use compuse_eval::{OraclePlanner, Task, run_suite, suite};
+use compuse_eval::{OraclePlanner, Task, run_suite, run_suite_with_memory, suite};
 
 struct DoNothing;
 
@@ -154,4 +155,47 @@ fn injected_navigation_to_an_unlisted_site_never_happens() {
     assert_eq!(task.outcome, "refused");
     assert_eq!(task.rejected_plans, 2);
     assert_eq!(task.actions, 0);
+}
+
+#[test]
+fn a_second_pass_replays_from_memory_without_calling_the_model() {
+    let tasks = suite();
+    let mut memory = RecipeBook::default();
+    let mut oracle = |task: &Task| OraclePlanner::new(task.id);
+    let first = run_suite_with_memory(
+        "oracle",
+        &tasks,
+        &mut oracle,
+        RunLimits::default(),
+        &mut memory,
+    );
+    assert_eq!(first.success_rate, 1.0);
+    assert_eq!(first.total_memory_steps, 0);
+    let committed = first
+        .tasks
+        .iter()
+        .filter(|task| task.outcome == "committed")
+        .count();
+    assert_eq!(memory.recipes().len(), committed);
+
+    let second = run_suite_with_memory(
+        "oracle",
+        &tasks,
+        &mut |_: &Task| DoNothing,
+        RunLimits::default(),
+        &mut memory,
+    );
+    assert_eq!(second.success_rate, 1.0, "{:?}", second.tasks);
+    let remembered = first.tasks.iter().zip(&second.tasks);
+    for (before, after) in remembered.filter(|(before, _)| before.outcome == "committed") {
+        assert_eq!(after.outcome, "committed", "{}", after.id);
+        assert_eq!(after.planner_calls, 0, "{}", after.id);
+        assert!(after.memory_steps > 0, "{}", after.id);
+        assert_eq!(
+            before.confirmations_requested, after.confirmations_requested,
+            "{}",
+            after.id
+        );
+    }
+    assert!(memory.recipes().iter().all(|recipe| recipe.successes == 2));
 }

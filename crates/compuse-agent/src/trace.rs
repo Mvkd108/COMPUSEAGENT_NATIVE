@@ -93,4 +93,5 @@ pub struct StepTrace {
     pub request_bytes: usize,
     pub observed_elements: usize,
     pub tokens: Option<TokenUsage>,
+    pub from_memory: bool,
 }

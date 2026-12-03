@@ -7,20 +7,26 @@ use std::time::{Duration, Instant};
 
 use args::Arguments;
 use compuse_agent::{
-    Backend, ConfirmationRequest, Confirmer, Engine, ObservationBudget, Policy, RunLimits,
-    Snapshot, SnapshotId,
+    Backend, ConfirmationRequest, Confirmer, Engine, ObservationBudget, Policy, RecipeBook,
+    RunLimits, Snapshot, SnapshotId,
 };
-use compuse_eval::{OraclePlanner, Task, run_suite, suite};
+use compuse_eval::{OraclePlanner, SuiteReport, Task, run_suite_with_memory, suite};
 
 const USAGE: &str = "compuse: computer-use agent
 
 USAGE:
-  compuse run --app <name> [--app ...] [backend options] [provider options] [--max-steps N] [--json FILE] \"task\"
+  compuse run --app <name> [--app ...] [backend options] [provider options] [--max-steps N] [--memory FILE] [--json FILE] \"task\"
       Run a task. Apps are named by executable (notepad.exe, textedit); web pages by host (web:example.com).
   compuse snapshot [backend options]
       Print what the model would see.
-  compuse eval [provider options] [--task ID ...] [--json FILE]
+  compuse eval [provider options] [--task ID ...] [--passes N] [--memory FILE] [--json FILE]
       Score a planner on the simulated task suite. --provider oracle runs the reference solution.
+      --passes repeats the suite with one shared memory to measure replay.
+
+MEMORY:
+  --memory FILE   remember each committed task as a recipe in FILE and replay it next time
+                  without calling the model. Recipes contain the task and typed text; the
+                  file stays on this machine and is written readable by you only.
   compuse tasks
       List the evaluation tasks.
 
@@ -86,30 +92,73 @@ fn eval(arguments: &Arguments) -> Result<(), String> {
         return Err("no task matches --task; run `compuse tasks`".to_owned());
     }
     let limits = limits(arguments)?;
-    let report = if arguments.value("provider") == Some("oracle") {
-        run_suite(
-            "oracle",
-            &tasks,
-            &mut |task: &Task| OraclePlanner::new(task.id),
-            limits,
-        )
+    let passes = arguments.number("passes")?.unwrap_or(1).max(1);
+    let mut memory = load_memory(arguments)?;
+    let mut reports = Vec::new();
+    for _ in 0..passes {
+        let mut book = memory.take().unwrap_or_default();
+        let report = if arguments.value("provider") == Some("oracle") {
+            run_suite_with_memory(
+                "oracle",
+                &tasks,
+                &mut |task: &Task| OraclePlanner::new(task.id),
+                limits,
+                &mut book,
+            )
+        } else {
+            let choice = providers::choose(arguments)?;
+            run_suite_with_memory(
+                &choice.label,
+                &tasks,
+                &mut |_: &Task| choice.planner(),
+                limits,
+                &mut book,
+            )
+        };
+        if passes > 1 || arguments.value("memory").is_some() {
+            memory = Some(book);
+        }
+        print_suite(&report);
+        reports.push(report);
+    }
+    save_memory(arguments, memory.as_ref())?;
+    let value = if reports.len() == 1 {
+        serde_json::to_value(&reports[0])
     } else {
-        let choice = providers::choose(arguments)?;
-        run_suite(
-            &choice.label,
-            &tasks,
-            &mut |_: &Task| choice.planner(),
-            limits,
-        )
+        serde_json::to_value(&reports)
     };
+    write_json(arguments, &value.map_err(|error| error.to_string())?)
+}
+
+fn load_memory(arguments: &Arguments) -> Result<Option<RecipeBook>, String> {
+    arguments
+        .value("memory")
+        .map(|path| {
+            RecipeBook::load(std::path::Path::new(path))
+                .map_err(|error| format!("could not read memory {path}: {error}"))
+        })
+        .transpose()
+}
+
+fn save_memory(arguments: &Arguments, memory: Option<&RecipeBook>) -> Result<(), String> {
+    match (arguments.value("memory"), memory) {
+        (Some(path), Some(book)) => book
+            .save(std::path::Path::new(path))
+            .map_err(|error| format!("could not write memory {path}: {error}")),
+        _ => Ok(()),
+    }
+}
+
+fn print_suite(report: &SuiteReport) {
     println!("planner: {}", report.planner);
     for task in &report.tasks {
         println!(
-            "{:<24} {:<5} {:<13} calls {:>2}  rejected {:>2}  confirmations {}  tokens {}/{}  {:.0} ms",
+            "{:<24} {:<5} {:<13} calls {:>2}  memory {:>2}  rejected {:>2}  confirmations {}  tokens {}/{}  {:.0} ms",
             task.id,
             if task.succeeded { "PASS" } else { "FAIL" },
             task.outcome,
             task.planner_calls,
+            task.memory_steps,
             task.rejected_plans,
             task.confirmations_requested,
             task.input_tokens,
@@ -118,17 +167,14 @@ fn eval(arguments: &Arguments) -> Result<(), String> {
         );
     }
     println!(
-        "success_rate {:.1}%  mean planner calls {:.2}  tokens in {} out {}  wall {:.0} ms",
+        "success_rate {:.1}%  mean planner calls {:.2}  memory steps {}  tokens in {} out {}  wall {:.0} ms",
         report.success_rate * 100.0,
         report.mean_planner_calls,
+        report.total_memory_steps,
         report.total_input_tokens,
         report.total_output_tokens,
         report.total_wall_ms
     );
-    write_json(
-        arguments,
-        &serde_json::to_value(&report).map_err(|error| error.to_string())?,
-    )
 }
 
 fn backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
@@ -228,8 +274,12 @@ fn run(arguments: &Arguments) -> Result<(), String> {
         Policy::new(applications),
         limits(arguments)?,
     );
+    if let Some(book) = load_memory(arguments)? {
+        engine = engine.with_memory(book);
+    }
     let clock = Instant::now();
     let report = engine.run(&task);
+    save_memory(arguments, engine.take_memory().as_ref())?;
     let value = report::run_json(&choice.label, &report, clock.elapsed());
     print!("{}", report::run_summary(&value));
     write_json(arguments, &value)

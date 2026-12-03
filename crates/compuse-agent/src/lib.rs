@@ -1,6 +1,7 @@
 mod element;
 mod engine;
 mod keys;
+mod memory;
 mod observation;
 mod plan;
 mod policy;
@@ -16,6 +17,7 @@ pub use engine::{
     RunLimits, RunReport,
 };
 pub use keys::{Key, KeyChord, KeyChordError, Modifiers};
+pub use memory::{Recipe, RecipeBook, RecipeStep, StoredAction, TargetSignature, normalize_task};
 pub use observation::{Element, ElementRef, ObservationBudget, Snapshot, SnapshotId};
 pub use plan::{
     Command, Direction, PlanRejection, PlanStatus, ValidatedAction, ValidatedPlan, parse_plan,

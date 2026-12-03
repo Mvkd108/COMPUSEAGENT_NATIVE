@@ -5,7 +5,7 @@ mod sim;
 
 pub use apps::{NotesApp, SettingsApp, SignInApp, TodoApp, WebSite};
 pub use oracle::OraclePlanner;
-pub use runner::{SuiteReport, TaskReport, run_suite};
+pub use runner::{SuiteReport, TaskReport, run_suite, run_suite_with_memory};
 pub use sim::{SimBackend, SimulatedApp, Widget};
 
 use compuse_agent::{Backend, Planner};

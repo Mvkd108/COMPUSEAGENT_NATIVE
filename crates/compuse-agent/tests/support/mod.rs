@@ -19,6 +19,7 @@ pub struct FakeApp {
     pub fail_perform: bool,
     pub inert_search: bool,
     pub injected_label: Option<String>,
+    pub search_label: &'static str,
 }
 
 impl FakeApp {
@@ -34,6 +35,7 @@ impl FakeApp {
             fail_perform: false,
             inert_search: false,
             injected_label: None,
+            search_label: "Search",
         }
     }
 
@@ -96,7 +98,7 @@ impl Backend for FakeApp {
             SEARCH,
             1,
             Role::Button,
-            "Search",
+            self.search_label,
             &[Capability::Invoke],
         ));
         if !self.account_deleted {
