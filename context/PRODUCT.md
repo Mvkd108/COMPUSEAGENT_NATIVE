@@ -14,6 +14,15 @@ The first product capability is a reliable `drop_files` semantic operation. It
 must use the correct Windows mechanism instead of treating every file transfer
 as a mouse gesture.
 
+## North star (`docs/product/vision.md`)
+
+The capable agent is the foundation, not the product. The product is a
+consented, local-first companion that observes how the user works, remembers
+it, tracks everything in flight, learns routines, and eventually runs personal
+models trained on the user's own verified work. The first user is a developer
+running 15–20 agent sessions at once. The first scenario is the session
+switchboard: "what needs me right now?".
+
 ## Settled stack
 
 - Rust for contracts, runtime, platform backends, policy, CLI, MCP server,
