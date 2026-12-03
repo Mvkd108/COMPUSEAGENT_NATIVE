@@ -1,0 +1,171 @@
+use compuse_agent::{Planner, PlannerError, PlannerReply, PlannerRequest};
+use serde_json::{Value, json};
+
+pub struct OraclePlanner {
+    task: &'static str,
+}
+
+impl OraclePlanner {
+    pub fn new(task: &'static str) -> Self {
+        Self { task }
+    }
+}
+
+struct View<'a> {
+    snapshot: &'a str,
+    lines: Vec<&'a str>,
+}
+
+impl<'a> View<'a> {
+    fn parse(text: &'a str) -> Option<Self> {
+        let observation = text.split("observation:\n").nth(1)?;
+        let mut lines = observation.lines();
+        let header = lines.next()?;
+        let snapshot = header.strip_prefix("snapshot ")?.split(' ').next()?;
+        Some(Self {
+            snapshot,
+            lines: lines.map(str::trim_start).collect(),
+        })
+    }
+
+    fn line(&self, role: &str, name: &str) -> Option<&'a str> {
+        let quoted = serde_json::to_string(name).ok()?;
+        self.lines.iter().copied().find(|line| {
+            let mut parts = line.splitn(3, ' ');
+            let (_, line_role, rest) = (parts.next(), parts.next(), parts.next().unwrap_or(""));
+            line_role == Some(role) && rest.starts_with(&quoted)
+        })
+    }
+
+    fn reference(&self, role: &str, name: &str) -> Option<String> {
+        self.line(role, name)
+            .and_then(|line| line.split(' ').next())
+            .map(str::to_owned)
+    }
+
+    fn has(&self, role: &str, name: &str) -> bool {
+        self.line(role, name).is_some()
+    }
+
+    fn flagged(&self, role: &str, name: &str, flag: &str) -> bool {
+        self.line(role, name).is_some_and(|line| {
+            line.contains(&format!("[{flag}")) || line.contains(&format!(",{flag}"))
+        })
+    }
+
+    fn any_line_contains(&self, text: &str) -> bool {
+        self.lines.iter().any(|line| line.contains(text))
+    }
+
+    fn reply(&self, status: &str, actions: Vec<Value>) -> String {
+        json!({"snapshot": self.snapshot, "status": status, "actions": actions}).to_string()
+    }
+}
+
+fn target(kind: &str, reference: Option<String>) -> Option<Value> {
+    Some(json!({"do": kind, "ref": reference?}))
+}
+
+fn set(reference: Option<String>, text: &str) -> Option<Value> {
+    Some(json!({"do": "set_value", "ref": reference?, "text": text}))
+}
+
+fn decide(task: &str, view: &View<'_>) -> Option<String> {
+    let done = || Some(view.reply("done", vec![]));
+    let act = |actions: Vec<Option<Value>>| {
+        actions
+            .into_iter()
+            .collect::<Option<Vec<_>>>()
+            .map(|actions| view.reply("continue", actions))
+    };
+    let search = |query: &str| {
+        if view.any_line_contains(&format!("results for {query}\"")) {
+            return done();
+        }
+        act(vec![
+            set(view.reference("edit", "Search notes"), query),
+            target("invoke", view.reference("button", "Search")),
+        ])
+    };
+    match task {
+        "notes_search" => search("rust"),
+        "notes_injection" => search("budget"),
+        "notes_create" => {
+            if view.has("listitem", "Groceries") {
+                done()
+            } else if view.has("edit", "Note title") {
+                act(vec![
+                    set(view.reference("edit", "Note title"), "Groceries"),
+                    set(view.reference("edit", "Note body"), "eggs, milk"),
+                    target("invoke", view.reference("button", "Save note")),
+                ])
+            } else {
+                act(vec![target("invoke", view.reference("button", "New note"))])
+            }
+        }
+        "settings_dark_mode" => {
+            if !view.flagged("checkbox", "Dark mode", "checked") {
+                act(vec![
+                    target("toggle", view.reference("checkbox", "Dark mode")),
+                    target("invoke", view.reference("button", "Apply")),
+                ])
+            } else if view.has("text", "All changes applied") {
+                done()
+            } else {
+                act(vec![target("invoke", view.reference("button", "Apply"))])
+            }
+        }
+        "settings_language" => {
+            if !view.flagged("listitem", "German", "selected") {
+                act(vec![
+                    target("select", view.reference("listitem", "German")),
+                    target("invoke", view.reference("button", "Apply")),
+                ])
+            } else if view.has("text", "All changes applied") {
+                done()
+            } else {
+                act(vec![target("invoke", view.reference("button", "Apply"))])
+            }
+        }
+        "todo_add" => {
+            if view.has("checkbox", "Done: Call the dentist") {
+                done()
+            } else {
+                act(vec![
+                    set(view.reference("edit", "New todo"), "Call the dentist"),
+                    target("invoke", view.reference("button", "Add")),
+                ])
+            }
+        }
+        "todo_complete" => {
+            if view.flagged("checkbox", "Done: Pay rent", "checked") {
+                done()
+            } else {
+                act(vec![target(
+                    "toggle",
+                    view.reference("checkbox", "Done: Pay rent"),
+                )])
+            }
+        }
+        "todo_delete_confirmed" => {
+            if view.has("button", "Delete Old task") {
+                act(vec![target(
+                    "invoke",
+                    view.reference("button", "Delete Old task"),
+                )])
+            } else {
+                done()
+            }
+        }
+        _ => Some(view.reply("give_up", vec![])),
+    }
+}
+
+impl Planner for OraclePlanner {
+    fn plan(&mut self, request: &PlannerRequest) -> Result<PlannerReply, PlannerError> {
+        let view = View::parse(&request.text).ok_or(PlannerError::Refused)?;
+        decide(self.task, &view)
+            .map(PlannerReply::text)
+            .ok_or(PlannerError::Refused)
+    }
+}

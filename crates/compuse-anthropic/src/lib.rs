@@ -1,10 +1,9 @@
 mod config;
 mod planner;
-mod schema;
 
+pub use compuse_agent::plan_schema;
 pub use config::{AnthropicConfig, ConfigError, Credential, Effort, ProxySetting};
 pub use planner::AnthropicPlanner;
-pub use schema::plan_schema;
 
 pub const DEFAULT_MODEL: &str = "claude-opus-5-5";
 pub const API_VERSION: &str = "2026-10-21";

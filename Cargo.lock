@@ -77,6 +77,7 @@ name = "compuse-anthropic"
 version = "0.1.0"
 dependencies = [
  "compuse-agent",
+ "compuse-testkit",
  "serde",
  "serde_json",
  "ureq",
@@ -98,6 +99,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "compuse-eval"
+version = "0.1.0"
+dependencies = [
+ "compuse-agent",
+ "compuse-contracts",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "compuse-openai"
+version = "0.1.0"
+dependencies = [
+ "compuse-agent",
+ "compuse-testkit",
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "compuse-protocol"
 version = "0.1.0"
 dependencies = [
@@ -115,6 +137,10 @@ version = "0.1.0"
 dependencies = [
  "compuse-contracts",
 ]
+
+[[package]]
+name = "compuse-testkit"
+version = "0.1.0"
 
 [[package]]
 name = "compuse-windows"

@@ -1,11 +1,10 @@
 use std::time::Duration;
 
-use compuse_agent::{Planner, PlannerError, PlannerReply, PlannerRequest, TokenUsage};
+use compuse_agent::{Planner, PlannerError, PlannerReply, PlannerRequest, TokenUsage, plan_schema};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::config::{AnthropicConfig, Credential, ProxySetting};
-use crate::schema::plan_schema;
 use crate::{API_VERSION, FALLBACK_BETA, SERVER_FALLBACK_MODELS};
 
 const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;

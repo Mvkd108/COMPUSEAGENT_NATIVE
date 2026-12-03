@@ -5,6 +5,7 @@ mod observation;
 mod plan;
 mod policy;
 mod request;
+mod schema;
 mod trace;
 
 pub use element::{
@@ -21,4 +22,5 @@ pub use plan::{
 };
 pub use policy::{Policy, Risk, derive_risk};
 pub use request::{PLANNER_CONTRACT, PlannerReply, PlannerRequest, TokenUsage, build_request};
+pub use schema::plan_schema;
 pub use trace::{ActionOutcome, ActionTrace, HistoryEntry, PlanTrace, StepTimings, StepTrace};

@@ -16,6 +16,8 @@ Each ADR records one decision. The decision says what was chosen and what it gov
 | [0010](0010-windows-backend.md) | Windows backend over UI Automation | Accepted |
 | [0011](0011-anthropic-planner.md) | Anthropic planner over raw HTTP | Accepted |
 | [0012](0012-innovate-then-measure.md) | Innovate on every design, then let measurement decide | Accepted |
+| [0013](0013-open-model-planner.md) | OpenAI-compatible planner for open and hosted models | Accepted |
+| [0014](0014-evaluation-harness.md) | Evaluation harness with simulated apps and ground-truth checks | Accepted |
 
 Decisions made before 2026-12-02 are in `context/DECISIONS.md` and remain in force unless an ADR supersedes them.
 
