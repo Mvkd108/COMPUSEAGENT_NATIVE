@@ -15,7 +15,7 @@ impl Companion {
         Self {
             world: World::default(),
             detectors: default_detectors(),
-            attention: Attention::new(policy),
+            attention: Attention::new(policy, clock),
             clock,
         }
     }

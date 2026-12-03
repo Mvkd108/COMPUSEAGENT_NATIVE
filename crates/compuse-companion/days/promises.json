@@ -1,0 +1,56 @@
+{
+  "name": "promises the user makes (scenarios 7, 12)",
+  "events": [
+    {
+      "at": "d0 10:00",
+      "app": "Slack",
+      "thread": "dm-priya",
+      "from": "Priya",
+      "text": "any chance of the Q3 numbers?"
+    },
+    {
+      "at": "d0 10:02",
+      "app": "Slack",
+      "thread": "dm-priya",
+      "from": "me",
+      "text": "Yes! I'll send the numbers tomorrow."
+    },
+    {
+      "at": "d0 11:00",
+      "app": "Slack",
+      "thread": "dm-omar",
+      "from": "me",
+      "text": "I'll be there in 5"
+    },
+    {
+      "at": "d0 16:00",
+      "app": "Slack",
+      "thread": "dm-omar",
+      "from": "me",
+      "text": "I'll think about it"
+    },
+    {
+      "at": "d1 15:00",
+      "app": "Slack",
+      "thread": "dm-priya",
+      "from": "me",
+      "text": "attached",
+      "file": "q3-numbers.xlsx"
+    }
+  ],
+  "expect": [
+    {
+      "kind": "commitment",
+      "text": "send the numbers tomorrow",
+      "not_before": "d0 12:00",
+      "surface_by": "d1 12:00",
+      "closed": true
+    },
+    {
+      "kind": "question",
+      "text": "q3 numbers",
+      "surface": false,
+      "closed": true
+    }
+  ]
+}

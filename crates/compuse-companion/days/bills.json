@@ -1,0 +1,57 @@
+{
+  "name": "bills, trials and signatures in mail (scenarios 8, 9, 28)",
+  "events": [
+    {
+      "at": "d0 09:00",
+      "app": "Mail",
+      "thread": "billing@host",
+      "from": "Host billing",
+      "source": "mcp",
+      "text": "Invoice #2231 for $120 is due on Friday."
+    },
+    {
+      "at": "d0 09:05",
+      "app": "Mail",
+      "thread": "trial@tool",
+      "from": "Tool",
+      "source": "mcp",
+      "text": "Your free trial ends on Thursday. You will be charged $30."
+    },
+    {
+      "at": "d0 09:10",
+      "app": "Mail",
+      "thread": "news@shop",
+      "from": "Shop",
+      "source": "mcp",
+      "text": "Your order has shipped"
+    },
+    {
+      "at": "d1 08:00",
+      "app": "Mail",
+      "thread": "legal@client",
+      "from": "Client legal",
+      "source": "mcp",
+      "text": "Please sign the NDA by Wednesday."
+    }
+  ],
+  "expect": [
+    {
+      "kind": "deadline",
+      "text": "invoice #2231",
+      "not_before": "d3 00:00",
+      "surface_by": "d3 18:00"
+    },
+    {
+      "kind": "deadline",
+      "text": "free trial ends",
+      "not_before": "d2 00:00",
+      "surface_by": "d2 18:00"
+    },
+    {
+      "kind": "request",
+      "text": "sign the nda",
+      "not_before": "d1 08:00",
+      "surface_by": "d2 12:00"
+    }
+  ]
+}

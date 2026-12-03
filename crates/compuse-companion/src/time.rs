@@ -55,18 +55,35 @@ pub fn due_from_text(text: &str, at_ms: u64, clock: Clock) -> Option<u64> {
         .filter(|word| !word.is_empty())
         .collect();
     let today = clock.local_day_start(at_ms);
+    match (explicit_day(&words, at_ms, clock), time_of_day(&words)) {
+        (Some(day), Some(time)) => Some((day + time).max(at_ms)),
+        (Some(day), None) => Some(clock.end_of_day(day).max(at_ms)),
+        (None, Some(time)) => {
+            let candidate = today + time;
+            Some(if candidate > at_ms {
+                candidate
+            } else {
+                candidate + DAY_MS
+            })
+        }
+        (None, None) => relative_span(&words, at_ms),
+    }
+}
+
+fn explicit_day(words: &[&str], at_ms: u64, clock: Clock) -> Option<u64> {
+    let today = clock.local_day_start(at_ms);
     let has = |needle: &str| words.contains(&needle);
     let phrase = |a: &str, b: &str| words.windows(2).any(|pair| pair[0] == a && pair[1] == b);
     if has("eod") || phrase("end", "of") && has("day") || has("today") || has("tonight") {
-        return Some(clock.end_of_day(today).max(at_ms));
+        return Some(today);
     }
     if has("tomorrow") {
-        return Some(clock.end_of_day(today + DAY_MS));
+        return Some(today + DAY_MS);
     }
     if phrase("next", "week") {
         let until_monday = (7 - clock.weekday(at_ms)) % 7;
         let days = if until_monday == 0 { 7 } else { until_monday };
-        return Some(clock.end_of_day(today + days * DAY_MS));
+        return Some(today + days * DAY_MS);
     }
     for (index, name) in WEEKDAYS.iter().enumerate() {
         let short = &name[..3];
@@ -76,9 +93,53 @@ pub fn due_from_text(text: &str, at_ms: u64, clock: Clock) -> Option<u64> {
             if ahead == 0 {
                 ahead = 7;
             }
-            return Some(clock.end_of_day(today + ahead * DAY_MS));
+            return Some(today + ahead * DAY_MS);
         }
     }
+    None
+}
+
+const TIME_CUES: [&str; 5] = ["by", "before", "at", "until", "till"];
+
+fn time_of_day(words: &[&str]) -> Option<u64> {
+    words.iter().enumerate().find_map(|(index, word)| {
+        if !TIME_CUES.contains(word) {
+            return None;
+        }
+        let token = *words.get(index + 1)?;
+        if token == "noon" || token == "midday" {
+            return Some(12 * HOUR_MS);
+        }
+        let digits: String = token.chars().take_while(char::is_ascii_digit).collect();
+        let suffix = &token[digits.len()..];
+        let hour: u64 = digits.parse().ok()?;
+        let next = words.get(index + 2).copied().unwrap_or("");
+        let (minutes, meridiem_word) = match next.parse::<u64>() {
+            Ok(minutes) if next.len() == 2 && minutes < 60 && suffix.is_empty() => {
+                (minutes, words.get(index + 3).copied().unwrap_or(""))
+            }
+            _ => (0, next),
+        };
+        let meridiem = match (suffix, meridiem_word) {
+            ("am" | "pm", _) => suffix,
+            ("", "am" | "pm") => meridiem_word,
+            ("", _) => "",
+            _ => return None,
+        };
+        let hour = match (meridiem, hour) {
+            ("am", 12) => 0,
+            ("am", 1..=11) => hour,
+            ("pm", 12) => 12,
+            ("pm", 1..=11) => hour + 12,
+            ("", 1..=7) => hour + 12,
+            ("", 8..=23) => hour,
+            _ => return None,
+        };
+        Some(hour * HOUR_MS + minutes * MINUTE_MS)
+    })
+}
+
+fn relative_span(words: &[&str], at_ms: u64) -> Option<u64> {
     for (index, word) in words.iter().enumerate() {
         if *word == "in" {
             let amount = words.get(index + 1).and_then(|value| number(value));

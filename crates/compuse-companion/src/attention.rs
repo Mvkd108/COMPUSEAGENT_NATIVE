@@ -1,8 +1,8 @@
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde::Serialize;
 
-use crate::time::{DAY_MS, HOUR_MS, MINUTE_MS};
+use crate::time::{Clock, DAY_MS, HOUR_MS, MINUTE_MS};
 use crate::world::{Item, ItemKind, World};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,6 +11,9 @@ pub struct AttentionPolicy {
     pub question_unanswered_ms: u64,
     pub reminder_lead_ms: u64,
     pub cooldown_ms: u64,
+    pub quiet_from_hour: u64,
+    pub quiet_until_hour: u64,
+    pub max_reminders_per_item: usize,
 }
 
 impl Default for AttentionPolicy {
@@ -20,6 +23,9 @@ impl Default for AttentionPolicy {
             question_unanswered_ms: 4 * HOUR_MS,
             reminder_lead_ms: DAY_MS,
             cooldown_ms: 3 * HOUR_MS,
+            quiet_from_hour: 20,
+            quiet_until_hour: 8,
+            max_reminders_per_item: 2,
         }
     }
 }
@@ -53,8 +59,10 @@ pub struct Intervention {
 #[derive(Debug, Default)]
 pub struct Attention {
     policy: AttentionPolicy,
+    clock: Clock,
     interruptions: VecDeque<u64>,
     queued: BTreeSet<u64>,
+    reminders: BTreeMap<u64, usize>,
 }
 
 fn relative(due_ms: u64, now_ms: u64) -> String {
@@ -84,12 +92,32 @@ fn priority(item: &Item) -> (ItemKind, u64) {
 }
 
 impl Attention {
-    pub fn new(policy: AttentionPolicy) -> Self {
+    pub fn new(policy: AttentionPolicy, clock: Clock) -> Self {
         Self {
             policy,
+            clock,
             interruptions: VecDeque::new(),
             queued: BTreeSet::new(),
+            reminders: BTreeMap::new(),
         }
+    }
+
+    fn quiet(&self, now_ms: u64) -> bool {
+        let hour = (now_ms - self.clock.local_day_start(now_ms)) / HOUR_MS;
+        let (from, until) = (self.policy.quiet_from_hour, self.policy.quiet_until_hour);
+        if from <= until {
+            (from..until).contains(&hour)
+        } else {
+            hour >= from || hour < until
+        }
+    }
+
+    fn may_remind(&self, item: &Item, now_ms: u64) -> bool {
+        let sent = self.reminders.get(&item.id).copied().unwrap_or(0);
+        let follow_up_allowed = sent == 0
+            || item.kind == ItemKind::Question
+            || item.due_ms.is_some_and(|due| now_ms >= due);
+        !self.quiet(now_ms) && sent < self.policy.max_reminders_per_item && follow_up_allowed
     }
 
     fn budget_left(&mut self, now_ms: u64) -> bool {
@@ -121,7 +149,7 @@ impl Attention {
                 let lead = self
                     .policy
                     .reminder_lead_ms
-                    .max(due.saturating_sub(item.created_ms) / 4);
+                    .min(due.saturating_sub(item.created_ms) / 2);
                 let near = due <= now_ms + lead;
                 let idle = item
                     .last_progress_ms
@@ -186,24 +214,34 @@ impl Attention {
             if !self.cooled(&item, now_ms) {
                 continue;
             }
-            if let Some(message) = self.urgent(&item, world, now_ms) {
-                let bypass = item.kind == ItemKind::SecurityAlert;
-                let kind = if bypass || self.budget_left(now_ms) {
+            let bypass = item.kind == ItemKind::SecurityAlert;
+            let urgent = if bypass || self.may_remind(&item, now_ms) {
+                self.urgent(&item, world, now_ms)
+            } else {
+                None
+            };
+            if let Some(message) = urgent {
+                if bypass || self.budget_left(now_ms) {
                     if !bypass {
                         self.interruptions.push_back(now_ms);
+                        *self.reminders.entry(item.id).or_insert(0) += 1;
                     }
-                    InterventionKind::Interrupt
-                } else {
-                    InterventionKind::Queue
-                };
-                world.mark_surfaced(item.id, now_ms);
-                self.queued.insert(item.id);
-                out.push(Intervention {
-                    item: item.id,
-                    kind,
-                    message,
-                    offers: Self::offers(&item),
-                });
+                    world.mark_surfaced(item.id, now_ms);
+                    self.queued.insert(item.id);
+                    out.push(Intervention {
+                        item: item.id,
+                        kind: InterventionKind::Interrupt,
+                        message,
+                        offers: Self::offers(&item),
+                    });
+                } else if self.queued.insert(item.id) {
+                    out.push(Intervention {
+                        item: item.id,
+                        kind: InterventionKind::Queue,
+                        message,
+                        offers: Self::offers(&item),
+                    });
+                }
                 continue;
             }
             let here = focus

@@ -44,6 +44,22 @@ fn the_clock_knows_the_week() {
 }
 
 #[test]
+fn times_of_day_are_understood() {
+    let clock = Clock::default();
+    let monday = clock.local_day_start(MONDAY_9AM);
+    let due = |text: &str| compuse_companion::due_from_text(text, MONDAY_9AM, clock);
+    assert_eq!(due("review my PR before 11"), Some(monday + 11 * HOUR));
+    assert_eq!(due("fix it by noon"), Some(monday + 12 * HOUR));
+    assert_eq!(due("call at 3"), Some(monday + 15 * HOUR));
+    assert_eq!(due("by 4:30 pm"), Some(monday + 16 * HOUR + 30 * 60_000));
+    assert_eq!(due("by 8am"), Some(monday + DAY + 8 * HOUR));
+    assert_eq!(due("tomorrow at 10am"), Some(monday + DAY + 10 * HOUR));
+    assert_eq!(due("by Friday at 2pm"), Some(monday + 4 * DAY + 14 * HOUR));
+    assert_eq!(due("at 99"), None);
+    assert_eq!(due("by the way"), None);
+}
+
+#[test]
 fn the_video_request_is_remembered_reminded_delegated_and_closed() {
     let mut companion = companion();
     companion.observe(&alex(MONDAY_9AM, "hey!").with_artifact(Artifact::Link(
@@ -76,7 +92,7 @@ fn the_video_request_is_remembered_reminded_delegated_and_closed() {
             .review(MONDAY_9AM + 3 * DAY + 2 * HOUR, None)
             .is_empty()
     );
-    let thursday = companion.review(MONDAY_9AM + 3 * DAY + 7 * HOUR, None);
+    let thursday = companion.review(MONDAY_9AM + 3 * DAY + 8 * HOUR, None);
     assert_eq!(thursday.len(), 1);
     assert_eq!(thursday[0].kind, InterventionKind::Interrupt);
     assert!(

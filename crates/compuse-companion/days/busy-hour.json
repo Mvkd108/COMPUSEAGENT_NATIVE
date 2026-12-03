@@ -1,0 +1,18 @@
+{
+  "name": "a busy hour of requests (attention budget)",
+  "review_every_minutes": 5,
+  "events": [
+    { "at": "d0 09:00", "app": "Slack", "thread": "dm-a", "from": "Ana", "text": "Can you review my PR before 11?" },
+    { "at": "d0 09:05", "app": "Slack", "thread": "dm-b", "from": "Ben", "text": "please send the invoice today" },
+    { "at": "d0 09:10", "app": "Slack", "thread": "dm-c", "from": "Cy", "text": "Could you fix the intro music by noon" },
+    { "at": "d0 09:15", "app": "Slack", "thread": "dm-d", "from": "Dee", "text": "need you to sign the contract today" },
+    { "at": "d0 09:20", "app": "Slack", "thread": "dm-e", "from": "Eli", "text": "can you check the colour grade in 2 hours" }
+  ],
+  "expect": [
+    { "kind": "request", "text": "review my pr", "surface_by": "d0 11:00" },
+    { "kind": "request", "text": "send the invoice", "surface_by": "d0 17:00" },
+    { "kind": "request", "text": "fix the intro music", "surface_by": "d0 12:00" },
+    { "kind": "request", "text": "sign the contract", "surface_by": "d0 17:00" },
+    { "kind": "request", "text": "check the colour grade", "surface_by": "d0 11:20" }
+  ]
+}

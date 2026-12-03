@@ -1,0 +1,16 @@
+{
+  "name": "video request across a week (scenario 1)",
+  "events": [
+    { "at": "d0 09:00", "app": "WhatsApp", "thread": "Alex", "from": "Alex", "text": "hey! here's the raw footage", "link": "https://drive.example/raw-cut.mp4" },
+    { "at": "d0 09:01", "app": "WhatsApp", "thread": "Alex", "from": "Alex", "text": "Can you cut this to 60 seconds and add captions? Need it by Friday" },
+    { "at": "d0 09:05", "app": "WhatsApp", "thread": "Alex", "from": "me", "text": "got it" },
+    { "at": "d0 12:00", "app": "WhatsApp", "thread": "Sam", "from": "Sam", "text": "haha that was a great video" },
+    { "at": "d1 10:00", "app": "WhatsApp", "thread": "Sam", "from": "Sam", "text": "lunch was great, thanks!" },
+    { "at": "d3 09:30", "app": "WhatsApp", "thread": "Mia", "from": "Mia", "text": "good morning!" },
+    { "at": "d3 15:00", "delegate": "cut this to 60 seconds" },
+    { "at": "d3 18:00", "app": "WhatsApp", "thread": "Alex", "from": "me", "text": "Here you go!", "file": "final-60s.mp4" }
+  ],
+  "expect": [
+    { "kind": "request", "text": "cut this to 60 seconds", "not_before": "d3 00:00", "surface_by": "d3 17:00", "closed": true }
+  ]
+}

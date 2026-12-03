@@ -1,0 +1,14 @@
+{
+  "name": "unanswered questions (scenario 6)",
+  "events": [
+    { "at": "d0 10:00", "app": "Slack", "thread": "dm-priya", "from": "Priya", "text": "Did you rotate the API keys for staging?" },
+    { "at": "d0 10:30", "app": "Slack", "thread": "dm-lee", "from": "Lee", "text": "Are we still on for lunch Thursday?" },
+    { "at": "d0 10:40", "app": "Slack", "thread": "dm-lee", "from": "me", "text": "yes! 12:30" },
+    { "at": "d0 11:00", "app": "Slack", "thread": "dm-sam", "from": "Sam", "text": "lol can you believe this?" },
+    { "at": "d0 17:00", "app": "Slack", "thread": "dm-priya", "from": "me", "text": "done this morning" }
+  ],
+  "expect": [
+    { "kind": "question", "text": "rotate the api keys", "not_before": "d0 13:30", "surface_by": "d0 15:00", "closed": true },
+    { "kind": "question", "text": "lunch thursday", "surface": false, "closed": true }
+  ]
+}

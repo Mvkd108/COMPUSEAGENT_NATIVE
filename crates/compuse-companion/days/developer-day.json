@@ -1,0 +1,17 @@
+{
+  "name": "developer day: CI, deploys, security (scenarios 4, 14, 17, 22)",
+  "review_every_minutes": 5,
+  "events": [
+    { "at": "d0 09:00", "app": "GitHub", "thread": "notifications", "from": "system", "source": "notification", "text": "All checks have passed on #410" },
+    { "at": "d0 10:12", "app": "GitHub", "thread": "notifications", "from": "system", "source": "notification", "text": "Build failed: main #812 checks failing" },
+    { "at": "d0 11:30", "app": "Mail", "thread": "security", "from": "system", "source": "notification", "text": "Security alert: new sign-in to your account from Lisbon" },
+    { "at": "d0 13:00", "app": "Slack", "thread": "deploys", "from": "system", "source": "notification", "text": "Deploy failed for billing-service" },
+    { "at": "d0 14:00", "app": "GitHub", "thread": "notifications", "from": "system", "source": "notification", "text": "Build succeeded for main" },
+    { "at": "d0 15:00", "app": "Slack", "thread": "random", "from": "system", "source": "notification", "text": "Sam liked your photo" }
+  ],
+  "expect": [
+    { "kind": "failure", "text": "build failed: main #812", "surface_by": "d0 10:30" },
+    { "kind": "security_alert", "text": "new sign-in", "surface_by": "d0 11:35" },
+    { "kind": "failure", "text": "deploy failed for billing-service", "surface_by": "d0 13:30" }
+  ]
+}
