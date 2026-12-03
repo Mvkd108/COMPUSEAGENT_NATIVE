@@ -1,6 +1,6 @@
 # CompuseAgent Native
 
-CompuseAgent Native is an open-source computer-use agent for Windows and macOS. It is written in Rust ([ADR 0007](docs/adr/0007-core-language.md)). The repository contains the typed contract foundation, its canonical Protobuf v1 result representation, the v1 `drop_files` request contract, the platform-neutral agent engine ([ADR 0009](docs/adr/0009-agent-engine.md)), the Windows UI Automation backend ([ADR 0010](docs/adr/0010-windows-backend.md)), and a Claude planner over the Anthropic Messages API ([ADR 0011](docs/adr/0011-anthropic-planner.md)). The macOS backend, a live evaluation suite, and a CLI come next.
+CompuseAgent Native is an open-source computer-use agent for Windows and macOS. It is written in Rust ([ADR 0007](docs/adr/0007-core-language.md)). The repository contains the typed contract foundation, its canonical Protobuf v1 result representation, the v1 `drop_files` request contract, the platform-neutral agent engine ([ADR 0009](docs/adr/0009-agent-engine.md)), desktop backends for Windows (UI Automation, [ADR 0010](docs/adr/0010-windows-backend.md)) and macOS (Accessibility API, [ADR 0017](docs/adr/0017-macos-backend.md)), a browser backend (Chrome DevTools Protocol, [ADR 0016](docs/adr/0016-browser-backend.md)), planners for Claude ([ADR 0011](docs/adr/0011-anthropic-planner.md)) and any OpenAI-compatible model ([ADR 0013](docs/adr/0013-open-model-planner.md)), an evaluation harness ([ADR 0014](docs/adr/0014-evaluation-harness.md)), and the `compuse` CLI ([ADR 0015](docs/adr/0015-command-line-tool.md)).
 
 ## Repository rules
 
@@ -73,6 +73,7 @@ crates/compuse-agent/        observe → plan → act → verify engine, policy,
 crates/compuse-windows/      Windows backend: UI Automation snapshot and actions, SendInput keys
 crates/compuse-anthropic/    Claude planner: raw HTTP, plan JSON schema, retries, token usage
 crates/compuse-browser/      browser backend over the Chrome DevTools Protocol
+crates/compuse-macos/        macOS backend over the Accessibility API
 crates/compuse-openai/       open-model planner: OpenAI, DeepSeek, vLLM, Ollama
 crates/compuse-eval/         simulated apps, task suite, ground-truth scoring
 crates/compuse-cli/          the `compuse` binary: run, snapshot, eval, tasks
@@ -126,7 +127,7 @@ python3 -m unittest discover -s scripts/tests
 python3 scripts/comment_lint.py
 ```
 
-Expected: formatting and clippy report nothing, at least 151 Rust tests pass (plus 3 live Chrome tests: `COMPUSE_CHROME=<chrome> cargo test -p compuse-browser -- --ignored`) with none failing, 19 lint tests pass, and the comment ratchet reports `ok`. CI runs the Rust checks on Linux, Windows, and macOS.
+Expected: formatting and clippy report nothing, at least 158 Rust tests pass (plus 3 live Chrome tests: `COMPUSE_CHROME=<chrome> cargo test -p compuse-browser -- --ignored`) with none failing, 19 lint tests pass, and the comment ratchet reports `ok`. CI runs the Rust checks on Linux, Windows, and macOS.
 
 Performance: `cargo run --release -p compuse-bench` (see `docs/performance.md`).
 
@@ -134,6 +135,7 @@ Windows backend cross-check from any OS (needs `rustup target add x86_64-pc-wind
 
 ```bash
 cargo clippy -p compuse-windows --target x86_64-pc-windows-msvc --all-targets -- -D warnings
+cargo clippy -p compuse-macos --target aarch64-apple-darwin --all-targets -- -D warnings   # rustup target add aarch64-apple-darwin
 ```
 
 ## Use the `compuse` tool
@@ -151,6 +153,9 @@ compuse snapshot                              # print what the model sees (Windo
 chrome --remote-debugging-port=9222 --user-data-dir=/tmp/compuse-profile
 compuse snapshot --backend browser --url https://example.com
 compuse run --backend browser --app web:example.com "find the contact page"
+
+# macOS: grant Accessibility access to your terminal first (System Settings > Privacy & Security > Accessibility)
+compuse run --app textedit "type hello world"
 ```
 
 ## Try it on Windows

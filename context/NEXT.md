@@ -1,20 +1,14 @@
 # Next steps
 
-0. Done 2026-12-02: Rust port (ADR 0007) and the platform-neutral engine
-   `compuse-agent` (ADR 0009), with the benchmark harness and baseline. Next, in order:
-   a. Done 2026-12-02: Windows backend `compuse-windows` (ADR 0010), compile-
-      checked for x86_64-pc-windows-msvc and built and tested on CI's
-      windows-latest. Next for it: run the `snapshot` example on a real
-      desktop, record `observe_ms` per application, and run the ignored live test.
-   b. Done 2026-12-03: `compuse-anthropic` (ADR 0011). Caching is not used,
-      because the contract is below the 512-token minimum. Next for it: the
-      owner runs `examples/plan_once.rs` with real credentials and records
-      latency, tokens, and cache fields.
-   c. Live evaluation suite (`success_rate`), which must exist before the
-      observation format is changed to cut request size (`docs/performance.md`).
-   d. macOS backend: find an authoritative AX source first, because the
-      Apple docs pages failed to load (`docs/research/agent-engine.md`).
-   e. CLI and MCP server.
+0. Layer 1 (hands) is complete as of 2026-12-03: engine, Windows, macOS,
+   browser, Claude and OpenAI-compatible planners, eval harness, `compuse` CLI.
+   Owner actions still needed: run `compuse` on a real Windows desktop and a
+   Mac, and run `compuse eval` with real models (costs money). Next build
+   work, in order:
+   a. Live measurements: `observe_ms` per app and live `success_rate` per model.
+   b. Grow the eval suite with real-app and browser tasks.
+   c. Agent navigation with an origin allowlist (the streaming-service case).
+   d. Layer 2 (`docs/product/vision.md`): the session switchboard.
 1. (Historical, C#) Independently review the M003 working tree against the actual diff and
    rerun verification. Do not treat the implementer report as approval.
 2. After `APPROVED`, commit M003 as a clean follow-up to

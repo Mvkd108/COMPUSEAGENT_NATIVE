@@ -4,8 +4,9 @@ Last updated: 2026-12-02. Rules and ADRs were added, and M001–M003 were ported
 Rust; see `context/sessions/2026-12-02-rules.md` and
 `context/sessions/2026-12-02-rust-port.md`, the engine in
 `context/sessions/2026-12-02-agent-engine.md`, the Windows backend in
-`context/sessions/2026-12-02-windows-backend.md`, and the Claude planner in
-`context/sessions/2026-12-03-anthropic-planner.md`. The C# sections below are history.
+`context/sessions/2026-12-02-windows-backend.md`, the Claude planner in
+`context/sessions/2026-12-03-anthropic-planner.md`, and layer 1 completion in
+`context/sessions/2026-12-03-layer-one.md`. The C# sections below are history.
 The live implementation is the Cargo workspace under `crates/`.
 
 ## M001 — Repository bootstrap and executable contract foundation

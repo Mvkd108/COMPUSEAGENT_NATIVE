@@ -16,7 +16,7 @@ const USAGE: &str = "compuse: computer-use agent
 
 USAGE:
   compuse run --app <name> [--app ...] [backend options] [provider options] [--max-steps N] [--json FILE] \"task\"
-      Run a task. Windows apps are named by image (notepad.exe); web pages by host (web:example.com).
+      Run a task. Apps are named by executable (notepad.exe, textedit); web pages by host (web:example.com).
   compuse snapshot [backend options]
       Print what the model would see.
   compuse eval [provider options] [--task ID ...] [--json FILE]
@@ -25,8 +25,8 @@ USAGE:
       List the evaluation tasks.
 
 BACKEND OPTIONS:
-  --backend windows|browser   (default windows on Windows, browser elsewhere)
-  windows: --delay S          attach to the window focused after S seconds (default 3)
+  --backend windows|macos|browser   (default: the current desktop; browser on Linux)
+  windows, macos: --delay S   attach to the window or app in front after S seconds (default 3)
   browser: --cdp URL          Chrome DevTools endpoint (default http://127.0.0.1:9222)
            --url URL          navigate the first page there before starting
 
@@ -146,8 +146,9 @@ fn backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
             Ok(Box::new(browser))
         }
         "windows" => focused_backend(arguments),
+        "macos" => frontmost_mac_backend(arguments),
         other => Err(format!(
-            "unknown backend {other}; choose windows or browser"
+            "unknown backend {other}; choose windows, macos, or browser"
         )),
     }
 }
@@ -172,6 +173,22 @@ fn focused_backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
 fn focused_backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
     let _ = (arguments, Duration::ZERO);
     Err("the windows backend needs Windows; use --backend browser, or `compuse eval`".to_owned())
+}
+
+#[cfg(target_os = "macos")]
+fn frontmost_mac_backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
+    let delay = arguments.number("delay")?.unwrap_or(3);
+    eprintln!("Bring the target app to the front; attaching in {delay} s.");
+    std::thread::sleep(Duration::from_secs(delay));
+    let backend =
+        compuse_macos::MacBackend::attach_frontmost().map_err(|error| error.to_string())?;
+    eprintln!("Attached to {}.", backend.image_name());
+    Ok(Box::new(backend))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn frontmost_mac_backend(_: &Arguments) -> Result<Box<dyn Backend>, String> {
+    Err("the macos backend needs macOS; use --backend browser, or `compuse eval`".to_owned())
 }
 
 fn snapshot(arguments: &Arguments) -> Result<(), String> {

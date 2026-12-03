@@ -21,5 +21,8 @@ serde_json.workspace = true
 [target.'cfg(windows)'.dependencies]
 compuse-windows.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+compuse-macos.workspace = true
+
 [lints]
 workspace = true
