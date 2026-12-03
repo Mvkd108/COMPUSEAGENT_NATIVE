@@ -32,18 +32,25 @@ A developer building several products in parallel may have 15–20 agent session
 3. **Recall: "Find the error I saw yesterday in the staging logs."**
    - A local search over the text the user actually saw, captured as structured accessibility text, never screenshots.
    - Filtered by app, project, and time.
-4. **Collision and drift warnings.**
+4. **Commitments: "What did I promise, and to whom?"**
+   - Detects promises the user makes ("I'll send the deck by Friday"), requests made of the user, meeting action items, and commitments agent sessions make ("I'll fix the tests next"). It works from text the user writes or sees: chat, email, PR comments, issues, meeting notes, and agent sessions.
+   - Each commitment has a structure: owner, counterpart, task, due time, source, and status.
+   - It is detected locally as a cascade: a cheap filter, then a local classifier, then a model only on the few candidates. Text is redacted first.
+   - Commitments show up in the switchboard queue and the daily digest, not as interruptions. The user accepts, edits, or dismisses each one, and that feedback adapts the detector to them.
+   - **Closes the loop.** A commitment is marked done when its fulfilment is observed: the reply with the promised file was sent, or the PR merged. Otherwise the assistant asks "did this happen?".
+   - Research: `docs/research/commitments.md`. The framing was inspired by minimi (projectminimi.com).
+5. **Collision and drift warnings.**
    - Two sessions editing the same repository and branch, a session working on a stale branch, CI failing on a PR that a session thinks is done.
-5. **Daily digest and stand-up draft.**
+6. **Daily digest and stand-up draft.**
    - What moved in each project today, generated from the timeline and left for the user to edit.
-6. **Routine discovery → one-click automation.**
+7. **Routine discovery → one-click automation.**
    - Detects repeated sequences, for example every morning: pull, restart the dev server, check CI, open the issue tracker.
    - Offers to run them. A routine runs through the agent with the full safety model (validation, confirmation, evidence) and replays locally through muscle memory (`docs/research/planner-innovation.md`).
-7. **Stuck detection.**
+8. **Stuck detection.**
    - Notices the same error recurring, or repeated searches for the same problem, and offers a summarized diagnosis.
    - Only when asked or clearly useful, never as an interruption by default.
-8. **Voice.**
-   - "What's session 12 waiting on?", "approve it", "remind me when the build finishes".
+9. **Voice.**
+   - "What's session 12 waiting on?", "approve it", "remind me when the build finishes", "what did I promise Priya?".
    - Pairs naturally with Muesli's local dictation (Muesli-HQ/muesli-windows).
 
 ### Beyond developers, later
@@ -82,7 +89,8 @@ An assistant that watches your screen is only acceptable if it is trustworthy by
 1. Finish the hands (layer 1): CLI, evaluation harness, browser (Chrome DevTools Protocol) backend, open-model planner, macOS.
 2. Eyes and memory for one scenario: the **session switchboard**. It uses UIA events, a local encrypted store, and the accessibility tree's reading of terminal and agent session text.
 3. Context resume and recall on the same timeline.
-4. Routine discovery, wired to muscle memory.
-5. Personal-model research on accumulated verified traces.
+4. Commitments on the same timeline: detection first, then observed completion.
+5. Routine discovery, wired to muscle memory.
+6. Personal-model research on accumulated verified traces, including commitment feedback.
 
 Each step gets research (§1), an ADR, innovation candidates (§8), and measured success criteria before it is built.
