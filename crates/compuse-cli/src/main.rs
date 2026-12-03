@@ -3,6 +3,8 @@ mod providers;
 mod report;
 
 use std::io::{BufRead, Write};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use args::Arguments;
@@ -42,7 +44,9 @@ PROVIDER OPTIONS:
   Credentials: ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN, OPENAI_API_KEY, DEEPSEEK_API_KEY, VLLM_API_KEY.
 ";
 
-struct TerminalConfirmer;
+struct TerminalConfirmer {
+    cancelled: Arc<AtomicBool>,
+}
 
 impl Confirmer for TerminalConfirmer {
     fn confirm(&mut self, request: &ConfirmationRequest<'_>) -> bool {
@@ -60,6 +64,7 @@ impl Confirmer for TerminalConfirmer {
         let _ = std::io::stderr().flush();
         let mut answer = String::new();
         std::io::stdin().lock().read_line(&mut answer).is_ok()
+            && !self.cancelled.load(Ordering::SeqCst)
             && matches!(answer.trim(), "y" | "Y" | "yes" | "Yes")
     }
 }
@@ -267,13 +272,26 @@ fn run(arguments: &Arguments) -> Result<(), String> {
     }
     let choice = providers::choose(arguments)?;
     let backend = backend(arguments)?;
+    let cancelled = Arc::new(AtomicBool::new(false));
     let mut engine = Engine::new(
         backend,
         choice.planner(),
-        TerminalConfirmer,
+        TerminalConfirmer {
+            cancelled: Arc::clone(&cancelled),
+        },
         Policy::new(applications),
         limits(arguments)?,
     );
+    let flag = engine.cancel_flag();
+    ctrlc::set_handler(move || {
+        if flag.swap(true, Ordering::SeqCst) {
+            eprintln!("\nStopped.");
+            std::process::exit(130);
+        }
+        cancelled.store(true, Ordering::SeqCst);
+        eprintln!("\nCancelling after the current step; press Ctrl+C again to stop now.");
+    })
+    .map_err(|error| format!("could not install the Ctrl+C handler: {error}"))?;
     if let Some(book) = load_memory(arguments)? {
         engine = engine.with_memory(book);
     }

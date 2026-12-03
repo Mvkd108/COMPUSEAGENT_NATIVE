@@ -23,6 +23,7 @@ Each ADR records one decision. The decision says what was chosen and what it gov
 | [0017](0017-macos-backend.md) | macOS backend over the Accessibility API | Accepted |
 | [0018](0018-navigation.md) | Navigation between allowlisted sites | Accepted |
 | [0019](0019-muscle-memory.md) | Muscle memory: verified recipe replay | Accepted |
+| [0020](0020-ctrl-c-cancellation.md) | Ctrl+C cancels a run, twice stops the process | Accepted |
 
 Decisions made before 2026-12-02 are in `context/DECISIONS.md` and remain in force unless an ADR supersedes them.
 
