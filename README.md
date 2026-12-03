@@ -76,7 +76,8 @@ crates/compuse-browser/      browser backend over the Chrome DevTools Protocol
 crates/compuse-macos/        macOS backend over the Accessibility API
 crates/compuse-openai/       open-model planner: OpenAI, DeepSeek, vLLM, Ollama
 crates/compuse-eval/         simulated apps, task suite, ground-truth scoring
-crates/compuse-cli/          the `compuse` binary: run, snapshot, eval, tasks
+crates/compuse-cli/          the `compuse` binary: run, snapshot, eval, tasks, sessions, hook
+crates/compuse-switchboard/  which agent sessions need you: hook events, queue, secret redaction
 crates/compuse-testkit/      local mock HTTP server for planner tests
 crates/compuse-bench/        benchmark harness writing perf/baseline.json
 perf/baseline.json
@@ -156,6 +157,15 @@ compuse run --backend browser --app web:example.com "find the contact page"
 
 # macOS: grant Accessibility access to your terminal first (System Settings > Privacy & Security > Accessibility)
 compuse run --app textedit "type hello world"
+
+# Muscle memory: repeat tasks replay locally without calling the model
+compuse run --memory ~/compuse-memory.json --app notepad.exe "type hello world"
+compuse eval --provider oracle --passes 2 --memory /tmp/memory.json
+
+# Session switchboard: let Claude Code and Codex report, then ask what needs you
+compuse hook --config claude      # paste the printed hooks into ~/.claude/settings.json
+compuse hook --config codex       # add the printed line to ~/.codex/config.toml
+compuse sessions
 ```
 
 ## Try it on Windows

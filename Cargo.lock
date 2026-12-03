@@ -149,6 +149,7 @@ dependencies = [
  "compuse-eval",
  "compuse-macos",
  "compuse-openai",
+ "compuse-switchboard",
  "compuse-windows",
  "ctrlc",
  "serde_json",
@@ -210,6 +211,14 @@ name = "compuse-requests"
 version = "0.1.0"
 dependencies = [
  "compuse-contracts",
+]
+
+[[package]]
+name = "compuse-switchboard"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

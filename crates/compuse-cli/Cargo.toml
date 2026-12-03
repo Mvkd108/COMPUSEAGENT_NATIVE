@@ -16,6 +16,7 @@ compuse-browser.workspace = true
 compuse-contracts.workspace = true
 compuse-eval.workspace = true
 compuse-openai.workspace = true
+compuse-switchboard.workspace = true
 ctrlc.workspace = true
 serde_json.workspace = true
 

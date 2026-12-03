@@ -1,6 +1,7 @@
 mod args;
 mod providers;
 mod report;
+mod sessions;
 
 use std::io::{BufRead, Write};
 use std::sync::Arc;
@@ -31,6 +32,12 @@ MEMORY:
                   file stays on this machine and is written readable by you only.
   compuse tasks
       List the evaluation tasks.
+  compuse sessions [--format json]
+      Show agent sessions that need you, most urgent first.
+  compuse hook claude|codex
+      Record an agent event (called by Claude Code hooks or Codex notify; silent, always exits 0).
+  compuse hook --config claude|codex
+      Print the configuration to add to Claude Code or Codex so they report to compuse.
 
 BACKEND OPTIONS:
   --backend windows|macos|browser   (default: the current desktop; browser on Linux)
@@ -315,6 +322,8 @@ fn main() {
         "run" => run(&arguments),
         "snapshot" => snapshot(&arguments),
         "eval" => eval(&arguments),
+        "sessions" => sessions::show(&arguments),
+        "hook" => sessions::hook(&arguments),
         "tasks" => {
             for task in suite() {
                 println!("{:<24} {}", task.id, task.instruction);
