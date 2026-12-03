@@ -21,7 +21,7 @@ const CLAUDE_EVENTS: [&str; 8] = [
     "SessionEnd",
 ];
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| {
@@ -29,7 +29,7 @@ fn now_ms() -> u64 {
         })
 }
 
-fn data_directory() -> Option<PathBuf> {
+pub(crate) fn data_directory() -> Option<PathBuf> {
     if let Some(home) = std::env::var_os("COMPUSE_HOME") {
         return Some(PathBuf::from(home));
     }

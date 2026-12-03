@@ -1,4 +1,5 @@
 mod args;
+mod companion;
 mod providers;
 mod report;
 mod sessions;
@@ -38,6 +39,18 @@ MEMORY:
       Record an agent event (called by Claude Code hooks or Codex notify; silent, always exits 0).
   compuse hook --config claude|codex
       Print the configuration to add to Claude Code or Codex so they report to compuse.
+
+  compuse companion day FILE...
+      Score the companion on scripted days (see crates/compuse-companion/days).
+  compuse delegate [--to claude|codex] --goal \"...\" [--from NAME] [--file F] [--link URL]
+                   [--context TEXT] [--folder DIR] [--allow-tool T] [--budget USD] [--model M]
+                   [--timeout-minutes N] [--dry-run]
+      Hand a task to your own Claude Code or Codex, headless, in a private job folder.
+      It drafts only: anything that would need permission is denied. Asks before starting.
+  compuse mcp tools [--trust] -- SERVER COMMAND...
+      List an MCP server's tools and the risk compuse assigns each.
+  compuse mcp call --tool NAME [--args JSON] [--trust] [--read-only TOOL] [--deny TOOL] -- SERVER COMMAND...
+      Call one tool. Anything but a read-only tool asks for confirmation first.
 
 BACKEND OPTIONS:
   --backend windows|macos|browser   (default: the current desktop; browser on Linux)
@@ -324,6 +337,9 @@ fn main() {
         "eval" => eval(&arguments),
         "sessions" => sessions::show(&arguments),
         "hook" => sessions::hook(&arguments),
+        "companion" => companion::companion(&arguments),
+        "delegate" => companion::delegate(&arguments),
+        "mcp" => companion::mcp(&arguments),
         "tasks" => {
             for task in suite() {
                 println!("{:<24} {}", task.id, task.instruction);

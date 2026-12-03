@@ -24,7 +24,14 @@ pub fn run(
     if !workspace.is_dir() {
         return Err("the job folder does not exist".to_owned());
     }
-    let mut child = Command::new(program)
+    let resolved = if program.is_relative() && program.components().count() > 1 {
+        std::env::current_dir()
+            .map_err(|error| format!("no current directory: {}", error.kind()))?
+            .join(program)
+    } else {
+        program.to_path_buf()
+    };
+    let mut child = Command::new(&resolved)
         .args(arguments)
         .current_dir(workspace)
         .stdin(Stdio::piped())

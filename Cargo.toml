@@ -23,6 +23,7 @@ compuse-macos = { path = "crates/compuse-macos" }
 compuse-switchboard = { path = "crates/compuse-switchboard" }
 compuse-companion = { path = "crates/compuse-companion" }
 compuse-mcp = { path = "crates/compuse-mcp" }
+compuse-delegate = { path = "crates/compuse-delegate" }
 prost = "0.14.6"
 prost-types = "0.14.6"
 prost-build = "0.14.6"

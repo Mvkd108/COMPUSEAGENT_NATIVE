@@ -7,7 +7,7 @@ pub struct Arguments {
     pub positional: Vec<String>,
 }
 
-const FLAGS: [&str; 1] = ["help"];
+const FLAGS: [&str; 3] = ["help", "dry-run", "trust"];
 
 impl Arguments {
     pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Self, String> {
@@ -16,6 +16,10 @@ impl Arguments {
         let mut options: HashMap<String, Vec<String>> = HashMap::new();
         let mut positional = Vec::new();
         while let Some(argument) = iterator.next() {
+            if argument == "--" {
+                positional.extend(iterator.by_ref());
+                break;
+            }
             if let Some(name) = argument.strip_prefix("--") {
                 if let Some((name, value)) = name.split_once('=') {
                     options

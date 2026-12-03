@@ -10,4 +10,4 @@ pub use event::{
 };
 pub use redact::{REDACTED, redact};
 pub use screen::classify_screen;
-pub use store::Spool;
+pub use store::{Spool, create_private_directory};

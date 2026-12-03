@@ -103,7 +103,7 @@ impl Spool {
     }
 }
 
-fn create_private_directory(directory: &Path) -> std::io::Result<()> {
+pub fn create_private_directory(directory: &Path) -> std::io::Result<()> {
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]

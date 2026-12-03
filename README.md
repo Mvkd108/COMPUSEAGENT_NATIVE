@@ -166,6 +166,17 @@ compuse eval --provider oracle --passes 2 --memory /tmp/memory.json
 compuse hook --config claude      # paste the printed hooks into ~/.claude/settings.json
 compuse hook --config codex       # add the printed line to ~/.codex/config.toml
 compuse sessions
+
+# Companion: score the attention engine on scripted days
+compuse companion day crates/compuse-companion/days/*.json
+
+# Put an agent on it: your own Claude Code or Codex drafts in a private job folder (asks first)
+compuse delegate --dry-run --goal "Cut the video to 60 seconds with captions" --from Alex --link https://drive.example/raw.mp4
+compuse delegate --goal "..." --allow-tool "Bash(ffmpeg *)" --budget 2
+
+# MCP tools: list risks, then call one through the confirmation gate
+compuse mcp tools -- <server command and arguments>
+compuse mcp call --tool <name> --args '{"key":"value"}' [--read-only <name>] -- <server command and arguments>
 ```
 
 ## Try it on Windows
