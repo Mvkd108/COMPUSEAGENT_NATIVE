@@ -199,11 +199,11 @@ impl WindowTarget {
         self.process_id
     }
 
-    fn window(&self) -> HWND {
+    pub(crate) fn window(&self) -> HWND {
         HWND(self.raw_handle as *mut c_void)
     }
 
-    fn is_current(&self) -> bool {
+    pub(crate) fn is_current(&self) -> bool {
         Self::from_raw_handle(self.raw_handle).is_ok_and(|now| now == *self)
     }
 }
@@ -284,6 +284,10 @@ impl WindowsBackend {
 
     pub fn target(&self) -> &WindowTarget {
         &self.target
+    }
+
+    pub(crate) fn automation(&self) -> &IUIAutomation {
+        &self.automation
     }
 
     fn require_target(&self) -> Result<(), BackendError> {

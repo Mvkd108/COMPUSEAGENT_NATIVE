@@ -215,6 +215,7 @@ dependencies = [
 name = "compuse-observer"
 version = "0.1.0"
 dependencies = [
+ "compuse-agent",
  "compuse-companion",
 ]
 
@@ -265,7 +266,9 @@ name = "compuse-windows"
 version = "0.1.0"
 dependencies = [
  "compuse-agent",
+ "compuse-observer",
  "windows",
+ "windows-core",
 ]
 
 [[package]]

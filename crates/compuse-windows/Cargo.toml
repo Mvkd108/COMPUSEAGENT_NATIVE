@@ -7,9 +7,11 @@ publish.workspace = true
 
 [dependencies]
 compuse-agent.workspace = true
+compuse-observer.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows.workspace = true
+windows-core.workspace = true
 
 [lints.rust]
 unsafe_code = "deny"
