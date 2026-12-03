@@ -48,6 +48,11 @@ These come from the SDK header documentation carried in `objc2-application-servi
   - `kAXRowCountChangedNotification`, `kAXSelectedChildrenChangedNotification`;
   - `kAXApplicationActivatedNotification`, `kAXWindowCreatedNotification`.
 - Layout-changed, announcement and title-changed notifications were not on the page read, so they are unverified.
+- **Second pass (2026-12-03): the SDK header.** Source: `AXNotificationConstants.h`, Apple Inc., macOS 11.3 SDK, read through the phracker/MacOSX-SDKs mirror (https://github.com/phracker/MacOSX-SDKs, path `MacOSX11.3.sdk/.../HIServices.framework/Versions/A/Headers/AXNotificationConstants.h`).
+  - The string values are `AXValueChanged`, `AXCreated`, `AXUIElementDestroyed`, `AXRowCountChanged`, `AXTitleChanged`, `AXLayoutChanged`, `AXAnnouncementRequested`, `AXFocusedWindowChanged` and `AXSelectedChildrenChanged`. The announcement text is under `AXAnnouncementKey`.
+  - Apple's documentation pages for these constants (JSON API) confirm the names and meanings, but not the string values. The values come from the header.
+  - On scope, the header says: "When you want to receive a notification from any element in an application, use the application UIElement; you then receive the notification regardless of which element in the application sends the notification."
+  - `objc2-core-foundation` 0.3.2 does not mark `CFRunLoop` as `Send`. Whether `CFRunLoopStop` may be called from another thread was not verified.
 
 ### Electron and Chromium
 

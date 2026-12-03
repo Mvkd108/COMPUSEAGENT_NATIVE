@@ -32,6 +32,7 @@ Each ADR records one decision. The decision says what was chosen and what it gov
 | [0026](0026-mcp-tools-in-the-agent.md) | MCP tools in the agent's action space | Accepted |
 | [0027](0027-observer-pipeline.md) | Observer pipeline: consent, diff and debounce before the companion | Accepted |
 | [0028](0028-windows-uia-watcher.md) | Windows watcher: UIA event handler group feeding the observer pump | Accepted |
+| [0029](0029-macos-ax-watcher.md) | macOS watcher: one AXObserver per app on its own run loop | Accepted |
 
 Decisions made before 2026-12-02 are in `context/DECISIONS.md` and remain in force unless an ADR supersedes them.
 

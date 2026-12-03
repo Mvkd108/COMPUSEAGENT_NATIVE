@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 compuse-agent.workspace = true
+compuse-observer.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-application-services.workspace = true

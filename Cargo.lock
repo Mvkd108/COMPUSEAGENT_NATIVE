@@ -197,6 +197,7 @@ name = "compuse-macos"
 version = "0.1.0"
 dependencies = [
  "compuse-agent",
+ "compuse-observer",
  "libc",
  "objc2-application-services",
  "objc2-core-foundation",

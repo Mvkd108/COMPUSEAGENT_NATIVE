@@ -40,11 +40,14 @@ impl fmt::Display for AttachError {
 
 impl std::error::Error for AttachError {}
 
-fn name(text: &str) -> CFRetained<CFString> {
+pub(crate) fn name(text: &str) -> CFRetained<CFString> {
     CFString::from_str(text)
 }
 
-fn copy_attribute(element: &AXUIElement, attribute: &str) -> Result<CFRetained<CFType>, i32> {
+pub(crate) fn copy_attribute(
+    element: &AXUIElement,
+    attribute: &str,
+) -> Result<CFRetained<CFType>, i32> {
     let mut value: *const CFType = std::ptr::null();
     let status =
         unsafe { element.copy_attribute_value(&name(attribute), NonNull::from(&mut value)) };
@@ -56,7 +59,7 @@ fn copy_attribute(element: &AXUIElement, attribute: &str) -> Result<CFRetained<C
         .ok_or(error::NO_VALUE)
 }
 
-fn as_string(value: &CFType) -> Option<String> {
+pub(crate) fn as_string(value: &CFType) -> Option<String> {
     value.downcast_ref::<CFString>().map(ToString::to_string)
 }
 
@@ -185,6 +188,23 @@ impl MacBackend {
         if unsafe { application.pid(NonNull::from(&mut pid)) }.0 != error::SUCCESS || pid <= 0 {
             return Err(AttachError::ProcessUnavailable);
         }
+        Self::attach_to(application, pid)
+    }
+
+    pub fn attach(pid: libc::pid_t) -> Result<Self, AttachError> {
+        if !unsafe { AXIsProcessTrusted() } {
+            return Err(AttachError::NotTrusted);
+        }
+        if pid <= 0 {
+            return Err(AttachError::ProcessUnavailable);
+        }
+        Self::attach_to(unsafe { AXUIElement::new_application(pid) }, pid)
+    }
+
+    fn attach_to(
+        application: CFRetained<AXUIElement>,
+        pid: libc::pid_t,
+    ) -> Result<Self, AttachError> {
         let image_name = process_name(pid).ok_or(AttachError::ProcessUnavailable)?;
         let _ = unsafe { application.set_messaging_timeout(MESSAGING_TIMEOUT_SECONDS) };
         let names: Vec<CFRetained<CFString>> = attribute::BATCH
@@ -206,7 +226,21 @@ impl MacBackend {
         &self.image_name
     }
 
-    fn alive(&self) -> bool {
+    pub fn pid(&self) -> libc::pid_t {
+        self.pid
+    }
+
+    pub(crate) fn focused_window_title(&self) -> Option<String> {
+        let window = copy_attribute(&self.application, attribute::FOCUSED_WINDOW)
+            .ok()?
+            .downcast::<AXUIElement>()
+            .ok()?;
+        copy_attribute(&window, attribute::TITLE)
+            .ok()
+            .and_then(|value| as_string(&value))
+    }
+
+    pub(crate) fn alive(&self) -> bool {
         process_name(self.pid).as_deref() == Some(self.image_name.as_str())
     }
 
