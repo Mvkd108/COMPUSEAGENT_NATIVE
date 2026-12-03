@@ -4,14 +4,45 @@ Written 2026-12-03 from the owner's direction. This document is the product nort
 
 ## The idea in one line
 
-A computer-use agent that can do anything a human can do with a keyboard and mouse is the **foundation, not the product**. Others will build that too. The product is what the foundation makes possible: an assistant that watches how you work, with your consent, remembers it, keeps track of everything you have in flight, learns your routines, and eventually runs models trained on *your* work.
+**A second brain with hands.**
+
+- **It watches** closely, with your consent. From what it sees, it infers what is going on without being told.
+- **It remembers** what you were asked and what you promised, even when you forget.
+- **It reminds you** at the right moment, and offers to do the work: "want me to put an agent on it?"
+- **It acts** through real computer use (any app, keyboard and mouse) and through tools exposed by MCP servers.
+- **It learns your routines**, so the next time the same kind of work arrives, it is nearly one click.
+
+A computer-use agent that can do anything a human can do is the **foundation, not the product**. Others will build that too. The product is what the foundation makes possible: an assistant that knows your work, keeps track of everything in flight, learns your routines, and eventually runs models trained on *your* work.
+
+## Worked example: the video someone sent you
+
+The owner edits videos for people. A typical case:
+
+1. **Observe.** In a chat app, a client sends a video link or file: "cut this to 60 seconds, add captions, need it by Friday". The observer captures the conversation as accessibility text, redacted, from an allowed app. No screenshots are taken.
+2. **Understand.** An interpreter recognizes a *request made of you* (`docs/research/commitments.md`) and records a commitment:
+   - owner: you;
+   - counterpart: the client;
+   - task: edit the video to 60 s with captions;
+   - artifact: the link or file;
+   - due: Friday;
+   - source: the chat thread.
+3. **Remember.** The commitment sits on your timeline and in the switchboard queue. It does not interrupt you.
+4. **Remind, at the right time.** On Thursday, with no sign of work on it, the reminder says: "Alex's video (60 s, captions) is due tomorrow. Nothing has happened on it yet."
+5. **Offer to delegate.** "Want me to put an agent on it?"
+   - The agent downloads the file, opens the editing site, trims, adds captions, and exports a draft.
+   - It uses computer use for the site, and MCP tools where they exist (files, storage, messaging).
+   - It never sends anything to the client without your confirmation, because external actions require it (`AGENTS.md` §6).
+6. **Close the loop.** When the observer sees the finished video sent back in that thread, the commitment is marked done, from observed evidence.
+7. **Learn the routine.** After a few of these, the sequence is recognized: request → download → editor → export → reply. The next request becomes "do the usual?", replayed through muscle memory (ADR 0019) with every safety gate intact.
+
+That single loop runs through every layer: eyes (1), memory (3), judgment (4), hands (1), and routines (6). It is the yardstick for the observer: **the observer is good enough when this example works without the user saying anything.**
 
 ## Layers
 
 | Layer | What it is | Status |
 | --- | --- | --- |
-| 1. **Hands** | Capable agent: observe, plan, act, and verify across apps (ADR 0009–0011). | In progress: engine, Windows backend, Claude planner |
-| 2. **Eyes** | Always-on, low-cost observation of what you are doing: structured accessibility events, not screen recording. | Not started |
+| 1. **Hands** | Capable agent: observe, plan, act, and verify across apps. It also calls tools from MCP servers. | Built: engine, Windows, macOS, browser, planners, muscle memory. MCP tools are not started. |
+| 2. **Eyes** | Always-on, low-cost observation of what you are doing: structured accessibility events, not screen recording, and agent hooks. Interpreters turn raw text into meaning: requests, commitments, artifacts, and people. | Started: agent hooks (ADR 0021). The screen observer is next. |
 | 3. **Memory** | A private, local, searchable timeline of your work, organized into workstreams (projects, sessions, tasks). | Not started |
 | 4. **Judgment** | Notices what needs you, what changed, what you repeat, and offers help at the right moment. | Not started |
 | 5. **Personal models** | Models fine-tuned or distilled on your own verified work traces, so routine work gets faster, cheaper, and local. | Research |
@@ -87,10 +118,12 @@ An assistant that watches your screen is only acceptable if it is trustworthy by
 ## Sequencing
 
 1. Finish the hands (layer 1): CLI, evaluation harness, browser (Chrome DevTools Protocol) backend, open-model planner, macOS.
-2. Eyes and memory for one scenario: the **session switchboard**. It uses UIA events, a local encrypted store, and the accessibility tree's reading of terminal and agent session text.
-3. Context resume and recall on the same timeline.
-4. Commitments on the same timeline: detection first, then observed completion.
-5. Routine discovery, wired to muscle memory.
-6. Personal-model research on accumulated verified traces, including commitment feedback.
+2. Eyes and memory for one scenario: the **session switchboard**. The hook-based core is done (ADR 0021).
+3. **The screen observer and timeline.** Event-driven accessibility capture per allowed app (UIA events on Windows, AX notifications on macOS, CDP in the browser). Text is redacted, stored locally and encrypted, and organized into conversations, documents, and workstreams. Its yardstick is the worked example above.
+4. **Interpreters on the timeline:** requests and commitments first, then artifacts (files and links) and people.
+5. **Delegation:** "put an agent on it" hands a commitment to the agent, with the context it needs. MCP tools join the agent's action space under the same validation and confirmation rules.
+6. Context resume and recall on the same timeline.
+7. Routine discovery, wired to muscle memory.
+8. Personal-model research on accumulated verified traces, including commitment feedback.
 
 Each step gets research (§1), an ADR, innovation candidates (§8), and measured success criteria before it is built.

@@ -16,8 +16,12 @@ as a mouse gesture.
 
 ## North star (`docs/product/vision.md`)
 
-The capable agent is the foundation, not the product. The product is a
-consented, local-first companion that observes how the user works, remembers
+The product is a second brain with hands. It watches with consent, infers
+context (for example, a video a client sent in chat to be edited by Friday),
+remembers and reminds, offers "put an agent on it", and acts through computer
+use and MCP tools. The worked example in `docs/product/vision.md` is the
+observer's yardstick. The capable agent is the foundation, not the product.
+The product is a consented, local-first companion that observes how the user works, remembers
 it, tracks everything in flight, learns routines, and eventually runs personal
 models trained on the user's own verified work. The first user is a developer
 running 15–20 agent sessions at once. The first scenario is the session
