@@ -88,3 +88,23 @@ ADR: `docs/adr/0005-learn-from-open-source.md`.
 - Run the verification commands in `README.md`, `python3 scripts/comment_lint.py`, and `python3 -m unittest discover -s scripts/tests` before calling work done. Report the actual output.
 - If a check cannot run in your environment, say which check, and why.
 - Do not commit generated code, build output, or secrets.
+
+## 8. Innovate on every design, then let measurement decide
+
+The conventional answer is where design starts, not where it ends. For every non-trivial design (a module, a protocol, an algorithm, a hot-path change):
+
+1. **Name the conventional solution** that research (§1) turns up, and what it costs on the tracked metrics (§4): latency, bytes, tokens, model calls, `success_rate`.
+2. **Generate at least two unconventional candidates**, each aiming to move one tracked metric by a large factor (2× or more), not by a few percent. Useful prompts:
+   - Could this step disappear?
+   - Could it run locally instead of remotely?
+   - Could it overlap with another step?
+   - Could it be learned once and reused?
+   - Could the representation be fundamentally smaller?
+   - What do the best papers and products do that nobody here has tried?
+3. **Rank them by expected gain over cost and risk**, using evidence (papers, docs, measurements), not enthusiasm. Prototype the top candidate when it is cheap to try.
+4. **Keep an innovation only if measurement shows it wins** on the target metric without lowering `success_rate` or weakening a product invariant (§6). An unmeasured innovation stays a proposal.
+5. **Record the conventional option and the innovative options in the ADR.** Rejected ideas stay listed, with the reason, so they are not re-proposed blindly.
+
+Innovation never overrides safety: validation, confirmation, password rules, and evidence-backed outcomes are fixed constraints, not trade-offs.
+
+ADR: `docs/adr/0012-innovate-then-measure.md`.
