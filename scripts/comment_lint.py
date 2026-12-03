@@ -15,6 +15,7 @@ C_LIKE = {
 SINGLE_QUOTE_STRINGS = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".proto"}
 BACKTICK_STRINGS = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".go"}
 NESTED_BLOCKS = {".rs", ".swift"}
+MULTILINE_STRINGS = {".rs"}
 HASH = {".py", ".sh", ".bash", ".ps1", ".psm1", ".toml", ".yaml", ".yml", ".rb"}
 HASH_NAMES = {".gitignore", ".gitattributes", ".editorconfig", "Dockerfile", "Makefile"}
 XML = {
@@ -135,7 +136,7 @@ def _scan_c_like(source: str, suffix: str) -> list[tuple[int, int]]:
             if source.startswith('"""', index):
                 index = _skip_raw_triple(source, index)
             else:
-                index = _skip_escaped(source, index, '"')
+                index = _skip_escaped(source, index, '"', suffix in MULTILINE_STRINGS)
         elif char == "'" and suffix in SINGLE_QUOTE_STRINGS:
             index = _skip_escaped(source, index, "'")
         elif char == "'":
@@ -165,7 +166,7 @@ def _block_end(source: str, index: int, nested: bool) -> int:
     return length
 
 
-def _skip_escaped(source: str, index: int, quote: str) -> int:
+def _skip_escaped(source: str, index: int, quote: str, multiline: bool = False) -> int:
     index += 1
     length = len(source)
     while index < length:
@@ -174,7 +175,7 @@ def _skip_escaped(source: str, index: int, quote: str) -> int:
             index += 2
         elif char == quote:
             return index + 1
-        elif char == "\n" and quote != "`":
+        elif char == "\n" and quote != "`" and not multiline:
             return index
         else:
             index += 1

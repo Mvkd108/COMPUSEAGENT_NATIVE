@@ -39,6 +39,11 @@ class RustTests(unittest.TestCase):
     def test_raw_strings(self):
         self.assertEqual(texts("a.rs", 'let a = r#"// "quoted" "#;\nlet b = br"//";\n'), [])
 
+    def test_strings_may_span_lines(self):
+        source = 'const USAGE: &str = "line one\n  see http://127.0.0.1:9222 // not a comment\n";\n'
+        self.assertEqual(texts("a.rs", source), [])
+        self.assertEqual(texts("a.rs", 'let a = "x\ny"; // real\n'), ["// real"])
+
     def test_nested_block_comments(self):
         self.assertEqual(len(scan(Path("a.rs"), "/* a /* b */ c */ fn f() {}\n")), 1)
 

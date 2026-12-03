@@ -30,3 +30,5 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      - if: runner.os == 'Linux'
+        run: COMPUSE_CHROME="$(command -v google-chrome || command -v chromium)" cargo test -p compuse-browser --locked -- --ignored

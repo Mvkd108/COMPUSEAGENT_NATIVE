@@ -53,6 +53,15 @@ fn missing_credentials_and_bad_input_are_explained() {
     let (code, _, stderr) = compuse(&["run", "--provider", "oracle"]);
     assert_eq!(code, 1);
     assert!(stderr.contains("give the task"));
+    let (code, _, stderr) = compuse(&[
+        "snapshot",
+        "--backend",
+        "browser",
+        "--cdp",
+        "http://127.0.0.1:9",
+    ]);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("remote-debugging-port"), "{stderr}");
     let (code, _, stderr) = compuse(&["run", "type hello"]);
     assert_eq!(code, 1);
     assert!(stderr.contains("--app is required"));

@@ -72,6 +72,7 @@ crates/compuse-protocol/     generated compuse.v1 types and validating mappers
 crates/compuse-agent/        observe → plan → act → verify engine, policy, plan contract
 crates/compuse-windows/      Windows backend: UI Automation snapshot and actions, SendInput keys
 crates/compuse-anthropic/    Claude planner: raw HTTP, plan JSON schema, retries, token usage
+crates/compuse-browser/      browser backend over the Chrome DevTools Protocol
 crates/compuse-openai/       open-model planner: OpenAI, DeepSeek, vLLM, Ollama
 crates/compuse-eval/         simulated apps, task suite, ground-truth scoring
 crates/compuse-cli/          the `compuse` binary: run, snapshot, eval, tasks
@@ -125,7 +126,7 @@ python3 -m unittest discover -s scripts/tests
 python3 scripts/comment_lint.py
 ```
 
-Expected: formatting and clippy report nothing, at least 146 Rust tests pass with none failing, 19 lint tests pass, and the comment ratchet reports `ok`. CI runs the Rust checks on Linux, Windows, and macOS.
+Expected: formatting and clippy report nothing, at least 151 Rust tests pass (plus 3 live Chrome tests: `COMPUSE_CHROME=<chrome> cargo test -p compuse-browser -- --ignored`) with none failing, 19 lint tests pass, and the comment ratchet reports `ok`. CI runs the Rust checks on Linux, Windows, and macOS.
 
 Performance: `cargo run --release -p compuse-bench` (see `docs/performance.md`).
 
@@ -145,6 +146,11 @@ compuse eval --provider deepseek --model deepseek-flash       # needs DEEPSEEK_A
 compuse eval --provider ollama --model qwen3                  # local, free
 compuse run --app notepad.exe "type hello world and save it as hello.txt"   # Windows
 compuse snapshot                              # print what the model sees (Windows)
+
+# Browser: start Chrome with a separate profile, then point compuse at it
+chrome --remote-debugging-port=9222 --user-data-dir=/tmp/compuse-profile
+compuse snapshot --backend browser --url https://example.com
+compuse run --backend browser --app web:example.com "find the contact page"
 ```
 
 ## Try it on Windows

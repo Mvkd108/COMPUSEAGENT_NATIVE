@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 compuse-agent.workspace = true
 compuse-anthropic.workspace = true
+compuse-browser.workspace = true
 compuse-contracts.workspace = true
 compuse-eval.workspace = true
 compuse-openai.workspace = true

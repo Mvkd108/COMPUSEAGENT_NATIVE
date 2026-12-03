@@ -15,14 +15,20 @@ use compuse_eval::{OraclePlanner, Task, run_suite, suite};
 const USAGE: &str = "compuse: computer-use agent
 
 USAGE:
-  compuse run --app <image name> [--app ...] [provider options] [--max-steps N] [--delay S] [--json FILE] \"task\"
-      Act on the window focused after --delay seconds (default 3). Windows only for now.
-  compuse snapshot [--delay S]
-      Print what the model would see for the focused window. Windows only for now.
+  compuse run --app <name> [--app ...] [backend options] [provider options] [--max-steps N] [--json FILE] \"task\"
+      Run a task. Windows apps are named by image (notepad.exe); web pages by host (web:example.com).
+  compuse snapshot [backend options]
+      Print what the model would see.
   compuse eval [provider options] [--task ID ...] [--json FILE]
       Score a planner on the simulated task suite. --provider oracle runs the reference solution.
   compuse tasks
       List the evaluation tasks.
+
+BACKEND OPTIONS:
+  --backend windows|browser   (default windows on Windows, browser elsewhere)
+  windows: --delay S          attach to the window focused after S seconds (default 3)
+  browser: --cdp URL          Chrome DevTools endpoint (default http://127.0.0.1:9222)
+           --url URL          navigate the first page there before starting
 
 PROVIDER OPTIONS:
   --provider anthropic|openai|deepseek|ollama|vllm|oracle   (default anthropic)
@@ -125,6 +131,27 @@ fn eval(arguments: &Arguments) -> Result<(), String> {
     )
 }
 
+fn backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
+    match arguments
+        .value("backend")
+        .unwrap_or(if cfg!(windows) { "windows" } else { "browser" })
+    {
+        "browser" => {
+            let endpoint = arguments.value("cdp").unwrap_or("http://127.0.0.1:9222");
+            let mut browser = compuse_browser::BrowserBackend::connect(endpoint, Duration::from_secs(15))
+                .map_err(|error| format!("{error}. Start Chrome with --remote-debugging-port=9222 --user-data-dir=<a separate profile>"))?;
+            if let Some(url) = arguments.value("url") {
+                browser.navigate(url).map_err(|error| error.to_string())?;
+            }
+            Ok(Box::new(browser))
+        }
+        "windows" => focused_backend(arguments),
+        other => Err(format!(
+            "unknown backend {other}; choose windows or browser"
+        )),
+    }
+}
+
 #[cfg(windows)]
 fn focused_backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
     let delay = arguments.number("delay")?.unwrap_or(3);
@@ -144,11 +171,11 @@ fn focused_backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
 #[cfg(not(windows))]
 fn focused_backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
     let _ = (arguments, Duration::ZERO);
-    Err("desktop control needs the Windows backend on this platform for now; `compuse eval` works everywhere".to_owned())
+    Err("the windows backend needs Windows; use --backend browser, or `compuse eval`".to_owned())
 }
 
 fn snapshot(arguments: &Arguments) -> Result<(), String> {
-    let mut backend = focused_backend(arguments)?;
+    let mut backend = backend(arguments)?;
     let clock = Instant::now();
     let raw = backend.snapshot().map_err(|error| error.to_string())?;
     let elapsed = clock.elapsed();
@@ -176,7 +203,7 @@ fn run(arguments: &Arguments) -> Result<(), String> {
         return Err("--app is required: name every application the agent may operate, for example --app notepad.exe".to_owned());
     }
     let choice = providers::choose(arguments)?;
-    let backend = focused_backend(arguments)?;
+    let backend = backend(arguments)?;
     let mut engine = Engine::new(
         backend,
         choice.planner(),

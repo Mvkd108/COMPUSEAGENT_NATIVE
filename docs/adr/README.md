@@ -19,6 +19,7 @@ Each ADR records one decision. The decision says what was chosen and what it gov
 | [0013](0013-open-model-planner.md) | OpenAI-compatible planner for open and hosted models | Accepted |
 | [0014](0014-evaluation-harness.md) | Evaluation harness with simulated apps and ground-truth checks | Accepted |
 | [0015](0015-command-line-tool.md) | `compuse` command-line tool | Accepted |
+| [0016](0016-browser-backend.md) | Browser backend over the Chrome DevTools Protocol | Accepted |
 
 Decisions made before 2026-12-02 are in `context/DECISIONS.md` and remain in force unless an ADR supersedes them.
 
