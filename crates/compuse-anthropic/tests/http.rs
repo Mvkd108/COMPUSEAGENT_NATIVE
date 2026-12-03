@@ -363,12 +363,13 @@ fn every_action_shape_in_the_schema_is_accepted_by_the_engine_parser() {
         Elements.snapshot().unwrap(),
         ObservationBudget::default(),
     );
-    let policy = Policy::new(["notes.exe", "web:example.com"]);
+    let mut policy = Policy::new(["notes.exe", "web:example.com"]);
+    policy.allow_tools(["files.read".to_owned()]);
     let variants = plan_schema()["properties"]["actions"]["items"]["anyOf"]
         .as_array()
         .unwrap()
         .clone();
-    assert_eq!(variants.len(), 5);
+    assert_eq!(variants.len(), 6);
     let samples = [
         r#"{"do":"invoke","ref":"e1"}"#,
         r#"{"do":"scroll_into_view","ref":"e1"}"#,
@@ -376,6 +377,7 @@ fn every_action_shape_in_the_schema_is_accepted_by_the_engine_parser() {
         r#"{"do":"scroll","ref":"e1","direction":"up"}"#,
         r#"{"do":"key","keys":"ctrl+l"}"#,
         r#"{"do":"navigate","ref":"e1","url":"https://example.com/pricing"}"#,
+        r#"{"do":"tool","name":"files.read","args":"{\"path\":\"a.txt\"}"}"#,
     ];
     for sample in samples {
         let reply = format!(r#"{{"snapshot":"s1","status":"continue","actions":[{sample}]}}"#);

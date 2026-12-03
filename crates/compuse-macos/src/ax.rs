@@ -360,7 +360,8 @@ impl Backend for MacBackend {
             Command::Scroll(_)
             | Command::ScrollIntoView
             | Command::Key(_)
-            | Command::Navigate(_) => Err(BackendError::Unsupported),
+            | Command::Navigate(_)
+            | Command::Tool { .. } => Err(BackendError::Unsupported),
         }
     }
 }

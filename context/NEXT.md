@@ -13,7 +13,7 @@
       done (ADR 0023, `compuse-mcp`). Delegation executors done (ADR 0024,
       `compuse-delegate`). Next, per `docs/product/scenarios.md` build order:
       scripted days done (ADR 0025); CLI `companion day`, `delegate`, `mcp` done; next
-      MCP tools in the agent's action space, then platform sources (UIA
+      MCP tools in the agent done (ADR 0026); next platform sources (UIA
       events, AX notifications, OS notifications, read-only MCP connectors).
 1. (Historical, C#) Independently review the M003 working tree against the actual diff and
    rerun verification. Do not treat the implementer report as approval.

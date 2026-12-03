@@ -29,6 +29,7 @@ Each ADR records one decision. The decision says what was chosen and what it gov
 | [0023](0023-mcp-client.md) | MCP client with a fail-closed tool gate | Accepted |
 | [0024](0024-delegation-executors.md) | Delegation executors: the user's own agents, draft-only | Accepted |
 | [0025](0025-scripted-days-and-attention-timing.md) | Scripted-day evaluation and attention timing | Accepted |
+| [0026](0026-mcp-tools-in-the-agent.md) | MCP tools in the agent's action space | Accepted |
 
 Decisions made before 2026-12-02 are in `context/DECISIONS.md` and remain in force unless an ADR supersedes them.
 

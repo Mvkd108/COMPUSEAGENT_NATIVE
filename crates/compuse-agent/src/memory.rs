@@ -28,6 +28,7 @@ pub enum StoredAction {
     SetValue { text: String },
     Key { keys: String },
     Navigate { url: String },
+    Tool { name: String, args: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -143,6 +144,10 @@ pub(crate) fn stored(command: &Command) -> StoredAction {
             keys: chord.to_string(),
         },
         Command::Navigate(url) => StoredAction::Navigate { url: url.clone() },
+        Command::Tool { name, args } => StoredAction::Tool {
+            name: name.clone(),
+            args: args.clone(),
+        },
     }
 }
 

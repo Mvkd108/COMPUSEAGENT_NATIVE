@@ -29,6 +29,7 @@ pub enum Command {
     SetValue(String),
     Key(KeyChord),
     Navigate(String),
+    Tool { name: String, args: String },
 }
 
 impl Command {
@@ -45,6 +46,7 @@ impl Command {
             Self::SetValue(_) => "set_value",
             Self::Key(_) => "key",
             Self::Navigate(_) => "navigate",
+            Self::Tool { .. } => "tool",
         }
     }
 
@@ -58,7 +60,7 @@ impl Command {
             Self::ScrollIntoView => Some(Capability::ScrollIntoView),
             Self::Scroll(_) => Some(Capability::Scroll),
             Self::SetValue(_) => Some(Capability::SetValue),
-            Self::Key(_) => None,
+            Self::Key(_) | Self::Tool { .. } => None,
             Self::Navigate(_) => Some(Capability::Navigate),
         }
     }
@@ -100,6 +102,8 @@ pub enum PlanRejection {
     InvalidKeys { index: usize },
     InvalidUrl { index: usize },
     DisallowedSite { index: usize },
+    UnknownTool { index: usize },
+    InvalidToolArgs { index: usize },
 }
 
 impl PlanRejection {
@@ -126,6 +130,10 @@ impl PlanRejection {
             ),
             Self::DisallowedSite { index } => {
                 format!("action {index} url is not on an allowed site")
+            }
+            Self::UnknownTool { index } => format!("action {index} names a tool not offered"),
+            Self::InvalidToolArgs { index } => {
+                format!("action {index} args must be a JSON object encoded as a string")
             }
         }
     }
@@ -166,6 +174,8 @@ struct ReplyAction {
     direction: Option<Direction>,
     keys: Option<String>,
     url: Option<String>,
+    name: Option<String>,
+    args: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -182,6 +192,7 @@ enum ReplyKind {
     SetValue,
     Key,
     Navigate,
+    Tool,
 }
 
 pub fn parse_plan(
@@ -227,7 +238,35 @@ fn validate_action(
     if action.url.is_some() && action.kind != ReplyKind::Navigate {
         return Err(malformed());
     }
+    if (action.name.is_some() || action.args.is_some()) && action.kind != ReplyKind::Tool {
+        return Err(malformed());
+    }
     let command = match action.kind {
+        ReplyKind::Tool => {
+            if action.text.is_some() || action.direction.is_some() || action.keys.is_some() {
+                return Err(malformed());
+            }
+            if action.reference.is_some() {
+                return Err(PlanRejection::UnexpectedRef { index });
+            }
+            let name = action.name.ok_or_else(malformed)?;
+            if !policy.allows_tool(&name) {
+                return Err(PlanRejection::UnknownTool { index });
+            }
+            let args = action.args.unwrap_or_else(|| "{}".to_owned());
+            if args.len() > policy.max_text_chars {
+                return Err(PlanRejection::InvalidToolArgs { index });
+            }
+            let parsed: serde_json::Value = serde_json::from_str(&args)
+                .map_err(|_| PlanRejection::InvalidToolArgs { index })?;
+            if !parsed.is_object() {
+                return Err(PlanRejection::InvalidToolArgs { index });
+            }
+            Command::Tool {
+                name,
+                args: parsed.to_string(),
+            }
+        }
         ReplyKind::Navigate => {
             if action.text.is_some() || action.direction.is_some() || action.keys.is_some() {
                 return Err(malformed());

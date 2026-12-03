@@ -207,6 +207,7 @@ dependencies = [
 name = "compuse-mcp"
 version = "0.1.0"
 dependencies = [
+ "compuse-agent",
  "serde_json",
 ]
 

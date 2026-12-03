@@ -177,6 +177,7 @@ compuse delegate --goal "..." --allow-tool "Bash(ffmpeg *)" --budget 2
 # MCP tools: list risks, then call one through the confirmation gate
 compuse mcp tools -- <server command and arguments>
 compuse mcp call --tool <name> --args '{"key":"value"}' [--read-only <name>] -- <server command and arguments>
+compuse run --app notepad.exe --mcp "<server command>" --read-only-tool <server>.<tool> "task"
 ```
 
 ## Try it on Windows

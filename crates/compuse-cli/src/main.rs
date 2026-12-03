@@ -27,6 +27,11 @@ USAGE:
       Score a planner on the simulated task suite. --provider oracle runs the reference solution.
       --passes repeats the suite with one shared memory to measure replay.
 
+MCP TOOLS (compuse run):
+  --mcp \"COMMAND ARGS\"     give the agent the tools of a stdio MCP server (repeatable; split on spaces)
+  --trust-mcp NAME          use that server's own risk hints (NAME is the command's file name)
+  --read-only-tool S.T      run tool T of server S without asking; every other tool asks first
+
 MEMORY:
   --memory FILE   remember each committed task as a recipe in FILE and replay it next time
                   without calling the model. Recipes contain the task and typed text; the
@@ -74,12 +79,17 @@ impl Confirmer for TerminalConfirmer {
             (Some(role), Some(name)) => format!(" on {} {:?}", role.as_str(), name),
             _ => String::new(),
         };
+        let detail = request
+            .detail
+            .map(|detail| format!(" ({})", companion::printable(detail)))
+            .unwrap_or_default();
         eprint!(
-            "\nConfirm {} action in {}: {}{}? [y/N] ",
+            "\nConfirm {} action in {}: {}{}{}? [y/N] ",
             request.risk.as_str(),
             request.application,
             request.command.kind(),
-            target
+            companion::printable(&target),
+            detail
         );
         let _ = std::io::stderr().flush();
         let mut answer = String::new();
@@ -314,6 +324,9 @@ fn run(arguments: &Arguments) -> Result<(), String> {
     .map_err(|error| format!("could not install the Ctrl+C handler: {error}"))?;
     if let Some(book) = load_memory(arguments)? {
         engine = engine.with_memory(book);
+    }
+    if let Some(host) = companion::mcp_host(arguments)? {
+        engine = engine.with_tools(Box::new(host));
     }
     let clock = Instant::now();
     let report = engine.run(&task);

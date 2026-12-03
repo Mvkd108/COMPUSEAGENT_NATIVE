@@ -30,6 +30,7 @@ impl Risk {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Policy {
     allowed_applications: Vec<String>,
+    allowed_tools: Vec<String>,
     pub max_actions_per_plan: usize,
     pub max_text_chars: usize,
     pub max_reply_bytes: usize,
@@ -42,10 +43,19 @@ impl Policy {
                 .into_iter()
                 .map(|application| application.into().to_lowercase())
                 .collect(),
+            allowed_tools: Vec::new(),
             max_actions_per_plan: 3,
             max_text_chars: 4096,
             max_reply_bytes: 16 * 1024,
         }
+    }
+
+    pub fn allow_tools(&mut self, names: impl IntoIterator<Item = String>) {
+        self.allowed_tools.extend(names);
+    }
+
+    pub fn allows_tool(&self, name: &str) -> bool {
+        self.allowed_tools.iter().any(|allowed| allowed == name)
     }
 
     pub fn allows_application(&self, application: &str) -> bool {
@@ -122,7 +132,8 @@ pub fn derive_risk(command: &Command, target: Option<&RawElement>) -> Risk {
         | Command::ScrollIntoView
         | Command::Scroll(_)
         | Command::SetValue(_)
-        | Command::Navigate(_) => Risk::None,
+        | Command::Navigate(_)
+        | Command::Tool { .. } => Risk::None,
     }
 }
 

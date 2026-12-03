@@ -14,7 +14,8 @@ use crate::memory::{self, RecipeBook, RecipeStep, Replay};
 use crate::observation::{ObservationBudget, Snapshot, SnapshotId};
 use crate::plan::{Command, PlanStatus, ValidatedAction, parse_plan};
 use crate::policy::{Policy, Risk, derive_risk};
-use crate::request::{PlannerReply, PlannerRequest, TokenUsage, build_request};
+use crate::request::{PlannerReply, PlannerRequest, TokenUsage, build_request_with_tools};
+use crate::tools::{MAX_TOOL_RESULT_CHARS, MAX_TOOLS_IN_CATALOG, ToolCheck, ToolHost, ToolSpec};
 use crate::trace::{ActionOutcome, ActionTrace, HistoryEntry, PlanTrace, StepTimings, StepTrace};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,6 +74,7 @@ pub struct ConfirmationRequest<'a> {
     pub risk: Risk,
     pub target_role: Option<Role>,
     pub target_name: Option<&'a str>,
+    pub detail: Option<&'a str>,
 }
 
 pub trait Confirmer {
@@ -116,6 +118,8 @@ pub struct Engine<B, P, C> {
     limits: RunLimits,
     cancelled: Arc<AtomicBool>,
     memory: Option<RecipeBook>,
+    tools: Option<Box<dyn ToolHost>>,
+    catalog: Vec<ToolSpec>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -161,7 +165,18 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             limits,
             cancelled: Arc::new(AtomicBool::new(false)),
             memory: None,
+            tools: None,
+            catalog: Vec::new(),
         }
+    }
+
+    pub fn with_tools(mut self, host: Box<dyn ToolHost>) -> Self {
+        self.catalog = host.catalog();
+        self.catalog.truncate(MAX_TOOLS_IN_CATALOG);
+        self.policy
+            .allow_tools(self.catalog.iter().map(|tool| tool.name.clone()));
+        self.tools = Some(host);
+        self
     }
 
     pub fn with_memory(mut self, memory: RecipeBook) -> Self {
@@ -258,7 +273,12 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             let (reply, request_bytes) = match remembered {
                 Some(reply) => (reply, 0),
                 None => {
-                    let request = build_request(run.task, run.history.make_contiguous(), &snapshot);
+                    let request = build_request_with_tools(
+                        run.task,
+                        run.history.make_contiguous(),
+                        &snapshot,
+                        &self.catalog,
+                    );
                     let clock = Instant::now();
                     let reply = self.planner.plan(&request);
                     run.timings.plan = clock.elapsed();
@@ -412,6 +432,18 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             if run.actions_run >= self.limits.max_actions {
                 return (current, traces, Some(End::Indeterminate));
             }
+            if let Command::Tool { name, args } = &action.command {
+                let (outcome, risk, end) = self.run_tool(run, step, &current, name, args);
+                traces.push(ActionTrace {
+                    kind,
+                    risk,
+                    outcome,
+                });
+                if end.is_some() {
+                    return (current, traces, end);
+                }
+                continue;
+            }
             let target_element = match &action.target {
                 Some((_, handle)) => match current.find_by_handle(handle) {
                     Some(element) if element.raw.states.enabled => Some(element.raw.clone()),
@@ -445,6 +477,7 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                     risk,
                     target_role: target_element.as_ref().map(|element| element.role),
                     target_name: target_element.as_ref().map(|element| element.name.as_str()),
+                    detail: None,
                 };
                 if !self.confirmer.confirm(&request) {
                     traces.push(ActionTrace {
@@ -580,6 +613,89 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
         (current, traces, None)
     }
 
+    fn run_tool(
+        &mut self,
+        run: &mut Run<'_>,
+        step: usize,
+        current: &Snapshot,
+        name: &str,
+        args: &str,
+    ) -> (ActionOutcome, Risk, Option<End>) {
+        let command = Command::Tool {
+            name: name.to_owned(),
+            args: args.to_owned(),
+        };
+        let Some(host) = self.tools.as_mut() else {
+            return (ActionOutcome::Failed, Risk::None, None);
+        };
+        let (risk, confirmed, result) = match host.check(name, args) {
+            ToolCheck::Refused(reason) => (Risk::None, false, Err(format!("refused: {reason}"))),
+            ToolCheck::Allowed => (Risk::None, false, Ok(())),
+            ToolCheck::NeedsConfirmation { risk, reason } => {
+                let risk = risk.max(Risk::External);
+                let request = ConfirmationRequest {
+                    application: current.application(),
+                    command: &command,
+                    risk,
+                    target_role: None,
+                    target_name: Some(name),
+                    detail: Some(&reason),
+                };
+                if !self.confirmer.confirm(&request) {
+                    self.remember(
+                        run,
+                        HistoryEntry::Tool {
+                            step,
+                            name: name.to_owned(),
+                            result: "declined by user".to_owned(),
+                        },
+                    );
+                    return (
+                        ActionOutcome::Declined,
+                        risk,
+                        Some(End::Refused(
+                            "confirmation_declined",
+                            "The user declined a required confirmation.",
+                        )),
+                    );
+                }
+                (risk, true, Ok(()))
+            }
+        };
+        if self.cancelled.load(Ordering::SeqCst) {
+            return (
+                ActionOutcome::Declined,
+                risk,
+                Some(End::Refused(
+                    "cancelled",
+                    "The run was cancelled before completion.",
+                )),
+            );
+        }
+        let clock = Instant::now();
+        let called = result.and_then(|()| {
+            self.tools.as_mut().map_or_else(
+                || Err("no tools".to_owned()),
+                |host| host.call(name, args, confirmed),
+            )
+        });
+        run.timings.act += clock.elapsed();
+        run.actions_run += 1;
+        let (outcome, text) = match called {
+            Ok(text) => (ActionOutcome::Unverified, text),
+            Err(reason) => (ActionOutcome::Failed, reason),
+        };
+        self.remember(
+            run,
+            HistoryEntry::Tool {
+                step,
+                name: name.to_owned(),
+                result: text.chars().take(MAX_TOOL_RESULT_CHARS).collect(),
+            },
+        );
+        (outcome, risk, None)
+    }
+
     fn observe(&mut self, run: &mut Run<'_>) -> Result<Snapshot, End> {
         let raw = self.backend.snapshot().map_err(|_| {
             End::Failed(
@@ -661,6 +777,7 @@ fn observed_effect(
             "ui_changed",
             "The application's observed state changed after the action.",
         )),
+        Command::Tool { .. } => None,
     }
 }
 

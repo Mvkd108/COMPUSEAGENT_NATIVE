@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use compuse_companion::{Artifact, AttentionPolicy, Brief, DayScript, run_day};
 use compuse_delegate::{ClaudeCode, Codex, Executor, Job, JobStatus};
-use compuse_mcp::{Client, Gate, Implementation, Stdio, Tool, ToolPolicy, Verdict};
+use compuse_mcp::{Client, Gate, Implementation, McpToolHost, Stdio, Tool, ToolPolicy, Verdict};
 
 use crate::args::Arguments;
 use crate::sessions::{data_directory, now_ms};
@@ -345,4 +345,48 @@ fn mcp_call(arguments: &Arguments) -> Result<(), String> {
     } else {
         Ok(())
     }
+}
+
+pub fn mcp_host(arguments: &Arguments) -> Result<Option<McpToolHost<Stdio>>, String> {
+    let servers = arguments.values("mcp");
+    if servers.is_empty() {
+        return Ok(None);
+    }
+    let mut clients = Vec::new();
+    let mut policy = ToolPolicy::default();
+    for server in &servers {
+        let parts: Vec<&str> = server.split_whitespace().collect();
+        let Some((program, rest)) = parts.split_first() else {
+            return Err("--mcp needs a command".to_owned());
+        };
+        let name = Path::new(program).file_stem().map_or_else(
+            || (*program).to_owned(),
+            |stem| stem.to_string_lossy().into_owned(),
+        );
+        let transport = Stdio::spawn(Command::new(program).args(rest))
+            .map_err(|error| format!("{name}: {error}"))?;
+        let client = Client::connect(
+            transport,
+            &name,
+            Implementation {
+                name: "compuse".to_owned(),
+                version: env!("CARGO_PKG_VERSION").to_owned(),
+            },
+            Duration::from_secs(30),
+        )
+        .map_err(|error| format!("{name}: {error}"))?;
+        clients.push(client);
+    }
+    for server in arguments.values("trust-mcp") {
+        policy.trust_server(&server);
+    }
+    for qualified in arguments.values("read-only-tool") {
+        let (server, tool) = qualified
+            .split_once('.')
+            .ok_or_else(|| format!("--read-only-tool {qualified} must be SERVER.TOOL"))?;
+        policy.mark_read_only(server, tool);
+    }
+    McpToolHost::new(clients, policy)
+        .map(Some)
+        .map_err(|error| error.to_string())
 }

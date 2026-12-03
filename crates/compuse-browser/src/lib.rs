@@ -274,7 +274,7 @@ impl Backend for BrowserBackend {
                 self.navigate(url).map_err(|_| BackendError::Failed)?;
                 json!("ok")
             }
-            Command::Key(_) => return Err(BackendError::Unsupported),
+            Command::Key(_) | Command::Tool { .. } => return Err(BackendError::Unsupported),
         };
         if result == json!("password") {
             Err(BackendError::Unsupported)
