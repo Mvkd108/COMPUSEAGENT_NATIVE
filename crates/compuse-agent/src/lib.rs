@@ -20,5 +20,5 @@ pub use plan::{
     Command, Direction, PlanRejection, PlanStatus, ValidatedAction, ValidatedPlan, parse_plan,
 };
 pub use policy::{Policy, Risk, derive_risk};
-pub use request::{PLANNER_CONTRACT, PlannerRequest, build_request};
+pub use request::{PLANNER_CONTRACT, PlannerReply, PlannerRequest, TokenUsage, build_request};
 pub use trace::{ActionOutcome, ActionTrace, HistoryEntry, PlanTrace, StepTimings, StepTrace};

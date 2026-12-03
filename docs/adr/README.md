@@ -14,6 +14,7 @@ Each ADR records one decision. The decision says what was chosen and what it gov
 | [0008](0008-think-before-every-step.md) | Think before every step | Accepted |
 | [0009](0009-agent-engine.md) | Platform-neutral agent engine | Accepted |
 | [0010](0010-windows-backend.md) | Windows backend over UI Automation | Accepted |
+| [0011](0011-anthropic-planner.md) | Anthropic planner over raw HTTP | Accepted |
 
 Decisions made before 2026-12-02 are in `context/DECISIONS.md` and remain in force unless an ADR supersedes them.
 

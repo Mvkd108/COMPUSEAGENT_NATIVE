@@ -6,9 +6,10 @@
       checked for x86_64-pc-windows-msvc and built and tested on CI's
       windows-latest. Next for it: run the `snapshot` example on a real
       desktop, record `observe_ms` per application, and run the ignored live test.
-   b. Model provider crate: a `Planner` over the Anthropic Messages API, with
-      prompt caching of `PLANNER_CONTRACT`. Read `docs` through the claude-api
-      skill first.
+   b. Done 2026-12-03: `compuse-anthropic` (ADR 0011). Caching is not used,
+      because the contract is below the 512-token minimum. Next for it: the
+      owner runs `examples/plan_once.rs` with real credentials and records
+      latency, tokens, and cache fields.
    c. Live evaluation suite (`success_rate`), which must exist before the
       observation format is changed to cut request size (`docs/performance.md`).
    d. macOS backend: find an authoritative AX source first, because the

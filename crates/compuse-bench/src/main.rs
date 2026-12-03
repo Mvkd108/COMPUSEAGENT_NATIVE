@@ -3,9 +3,9 @@ use std::time::{Duration, Instant};
 
 use compuse_agent::{
     Backend, BackendError, Capabilities, Capability, Command, ConfirmationRequest, Confirmer,
-    ElementHandle, ElementStates, Engine, ObservationBudget, Planner, PlannerError, PlannerRequest,
-    Policy, RawElement, RawSnapshot, Role, RunLimits, Snapshot, SnapshotId, build_request,
-    parse_plan,
+    ElementHandle, ElementStates, Engine, ObservationBudget, Planner, PlannerError, PlannerReply,
+    PlannerRequest, Policy, RawElement, RawSnapshot, Role, RunLimits, Snapshot, SnapshotId,
+    build_request, parse_plan,
 };
 use serde_json::json;
 
@@ -83,21 +83,21 @@ struct ReplayPlanner {
 }
 
 impl Planner for ReplayPlanner {
-    fn plan(&mut self, request: &PlannerRequest) -> Result<String, PlannerError> {
+    fn plan(&mut self, request: &PlannerRequest) -> Result<PlannerReply, PlannerError> {
         let snapshot = request
             .text
-            .split("\nsnapshot ")
+            .split("observation:\nsnapshot ")
             .nth(1)
             .and_then(|header| header.split(' ').next())
             .ok_or(PlannerError::Refused)?;
         self.step += 1;
-        Ok(if self.step == 1 {
+        Ok(PlannerReply::text(if self.step == 1 {
             format!(
                 r#"{{"snapshot":"{snapshot}","status":"continue","actions":[{{"do":"invoke","ref":"e1"}}]}}"#
             )
         } else {
             format!(r#"{{"snapshot":"{snapshot}","status":"done","actions":[]}}"#)
-        })
+        }))
     }
 }
 

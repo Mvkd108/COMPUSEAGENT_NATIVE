@@ -64,6 +64,10 @@ Each metric runs 5 rounds of 2,000 iterations, after 200 warm-up iterations per 
 
 `cargo run --release -p compuse-windows --example snapshot -- 3 20` takes 20 snapshots of the window focused within 3 seconds. It reports the p50, p95, and max of `observe_ms`, which covers UIA access, value reads, and the in-process walk, together with element and byte counts. There are no Windows measurements yet. When there are, record them per application (for example `notepad.exe`, `explorer.exe`, a Chromium browser) with the machine described, as for `perf/baseline.json`.
 
+## Model tokens
+
+Every `StepTrace` records the provider's `TokenUsage`: input, output, cache read, and cache creation. Prompt caching is off because the only stable prefix (`PLANNER_CONTRACT`, about 300 tokens by estimate) is below Opus 5.5's 512-token minimum (`docs/research/anthropic-planner.md`). `crates/compuse-anthropic/examples/plan_once.rs` sends the same request twice; a `cache_read` of 0 on the second request confirms the estimate. There are no live token numbers yet, because live calls need the owner's credentials.
+
 ## First hill-climb target: request size
 
 At 14.9 KB per step for a 300-element window, request size is the metric furthest over budget. Candidate levers, none applied yet:

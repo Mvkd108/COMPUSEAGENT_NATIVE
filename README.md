@@ -1,6 +1,6 @@
 # CompuseAgent Native
 
-CompuseAgent Native is an open-source computer-use agent for Windows and macOS. It is written in Rust ([ADR 0007](docs/adr/0007-core-language.md)). The repository contains the typed contract foundation, its canonical Protobuf v1 result representation, the v1 `drop_files` request contract, the platform-neutral agent engine ([ADR 0009](docs/adr/0009-agent-engine.md)), and the Windows UI Automation backend ([ADR 0010](docs/adr/0010-windows-backend.md)). A model provider and the macOS backend come next.
+CompuseAgent Native is an open-source computer-use agent for Windows and macOS. It is written in Rust ([ADR 0007](docs/adr/0007-core-language.md)). The repository contains the typed contract foundation, its canonical Protobuf v1 result representation, the v1 `drop_files` request contract, the platform-neutral agent engine ([ADR 0009](docs/adr/0009-agent-engine.md)), the Windows UI Automation backend ([ADR 0010](docs/adr/0010-windows-backend.md)), and a Claude planner over the Anthropic Messages API ([ADR 0011](docs/adr/0011-anthropic-planner.md)). The macOS backend, a live evaluation suite, and a CLI come next.
 
 ## Repository rules
 
@@ -71,10 +71,12 @@ crates/compuse-requests/     drop_files request, Windows path normalization
 crates/compuse-protocol/     generated compuse.v1 types and validating mappers
 crates/compuse-agent/        observe → plan → act → verify engine, policy, plan contract
 crates/compuse-windows/      Windows backend: UI Automation snapshot and actions, SendInput keys
+crates/compuse-anthropic/    Claude planner: raw HTTP, plan JSON schema, retries, token usage
 crates/compuse-bench/        benchmark harness writing perf/baseline.json
 perf/baseline.json
 docs/research/agent-engine.md
 docs/research/windows-backend.md
+docs/research/anthropic-planner.md
 scripts/comment_lint.py
 scripts/tests/
 ```
@@ -119,7 +121,7 @@ python3 -m unittest discover -s scripts/tests
 python3 scripts/comment_lint.py
 ```
 
-Expected: formatting and clippy report nothing, at least 117 Rust tests pass with none failing, 19 lint tests pass, and the comment ratchet reports `ok`. CI runs the Rust checks on Linux, Windows, and macOS.
+Expected: formatting and clippy report nothing, at least 130 Rust tests pass with none failing, 19 lint tests pass, and the comment ratchet reports `ok`. CI runs the Rust checks on Linux, Windows, and macOS.
 
 Performance: `cargo run --release -p compuse-bench` (see `docs/performance.md`).
 
@@ -138,3 +140,14 @@ cargo run --release -p compuse-windows --example snapshot -- 3 20
 ```
 
 Within 3 seconds, focus the window you want to inspect. The example prints the observation to stdout and `observe_ms` percentiles over 20 snapshots to stderr. A live test exists for interactive desktops: `cargo test -p compuse-windows -- --ignored`.
+
+## Try the Claude planner
+
+This sends two real planning requests for a small synthetic window, which costs a little. It prints latency, token usage including the cache fields, and whether the engine accepted each reply:
+
+```bash
+export ANTHROPIC_API_KEY=...        # or: export ANTHROPIC_AUTH_TOKEN="$(ant auth print-credentials --access-token)" after `ant auth login`
+cargo run --release -p compuse-anthropic --example plan_once
+```
+
+The planner defaults to `claude-opus-5-5` at effort `medium`, with server-side refusal fallbacks enabled. Change the model, effort, and other settings through `AnthropicConfig`.

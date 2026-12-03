@@ -4,8 +4,8 @@ use std::collections::VecDeque;
 
 use compuse_agent::{
     Backend, BackendError, Capabilities, Capability, Command, ConfirmationRequest, Confirmer,
-    ElementHandle, ElementStates, Planner, PlannerError, PlannerRequest, RawElement, RawSnapshot,
-    Risk, Role,
+    ElementHandle, ElementStates, Planner, PlannerError, PlannerReply, PlannerRequest, RawElement,
+    RawSnapshot, Risk, Role,
 };
 
 pub struct FakeApp {
@@ -178,11 +178,12 @@ impl ScriptedPlanner {
 }
 
 impl Planner for ScriptedPlanner {
-    fn plan(&mut self, request: &PlannerRequest) -> Result<String, PlannerError> {
+    fn plan(&mut self, request: &PlannerRequest) -> Result<PlannerReply, PlannerError> {
         self.requests.push(request.text.clone());
         self.replies
             .pop_front()
             .unwrap_or(Err(PlannerError::Unavailable))
+            .map(PlannerReply::text)
     }
 }
 

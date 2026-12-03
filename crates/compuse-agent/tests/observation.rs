@@ -146,3 +146,24 @@ fn refs_and_snapshot_ids_parse_strictly() {
     assert_eq!(SnapshotId::parse("s0"), Some(SnapshotId(0)));
     assert_eq!(SnapshotId::parse("s007"), None);
 }
+
+#[test]
+fn contract_is_sent_once_in_the_system_field() {
+    let snapshot = Snapshot::build(
+        SnapshotId(1),
+        FakeApp::new().snapshot().unwrap(),
+        ObservationBudget::default(),
+    );
+    let request = compuse_agent::build_request("task", &[], &snapshot);
+    assert_eq!(request.system, compuse_agent::PLANNER_CONTRACT);
+    assert!(!request.text.contains("Reply with exactly one JSON object"));
+    assert!(
+        request
+            .text
+            .starts_with("task: \"task\"\nhistory: none\nobservation:\nsnapshot s1 ")
+    );
+    assert_eq!(
+        request.byte_len(),
+        request.system.len() + request.text.len()
+    );
+}

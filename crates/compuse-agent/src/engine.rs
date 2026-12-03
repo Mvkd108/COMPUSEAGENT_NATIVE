@@ -13,7 +13,7 @@ use crate::element::{ElementHandle, RawElement, RawSnapshot, Role};
 use crate::observation::{ObservationBudget, Snapshot, SnapshotId};
 use crate::plan::{Command, PlanStatus, ValidatedAction, parse_plan};
 use crate::policy::{Policy, Risk, derive_risk};
-use crate::request::{PlannerRequest, build_request};
+use crate::request::{PlannerReply, PlannerRequest, TokenUsage, build_request};
 use crate::trace::{ActionOutcome, ActionTrace, HistoryEntry, PlanTrace, StepTimings, StepTrace};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +29,8 @@ pub enum PlannerError {
     Unavailable,
     Timeout,
     Refused,
+    Rejected,
+    Truncated,
 }
 
 pub trait Backend {
@@ -41,7 +43,7 @@ pub trait Backend {
 }
 
 pub trait Planner {
-    fn plan(&mut self, request: &PlannerRequest) -> Result<String, PlannerError>;
+    fn plan(&mut self, request: &PlannerRequest) -> Result<PlannerReply, PlannerError>;
 }
 
 pub struct ConfirmationRequest<'a> {
@@ -111,6 +113,7 @@ struct Run<'a> {
     timings: StepTimings,
     actions_run: usize,
     last_effect_observed: bool,
+    tokens: Option<TokenUsage>,
 }
 
 impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
@@ -148,6 +151,7 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             timings: StepTimings::default(),
             actions_run: 0,
             last_effect_observed: false,
+            tokens: None,
         };
         let end = self.drive(&mut run);
         RunReport {
@@ -177,7 +181,10 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             let reply = self.planner.plan(&request);
             run.timings.plan = clock.elapsed();
             let reply = match reply {
-                Ok(reply) => reply,
+                Ok(reply) => {
+                    run.tokens = reply.usage;
+                    reply.text
+                }
                 Err(error) => {
                     return End::Failed(
                         "planner_error",
@@ -494,6 +501,7 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             timings: std::mem::take(&mut run.timings),
             request_bytes: request.byte_len(),
             observed_elements: snapshot.elements().len(),
+            tokens: run.tokens.take(),
         });
     }
 }
@@ -578,7 +586,9 @@ impl fmt::Display for PlannerError {
         formatter.write_str(match self {
             Self::Unavailable => "the planner is unavailable",
             Self::Timeout => "the planner timed out",
-            Self::Refused => "the planner refused the request",
+            Self::Refused => "the model declined the request",
+            Self::Rejected => "the model provider rejected the request",
+            Self::Truncated => "the model reply was cut off by the token limit",
         })
     }
 }

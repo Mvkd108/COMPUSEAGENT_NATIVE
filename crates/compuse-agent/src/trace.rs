@@ -4,6 +4,7 @@ use std::time::Duration;
 use crate::observation::{ElementRef, SnapshotId};
 use crate::plan::{PlanRejection, PlanStatus};
 use crate::policy::Risk;
+use crate::request::TokenUsage;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActionOutcome {
@@ -91,4 +92,5 @@ pub struct StepTrace {
     pub timings: StepTimings,
     pub request_bytes: usize,
     pub observed_elements: usize,
+    pub tokens: Option<TokenUsage>,
 }

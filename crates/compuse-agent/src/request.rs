@@ -19,24 +19,43 @@ Later actions in a batch are skipped if their target changed; you will see the r
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlannerRequest {
+    pub system: &'static str,
     pub text: String,
 }
 
 impl PlannerRequest {
     pub fn byte_len(&self) -> usize {
-        self.text.len()
+        self.system.len() + self.text.len()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TokenUsage {
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_creation: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlannerReply {
+    pub text: String,
+    pub usage: Option<TokenUsage>,
+}
+
+impl PlannerReply {
+    pub fn text(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            usage: None,
+        }
     }
 }
 
 pub fn build_request(task: &str, history: &[HistoryEntry], snapshot: &Snapshot) -> PlannerRequest {
     let mut text = String::with_capacity(
-        PLANNER_CONTRACT.len()
-            + task.len()
-            + 96 * history.len()
-            + 48 * snapshot.elements().len()
-            + 128,
+        task.len() + 96 * history.len() + 48 * snapshot.elements().len() + 128,
     );
-    text.push_str(PLANNER_CONTRACT);
     text.push_str("task: ");
     text.push_str(&escape(task, 4096));
     text.push_str("\nhistory:");
@@ -49,5 +68,8 @@ pub fn build_request(task: &str, history: &[HistoryEntry], snapshot: &Snapshot) 
     }
     text.push_str("observation:\n");
     snapshot.render_into(&mut text);
-    PlannerRequest { text }
+    PlannerRequest {
+        system: PLANNER_CONTRACT,
+        text,
+    }
 }
