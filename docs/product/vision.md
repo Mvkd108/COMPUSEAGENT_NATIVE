@@ -14,6 +14,8 @@ Written 2026-12-03 from the owner's direction. This document is the product nort
 
 A computer-use agent that can do anything a human can do is the **foundation, not the product**. Others will build that too. The product is what the foundation makes possible: an assistant that knows your work, keeps track of everything in flight, learns your routines, and eventually runs models trained on *your* work.
 
+Thirty scenarios, and the base layer they share, are in `docs/product/scenarios.md`.
+
 ## Worked example: the video someone sent you
 
 The owner edits videos for people. A typical case:
