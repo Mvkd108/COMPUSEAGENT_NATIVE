@@ -212,6 +212,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "compuse-observer"
+version = "0.1.0"
+dependencies = [
+ "compuse-companion",
+]
+
+[[package]]
 name = "compuse-openai"
 version = "0.1.0"
 dependencies = [
