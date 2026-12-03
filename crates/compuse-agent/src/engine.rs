@@ -46,6 +46,26 @@ pub trait Planner {
     fn plan(&mut self, request: &PlannerRequest) -> Result<PlannerReply, PlannerError>;
 }
 
+impl<P: Planner + ?Sized> Planner for Box<P> {
+    fn plan(&mut self, request: &PlannerRequest) -> Result<PlannerReply, PlannerError> {
+        (**self).plan(request)
+    }
+}
+
+impl<B: Backend + ?Sized> Backend for Box<B> {
+    fn snapshot(&mut self) -> Result<RawSnapshot, BackendError> {
+        (**self).snapshot()
+    }
+
+    fn perform(
+        &mut self,
+        target: Option<&ElementHandle>,
+        command: &Command,
+    ) -> Result<(), BackendError> {
+        (**self).perform(target, command)
+    }
+}
+
 pub struct ConfirmationRequest<'a> {
     pub application: &'a str,
     pub command: &'a Command,

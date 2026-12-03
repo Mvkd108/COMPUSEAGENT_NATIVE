@@ -18,6 +18,8 @@ compuse-anthropic = { path = "crates/compuse-anthropic" }
 compuse-eval = { path = "crates/compuse-eval" }
 compuse-openai = { path = "crates/compuse-openai" }
 compuse-testkit = { path = "crates/compuse-testkit" }
+compuse-browser = { path = "crates/compuse-browser" }
+compuse-macos = { path = "crates/compuse-macos" }
 prost = "0.14.6"
 prost-types = "0.14.6"
 prost-build = "0.14.6"

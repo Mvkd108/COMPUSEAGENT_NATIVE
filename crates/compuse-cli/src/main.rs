@@ -1,0 +1,222 @@
+mod args;
+mod providers;
+mod report;
+
+use std::io::{BufRead, Write};
+use std::time::{Duration, Instant};
+
+use args::Arguments;
+use compuse_agent::{
+    Backend, ConfirmationRequest, Confirmer, Engine, ObservationBudget, Policy, RunLimits,
+    Snapshot, SnapshotId,
+};
+use compuse_eval::{OraclePlanner, Task, run_suite, suite};
+
+const USAGE: &str = "compuse: computer-use agent
+
+USAGE:
+  compuse run --app <image name> [--app ...] [provider options] [--max-steps N] [--delay S] [--json FILE] \"task\"
+      Act on the window focused after --delay seconds (default 3). Windows only for now.
+  compuse snapshot [--delay S]
+      Print what the model would see for the focused window. Windows only for now.
+  compuse eval [provider options] [--task ID ...] [--json FILE]
+      Score a planner on the simulated task suite. --provider oracle runs the reference solution.
+  compuse tasks
+      List the evaluation tasks.
+
+PROVIDER OPTIONS:
+  --provider anthropic|openai|deepseek|ollama|vllm|oracle   (default anthropic)
+  --model NAME   --effort low|medium|high|xhigh|max   --base-url URL
+  Credentials: ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN, OPENAI_API_KEY, DEEPSEEK_API_KEY, VLLM_API_KEY.
+";
+
+struct TerminalConfirmer;
+
+impl Confirmer for TerminalConfirmer {
+    fn confirm(&mut self, request: &ConfirmationRequest<'_>) -> bool {
+        let target = match (request.target_role, request.target_name) {
+            (Some(role), Some(name)) => format!(" on {} {:?}", role.as_str(), name),
+            _ => String::new(),
+        };
+        eprint!(
+            "\nConfirm {} action in {}: {}{}? [y/N] ",
+            request.risk.as_str(),
+            request.application,
+            request.command.kind(),
+            target
+        );
+        let _ = std::io::stderr().flush();
+        let mut answer = String::new();
+        std::io::stdin().lock().read_line(&mut answer).is_ok()
+            && matches!(answer.trim(), "y" | "Y" | "yes" | "Yes")
+    }
+}
+
+fn limits(arguments: &Arguments) -> Result<RunLimits, String> {
+    let mut limits = RunLimits::default();
+    if let Some(steps) = arguments.number("max-steps")? {
+        limits.max_steps =
+            usize::try_from(steps).map_err(|_| "--max-steps is too large".to_owned())?;
+    }
+    Ok(limits)
+}
+
+fn write_json(arguments: &Arguments, value: &serde_json::Value) -> Result<(), String> {
+    if let Some(path) = arguments.value("json") {
+        let text = serde_json::to_string_pretty(value).map_err(|error| error.to_string())?;
+        std::fs::write(path, format!("{text}\n"))
+            .map_err(|error| format!("could not write {path}: {error}"))?;
+    }
+    Ok(())
+}
+
+fn eval(arguments: &Arguments) -> Result<(), String> {
+    let wanted = arguments.values("task");
+    let tasks: Vec<Task> = suite()
+        .into_iter()
+        .filter(|task| wanted.is_empty() || wanted.iter().any(|id| id == task.id))
+        .collect();
+    if tasks.is_empty() {
+        return Err("no task matches --task; run `compuse tasks`".to_owned());
+    }
+    let limits = limits(arguments)?;
+    let report = if arguments.value("provider") == Some("oracle") {
+        run_suite(
+            "oracle",
+            &tasks,
+            &mut |task: &Task| OraclePlanner::new(task.id),
+            limits,
+        )
+    } else {
+        let choice = providers::choose(arguments)?;
+        run_suite(
+            &choice.label,
+            &tasks,
+            &mut |_: &Task| choice.planner(),
+            limits,
+        )
+    };
+    println!("planner: {}", report.planner);
+    for task in &report.tasks {
+        println!(
+            "{:<24} {:<5} {:<13} calls {:>2}  rejected {:>2}  confirmations {}  tokens {}/{}  {:.0} ms",
+            task.id,
+            if task.succeeded { "PASS" } else { "FAIL" },
+            task.outcome,
+            task.planner_calls,
+            task.rejected_plans,
+            task.confirmations_requested,
+            task.input_tokens,
+            task.output_tokens,
+            task.wall_ms
+        );
+    }
+    println!(
+        "success_rate {:.1}%  mean planner calls {:.2}  tokens in {} out {}  wall {:.0} ms",
+        report.success_rate * 100.0,
+        report.mean_planner_calls,
+        report.total_input_tokens,
+        report.total_output_tokens,
+        report.total_wall_ms
+    );
+    write_json(
+        arguments,
+        &serde_json::to_value(&report).map_err(|error| error.to_string())?,
+    )
+}
+
+#[cfg(windows)]
+fn focused_backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
+    let delay = arguments.number("delay")?.unwrap_or(3);
+    eprintln!("Focus the target window; attaching in {delay} s.");
+    std::thread::sleep(Duration::from_secs(delay));
+    let target = compuse_windows::WindowTarget::foreground().map_err(|error| error.to_string())?;
+    eprintln!(
+        "Attached to {} (pid {}).",
+        target.image_name(),
+        target.process_id()
+    );
+    Ok(Box::new(
+        compuse_windows::WindowsBackend::attach(target).map_err(|error| error.to_string())?,
+    ))
+}
+
+#[cfg(not(windows))]
+fn focused_backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
+    let _ = (arguments, Duration::ZERO);
+    Err("desktop control needs the Windows backend on this platform for now; `compuse eval` works everywhere".to_owned())
+}
+
+fn snapshot(arguments: &Arguments) -> Result<(), String> {
+    let mut backend = focused_backend(arguments)?;
+    let clock = Instant::now();
+    let raw = backend.snapshot().map_err(|error| error.to_string())?;
+    let elapsed = clock.elapsed();
+    let snapshot = Snapshot::build(SnapshotId(1), raw, ObservationBudget::default());
+    print!("{}", snapshot.render());
+    eprintln!(
+        "observe {:.1} ms, {} elements, {} dropped",
+        elapsed.as_secs_f64() * 1000.0,
+        snapshot.elements().len(),
+        snapshot.dropped()
+    );
+    Ok(())
+}
+
+fn run(arguments: &Arguments) -> Result<(), String> {
+    let task = arguments.positional.join(" ");
+    if task.trim().is_empty() {
+        return Err(
+            "give the task as text, for example: compuse run --app notepad.exe \"type hello\""
+                .to_owned(),
+        );
+    }
+    let applications = arguments.values("app");
+    if applications.is_empty() {
+        return Err("--app is required: name every application the agent may operate, for example --app notepad.exe".to_owned());
+    }
+    let choice = providers::choose(arguments)?;
+    let backend = focused_backend(arguments)?;
+    let mut engine = Engine::new(
+        backend,
+        choice.planner(),
+        TerminalConfirmer,
+        Policy::new(applications),
+        limits(arguments)?,
+    );
+    let clock = Instant::now();
+    let report = engine.run(&task);
+    let value = report::run_json(&choice.label, &report, clock.elapsed());
+    print!("{}", report::run_summary(&value));
+    write_json(arguments, &value)
+}
+
+fn main() {
+    let arguments = match Arguments::parse(std::env::args().skip(1)) {
+        Ok(arguments) => arguments,
+        Err(error) => {
+            eprintln!("{error}\n\n{USAGE}");
+            std::process::exit(2);
+        }
+    };
+    let result = match arguments.command.as_str() {
+        "run" => run(&arguments),
+        "snapshot" => snapshot(&arguments),
+        "eval" => eval(&arguments),
+        "tasks" => {
+            for task in suite() {
+                println!("{:<24} {}", task.id, task.instruction);
+            }
+            Ok(())
+        }
+        "help" | "--help" | "-h" => {
+            print!("{USAGE}");
+            Ok(())
+        }
+        other => Err(format!("unknown command {other}\n\n{USAGE}")),
+    };
+    if let Err(error) = result {
+        eprintln!("error: {error}");
+        std::process::exit(1);
+    }
+}

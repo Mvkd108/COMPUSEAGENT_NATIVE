@@ -1,0 +1,24 @@
+[package]
+name = "compuse-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "compuse"
+path = "src/main.rs"
+
+[dependencies]
+compuse-agent.workspace = true
+compuse-anthropic.workspace = true
+compuse-contracts.workspace = true
+compuse-eval.workspace = true
+compuse-openai.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+compuse-windows.workspace = true
+
+[lints]
+workspace = true

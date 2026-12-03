@@ -72,6 +72,10 @@ crates/compuse-protocol/     generated compuse.v1 types and validating mappers
 crates/compuse-agent/        observe → plan → act → verify engine, policy, plan contract
 crates/compuse-windows/      Windows backend: UI Automation snapshot and actions, SendInput keys
 crates/compuse-anthropic/    Claude planner: raw HTTP, plan JSON schema, retries, token usage
+crates/compuse-openai/       open-model planner: OpenAI, DeepSeek, vLLM, Ollama
+crates/compuse-eval/         simulated apps, task suite, ground-truth scoring
+crates/compuse-cli/          the `compuse` binary: run, snapshot, eval, tasks
+crates/compuse-testkit/      local mock HTTP server for planner tests
 crates/compuse-bench/        benchmark harness writing perf/baseline.json
 perf/baseline.json
 docs/research/agent-engine.md
@@ -121,7 +125,7 @@ python3 -m unittest discover -s scripts/tests
 python3 scripts/comment_lint.py
 ```
 
-Expected: formatting and clippy report nothing, at least 130 Rust tests pass with none failing, 19 lint tests pass, and the comment ratchet reports `ok`. CI runs the Rust checks on Linux, Windows, and macOS.
+Expected: formatting and clippy report nothing, at least 146 Rust tests pass with none failing, 19 lint tests pass, and the comment ratchet reports `ok`. CI runs the Rust checks on Linux, Windows, and macOS.
 
 Performance: `cargo run --release -p compuse-bench` (see `docs/performance.md`).
 
@@ -129,6 +133,18 @@ Windows backend cross-check from any OS (needs `rustup target add x86_64-pc-wind
 
 ```bash
 cargo clippy -p compuse-windows --target x86_64-pc-windows-msvc --all-targets -- -D warnings
+```
+
+## Use the `compuse` tool
+
+```bash
+cargo build --release -p compuse-cli          # binary: target/release/compuse
+compuse eval --provider oracle                # reference solution, scores 100%
+compuse eval --provider anthropic --json eval.json            # real model, costs a little
+compuse eval --provider deepseek --model deepseek-flash       # needs DEEPSEEK_API_KEY
+compuse eval --provider ollama --model qwen3                  # local, free
+compuse run --app notepad.exe "type hello world and save it as hello.txt"   # Windows
+compuse snapshot                              # print what the model sees (Windows)
 ```
 
 ## Try it on Windows

@@ -92,6 +92,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "compuse-cli"
+version = "0.1.0"
+dependencies = [
+ "compuse-agent",
+ "compuse-anthropic",
+ "compuse-contracts",
+ "compuse-eval",
+ "compuse-openai",
+ "compuse-windows",
+ "serde_json",
+]
+
+[[package]]
 name = "compuse-contracts"
 version = "0.1.0"
 dependencies = [
