@@ -34,6 +34,7 @@ Each ADR records one decision. The decision says what was chosen and what it gov
 | [0028](0028-windows-uia-watcher.md) | Windows watcher: UIA event handler group feeding the observer pump | Accepted |
 | [0029](0029-macos-ax-watcher.md) | macOS watcher: one AXObserver per app on its own run loop | Accepted |
 | [0030](0030-companion-watch-command.md) | `compuse companion watch`: consent per run, memory only | Accepted |
+| [0031](0031-cheap-model-frontier-plan.md) | Goal: 80–90% on OSWorld-Verified with a cheap model; the plan | Proposed |
 
 Decisions made before 2026-12-02 are in `context/DECISIONS.md` and remain in force unless an ADR supersedes them.
 
