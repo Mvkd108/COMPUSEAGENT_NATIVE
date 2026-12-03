@@ -156,6 +156,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "compuse-companion"
+version = "0.1.0"
+dependencies = [
+ "compuse-switchboard",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "compuse-contracts"
 version = "0.1.0"
 dependencies = [

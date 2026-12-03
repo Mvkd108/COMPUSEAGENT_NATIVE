@@ -8,8 +8,11 @@
    a. Live measurements: `observe_ms` per app and live `success_rate` per model.
    b. Grow the eval suite with real-app and browser tasks.
    c. Done: navigation (ADR 0018), muscle memory (ADR 0019), Ctrl+C (ADR 0020).
-   d. Layer 2 (`docs/product/vision.md`): switchboard core done (ADR 0021); next a
-      screen observer for unhooked agents, jump-to-window, then the timeline.
+   d. Layer 2 (`docs/product/vision.md`): switchboard core done (ADR 0021).
+      Companion base layer done (ADR 0022, `compuse-companion`). Next, per
+      `docs/product/scenarios.md` build order: executors and the MCP client,
+      the scripted-day evaluation harness, then platform sources (UIA events,
+      AX notifications, OS notifications, read-only MCP connectors).
 1. (Historical, C#) Independently review the M003 working tree against the actual diff and
    rerun verification. Do not treat the implementer report as approval.
 2. After `APPROVED`, commit M003 as a clean follow-up to

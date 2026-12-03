@@ -25,6 +25,7 @@ Each ADR records one decision. The decision says what was chosen and what it gov
 | [0019](0019-muscle-memory.md) | Muscle memory: verified recipe replay | Accepted |
 | [0020](0020-ctrl-c-cancellation.md) | Ctrl+C cancels a run, twice stops the process | Accepted |
 | [0021](0021-session-switchboard.md) | Session switchboard from agent hooks | Accepted |
+| [0022](0022-companion-base-layer.md) | Companion base layer: observations, world model, detectors, attention | Accepted |
 
 Decisions made before 2026-12-02 are in `context/DECISIONS.md` and remain in force unless an ADR supersedes them.
 
