@@ -27,6 +27,7 @@ Each ADR records one decision. The decision says what was chosen and what it gov
 | [0021](0021-session-switchboard.md) | Session switchboard from agent hooks | Accepted |
 | [0022](0022-companion-base-layer.md) | Companion base layer: observations, world model, detectors, attention | Accepted |
 | [0023](0023-mcp-client.md) | MCP client with a fail-closed tool gate | Accepted |
+| [0024](0024-delegation-executors.md) | Delegation executors: the user's own agents, draft-only | Accepted |
 
 Decisions made before 2026-12-02 are in `context/DECISIONS.md` and remain in force unless an ADR supersedes them.
 

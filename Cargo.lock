@@ -172,6 +172,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "compuse-delegate"
+version = "0.1.0"
+dependencies = [
+ "compuse-companion",
+ "serde_json",
+]
+
+[[package]]
 name = "compuse-eval"
 version = "0.1.0"
 dependencies = [
