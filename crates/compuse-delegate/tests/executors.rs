@@ -123,6 +123,8 @@ fn a_brief_becomes_a_draft_only_prompt() {
         artifacts: Vec::new(),
         acceptance: "A 60 second video with captions".to_owned(),
         confirm_before: vec!["delivering anything to Alex".to_owned()],
+        prepare: Vec::new(),
+        earlier: Vec::new(),
     };
     let job = Job::from_brief(&brief, PathBuf::from("."), Duration::from_secs(1));
     assert!(job.prompt.starts_with(DRAFT_RULES));

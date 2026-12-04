@@ -13,7 +13,7 @@ pub use attention::{
 };
 pub use capture::TranscriptDiff;
 pub use companion::Companion;
-pub use delegate::Brief;
+pub use delegate::{Brief, Prepare};
 pub use detect::{Detector, Proposal, default_detectors};
 pub use scripted::{
     DayScore, DayScript, Expectation, SCRIPT_EPOCH_MS, ScriptEvent, parse_time, run_day,

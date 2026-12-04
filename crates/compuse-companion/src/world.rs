@@ -127,6 +127,12 @@ pub struct Item {
     pub created_ms: u64,
     pub last_progress_ms: Option<u64>,
     pub last_surfaced_ms: Option<u64>,
+    #[serde(default)]
+    pub job: Option<u64>,
+    #[serde(default)]
+    pub raised_ms: Option<u64>,
+    #[serde(default)]
+    pub deliveries: Vec<Artifact>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,6 +153,7 @@ pub struct World {
 }
 
 const ARTIFACT_WINDOW_MS: u64 = 10 * crate::time::MINUTE_MS;
+pub const JOB_WINDOW_MS: u64 = 7 * crate::time::DAY_MS;
 
 fn same_place(item: &Item, observation: &Observation) -> bool {
     item.app == observation.app && item.container == observation.container
@@ -213,6 +220,13 @@ impl World {
             {
                 continue;
             }
+            if matches!(item.kind, ItemKind::Request | ItemKind::Commitment) {
+                for artifact in &observation.artifacts {
+                    if !item.deliveries.contains(artifact) {
+                        item.deliveries.push(artifact.clone());
+                    }
+                }
+            }
             match item.kind {
                 ItemKind::Question => {
                     item.status = ItemStatus::Done {
@@ -220,7 +234,16 @@ impl World {
                         at_ms: observation.at_ms,
                     };
                 }
-                ItemKind::Request | ItemKind::Commitment if !observation.artifacts.is_empty() => {
+                ItemKind::Commitment if !observation.artifacts.is_empty() => {
+                    item.status = ItemStatus::Done {
+                        evidence: "you sent a file or link in the same conversation".to_owned(),
+                        at_ms: observation.at_ms,
+                    };
+                }
+                ItemKind::Request
+                    if !observation.artifacts.is_empty()
+                        && !crate::detect::is_partial_delivery(&observation.text) =>
+                {
                     item.status = ItemStatus::Done {
                         evidence: "you sent a file or link in the same conversation".to_owned(),
                         at_ms: observation.at_ms,
@@ -234,11 +257,59 @@ impl World {
         }
     }
 
+    fn raise(&mut self, proposal: &Proposal, observation: &Observation) -> bool {
+        let raised = self
+            .items
+            .values_mut()
+            .filter(|item| {
+                matches!(
+                    item.kind,
+                    ItemKind::Request | ItemKind::Commitment | ItemKind::Question
+                ) && same_place(item, observation)
+                    && item.owner == proposal.owner
+                    && item.status.is_active(observation.at_ms)
+            })
+            .max_by_key(|item| item.created_ms);
+        match raised {
+            Some(item) => {
+                item.evidence.push(proposal.evidence.clone());
+                item.raised_ms = Some(observation.at_ms);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn job_for(
+        &self,
+        proposal: &Proposal,
+        observation: &Observation,
+    ) -> Option<(u64, Option<u64>)> {
+        if proposal.kind != ItemKind::Request {
+            return None;
+        }
+        self.items
+            .values()
+            .filter(|item| {
+                item.kind == ItemKind::Request
+                    && same_place(item, observation)
+                    && item.counterpart == proposal.counterpart
+                    && match &item.status {
+                        ItemStatus::Done { at_ms, .. } | ItemStatus::Dismissed { at_ms } => {
+                            observation.at_ms.saturating_sub(*at_ms) <= JOB_WINDOW_MS
+                        }
+                        _ => true,
+                    }
+            })
+            .max_by_key(|item| item.created_ms)
+            .map(|item| (item.job.unwrap_or(item.id), item.due_ms))
+    }
+
     pub fn propose(&mut self, proposal: Proposal, observation: &Observation) -> Option<u64> {
-        let conversational = matches!(
-            proposal.kind,
-            ItemKind::Request | ItemKind::Commitment | ItemKind::Question
-        );
+        if proposal.follow_up && self.raise(&proposal, observation) {
+            return None;
+        }
+        let conversational = matches!(proposal.kind, ItemKind::Commitment | ItemKind::Question);
         let duplicate = self.items.values_mut().find(|item| {
             item.kind == proposal.kind
                 && same_place(item, observation)
@@ -254,6 +325,8 @@ impl World {
             }
             return None;
         }
+        let job = self.job_for(&proposal, observation);
+        let due_ms = proposal.due_ms.or(job.and_then(|(_, due)| due));
         let mut artifacts = observation.artifacts.clone();
         if let Some(thread) = self.threads.get(&observation.thread_key())
             && observation.author != Author::User
@@ -275,7 +348,7 @@ impl World {
                 owner: proposal.owner,
                 counterpart: proposal.counterpart,
                 summary: proposal.summary,
-                due_ms: proposal.due_ms,
+                due_ms,
                 app: observation.app.clone(),
                 container: observation.container.clone(),
                 evidence: vec![proposal.evidence],
@@ -285,6 +358,9 @@ impl World {
                 created_ms: observation.at_ms,
                 last_progress_ms: None,
                 last_surfaced_ms: None,
+                job: job.map(|(root, _)| root),
+                raised_ms: None,
+                deliveries: Vec::new(),
             },
         );
         Some(id)

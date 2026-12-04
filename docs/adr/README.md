@@ -41,6 +41,7 @@ Each ADR records one decision. The decision says what was chosen and what it gov
 | [0035](0035-recipe-templates.md) | Verified recipes generalise by slot (quoted or typed values), still verified at replay | Accepted |
 | [0036](0036-change-observations.md) | Change observations over one conversation with stable refs (opt-in) | Accepted |
 | [0037](0037-interruption-value.md) | Interruptions priced by learned value per sender; security alerts exempt | Accepted |
+| [0038](0038-hardest-task-fixes.md) | Hardest-task fixes: cue-less times, partial deliveries, jobs, follow-ups, bill notice, prepare steps, card fields secret | Accepted |
 
 Decisions made before 2026-12-02 are in `context/DECISIONS.md` and remain in force unless an ADR supersedes them.
 

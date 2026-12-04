@@ -205,6 +205,79 @@ pub struct RawElement {
     pub automation_id: Option<String>,
 }
 
+const PAYMENT_CARD_CUES: [&[&str]; 17] = [
+    &["card", "number"],
+    &["cardnumber"],
+    &["card", "no"],
+    &["credit", "card"],
+    &["debit", "card"],
+    &["cvc"],
+    &["cvv"],
+    &["cvv2"],
+    &["csc"],
+    &["security", "code"],
+    &["card", "code"],
+    &["card", "verification"],
+    &["expiry"],
+    &["expiration"],
+    &["exp", "date"],
+    &["mm", "yy"],
+    &["cc", "number"],
+];
+
+const PAYMENT_AUTOCOMPLETE: [&str; 6] = [
+    "cc-number",
+    "cc-csc",
+    "cc-exp",
+    "cc-exp-month",
+    "cc-exp-year",
+    "cc-type",
+];
+
+const MAX_WORDS_CHECKED: usize = 16;
+
+fn names_payment_card(text: &str) -> bool {
+    let mut words = [""; MAX_WORDS_CHECKED];
+    let mut count = 0;
+    for word in text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .take(MAX_WORDS_CHECKED)
+    {
+        words[count] = word;
+        count += 1;
+    }
+    let words = &words[..count];
+    PAYMENT_CARD_CUES.iter().any(|cue| {
+        words.windows(cue.len()).any(|window| {
+            window
+                .iter()
+                .zip(cue.iter())
+                .all(|(word, wanted)| word.eq_ignore_ascii_case(wanted))
+        })
+    })
+}
+
+impl RawElement {
+    pub fn is_payment_card_field(&self) -> bool {
+        let editable = matches!(self.role, Role::Edit | Role::ComboBox)
+            || self.capabilities.contains(Capability::SetValue);
+        if !editable {
+            return false;
+        }
+        let automation = self.automation_id.as_deref().unwrap_or("");
+        PAYMENT_AUTOCOMPLETE
+            .iter()
+            .any(|wanted| automation.eq_ignore_ascii_case(wanted))
+            || names_payment_card(&self.name)
+            || names_payment_card(automation)
+    }
+
+    pub fn is_secret(&self) -> bool {
+        self.is_password || self.is_payment_card_field()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RawSnapshot {
     pub application: String,

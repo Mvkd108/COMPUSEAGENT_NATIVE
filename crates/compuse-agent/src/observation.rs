@@ -76,6 +76,13 @@ impl Snapshot {
             .elements
             .into_iter()
             .filter(|element| !element.capabilities.is_empty() || !element.name.trim().is_empty())
+            .map(|mut element| {
+                if element.is_payment_card_field() {
+                    element.is_password = true;
+                    element.value = None;
+                }
+                element
+            })
             .collect();
         let interactive = relevant
             .iter()

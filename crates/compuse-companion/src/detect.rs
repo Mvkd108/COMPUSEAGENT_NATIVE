@@ -10,6 +10,7 @@ pub struct Proposal {
     pub due_ms: Option<u64>,
     pub evidence: String,
     pub confidence: f32,
+    pub follow_up: bool,
 }
 
 pub trait Detector: Send {
@@ -114,6 +115,56 @@ const STANDALONE_COMMITMENTS: [&str; 7] = [
     "leave it with me",
 ];
 
+const FOLLOW_UPS: [&str; 18] = [
+    "any chance you looked",
+    "any chance you've",
+    "any chance you had",
+    "any chance you got",
+    "any update",
+    "any updates",
+    "any news",
+    "any progress",
+    "did you get a chance",
+    "did you manage",
+    "have you had a chance",
+    "following up",
+    "just checking",
+    "checking in",
+    "still waiting",
+    "gentle reminder",
+    "friendly reminder",
+    "just a reminder",
+];
+
+pub fn is_follow_up(text: &str) -> bool {
+    let words = words(text);
+    any_phrase(&words, &FOLLOW_UPS)
+}
+
+const PARTIAL_DELIVERY: [&str; 16] = [
+    "first cut",
+    "draft",
+    "for now",
+    "only",
+    "so far",
+    "v1",
+    "wip",
+    "work in progress",
+    "partial",
+    "preview",
+    "rough",
+    "part 1",
+    "not final",
+    "still working",
+    "more to come",
+    "rest later",
+];
+
+pub fn is_partial_delivery(text: &str) -> bool {
+    let words = words(text);
+    any_phrase(&words, &PARTIAL_DELIVERY)
+}
+
 const NEGATIONS: [&str; 4] = ["never", "not", "won't", "can't"];
 
 const LAUGHTER: [&str; 5] = ["lol", "haha", "lmao", "rofl", "hahaha"];
@@ -129,10 +180,10 @@ fn is_commitment(words: &[String]) -> bool {
         && !words.iter().any(|word| NEGATIONS.contains(&word.as_str()))
 }
 
-const ACTION_VERBS: [&str; 26] = [
+const ACTION_VERBS: [&str; 27] = [
     "send", "edit", "cut", "review", "fix", "check", "make", "update", "share", "sign", "add",
     "finish", "prepare", "write", "call", "upload", "export", "render", "deliver", "look",
-    "approve", "submit", "ship", "pay", "book", "email",
+    "approve", "submit", "ship", "pay", "book", "email", "change",
 ];
 
 const NEEDS: [&str; 4] = ["i need", "we need", "need the", "need a"];
@@ -175,6 +226,7 @@ impl Detector for Commitments {
                     due_ms: due,
                     evidence: format!("you wrote: {}", summary(sentence)),
                     confidence: if due.is_some() { 0.8 } else { 0.6 },
+                    follow_up: false,
                 }
             })
             .collect()
@@ -220,6 +272,7 @@ impl Detector for Requests {
                 due_ms: due_from_text(sentence, observation.at_ms, clock).or(text_due),
                 evidence: format!("{sender} asked: {}", summary(sentence)),
                 confidence: if text_due.is_some() { 0.85 } else { 0.65 },
+                follow_up: is_follow_up(&observation.text),
             })
             .take(1)
             .collect()
@@ -263,6 +316,7 @@ impl Detector for Questions {
                 due_ms: None,
                 evidence: format!("{sender} asked: {}", summary(sentence)),
                 confidence: 0.7,
+                follow_up: is_follow_up(&observation.text),
             })
             .take(1)
             .collect()
@@ -316,6 +370,7 @@ impl Detector for Alerts {
                 due_ms: Some(observation.at_ms),
                 evidence: format!("{} showed: {first_line}", observation.app),
                 confidence: 0.8,
+                follow_up: false,
             }];
         }
         let failure = all
@@ -333,6 +388,7 @@ impl Detector for Alerts {
                 due_ms: None,
                 evidence: format!("{} showed: {first_line}", observation.app),
                 confidence: 0.7,
+                follow_up: false,
             }];
         }
         Vec::new()
@@ -383,6 +439,7 @@ impl Detector for Deadlines {
                     due_ms: Some(due),
                     evidence: format!("{} showed: {}", observation.app, summary(sentence)),
                     confidence: 0.75,
+                    follow_up: false,
                 })
             })
             .take(1)

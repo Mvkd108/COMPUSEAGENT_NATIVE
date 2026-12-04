@@ -334,7 +334,7 @@ fn validate_action(
         .and_then(|reference| snapshot.element(reference))
         .ok_or(PlanRejection::UnknownRef { index })?;
     let raw = &element.raw;
-    if raw.is_password && command != Command::Focus {
+    if raw.is_secret() && command != Command::Focus {
         return Err(PlanRejection::PasswordTarget { index });
     }
     if !raw.capabilities.contains(capability) {

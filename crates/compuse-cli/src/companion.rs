@@ -115,6 +115,7 @@ fn brief(arguments: &Arguments) -> Result<Brief, String> {
         Some(name) => format!("delivering anything to {name}"),
         None => "sending anything to anyone".to_owned(),
     }];
+    let prepare = Brief::prepare_for(&artifacts);
     Ok(Brief {
         goal: goal.clone(),
         requested_by,
@@ -123,6 +124,8 @@ fn brief(arguments: &Arguments) -> Result<Brief, String> {
         artifacts,
         acceptance: arguments.value("done-when").unwrap_or(&goal).to_owned(),
         confirm_before,
+        prepare,
+        earlier: Vec::new(),
     })
 }
 
@@ -187,8 +190,25 @@ pub fn delegate(arguments: &Arguments) -> Result<(), String> {
         job.workspace.display(),
         job.prompt
     );
+    for step in &brief.prepare {
+        println!("Prepare first (computer-use agent): {}", step.agent_task());
+    }
     if dry_run {
         return Ok(());
+    }
+    let missing: Vec<&str> = brief
+        .prepare
+        .iter()
+        .filter(|step| !step.is_ready(&job.workspace))
+        .map(|step| step.file_name.as_str())
+        .collect();
+    if !missing.is_empty()
+        && !ask(&format!(
+            "These inputs are not in the job folder yet: {}. Start without them?",
+            missing.join(", ")
+        ))
+    {
+        return Err("inputs not prepared".to_owned());
     }
     if !ask(&format!(
         "Start {} on this job? It runs on this computer and may spend money.",

@@ -47,7 +47,7 @@ pub struct ElementQuery {
 
 impl ElementQuery {
     fn matches(&self, element: &RawElement) -> bool {
-        if element.is_password {
+        if element.is_secret() {
             return false;
         }
         let state = |wanted: Option<bool>, actual: Option<bool>| {

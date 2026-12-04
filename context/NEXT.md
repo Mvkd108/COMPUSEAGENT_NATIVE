@@ -27,7 +27,8 @@
       0035; pass-1 calls 1.45 → 1.27). Idea 2 change observations done, opt-in
       (ADR 0036; step-2 new bytes 15 037 → 262; needs a live run before default).
       Idea 9 interruption value done (ADR 0037). Phase A complete.
-      Next: hardest-task gaps, element selector, cheap executor, then Phase B.
+      Hardest-task fixes 1–9 done (ADR 0038; client-week day passes).
+      Next: element selector, cheap executor, then Phase B.
 1. (Historical, C#) Independently review the M003 working tree against the actual diff and
    rerun verification. Do not treat the implementer report as approval.
 2. After `APPROVED`, commit M003 as a clean follow-up to

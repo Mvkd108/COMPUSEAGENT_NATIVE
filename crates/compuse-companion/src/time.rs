@@ -33,6 +33,14 @@ impl Clock {
         (local / DAY_MS + 3) % 7
     }
 
+    pub fn previous_working_day_start(self, at_ms: u64) -> u64 {
+        let mut day = self.local_day_start(at_ms).saturating_sub(DAY_MS);
+        while self.weekday(day) >= 5 && day >= DAY_MS {
+            day -= DAY_MS;
+        }
+        day
+    }
+
     fn end_of_day(self, day_start: u64) -> u64 {
         day_start + self.end_of_day_hour * HOUR_MS
     }
@@ -102,41 +110,66 @@ fn explicit_day(words: &[&str], at_ms: u64, clock: Clock) -> Option<u64> {
 const TIME_CUES: [&str; 5] = ["by", "before", "at", "until", "till"];
 
 fn time_of_day(words: &[&str]) -> Option<u64> {
-    words.iter().enumerate().find_map(|(index, word)| {
-        if !TIME_CUES.contains(word) {
-            return None;
-        }
-        let token = *words.get(index + 1)?;
-        if token == "noon" || token == "midday" {
-            return Some(12 * HOUR_MS);
-        }
-        let digits: String = token.chars().take_while(char::is_ascii_digit).collect();
-        let suffix = &token[digits.len()..];
-        let hour: u64 = digits.parse().ok()?;
-        let next = words.get(index + 2).copied().unwrap_or("");
-        let (minutes, meridiem_word) = match next.parse::<u64>() {
-            Ok(minutes) if next.len() == 2 && minutes < 60 && suffix.is_empty() => {
-                (minutes, words.get(index + 3).copied().unwrap_or(""))
-            }
-            _ => (0, next),
-        };
-        let meridiem = match (suffix, meridiem_word) {
-            ("am" | "pm", _) => suffix,
-            ("", "am" | "pm") => meridiem_word,
-            ("", _) => "",
-            _ => return None,
-        };
-        let hour = match (meridiem, hour) {
-            ("am", 12) => 0,
-            ("am", 1..=11) => hour,
-            ("pm", 12) => 12,
-            ("pm", 1..=11) => hour + 12,
-            ("", 1..=7) => hour + 12,
-            ("", 8..=23) => hour,
-            _ => return None,
-        };
-        Some(hour * HOUR_MS + minutes * MINUTE_MS)
+    let cued = words.iter().enumerate().find_map(|(index, word)| {
+        TIME_CUES
+            .contains(word)
+            .then(|| clock_at(words, index + 1))
+            .flatten()
+    });
+    cued.or_else(|| {
+        (0..words.len()).find_map(|index| {
+            let token = words[index];
+            let meridiem_here = token.ends_with("am") || token.ends_with("pm");
+            let meridiem_next = matches!(words.get(index + 1).copied(), Some("am" | "pm"));
+            let minutes_next = words.get(index + 1).is_some_and(|next| {
+                next.len() == 4 && (next.ends_with("am") || next.ends_with("pm"))
+            });
+            let starts_with_digit = token.starts_with(|c: char| c.is_ascii_digit());
+            let unambiguous = token == "noon"
+                || token == "midday"
+                || (starts_with_digit && (meridiem_here || meridiem_next || minutes_next));
+            unambiguous.then(|| clock_at(words, index)).flatten()
+        })
     })
+}
+
+fn clock_at(words: &[&str], index: usize) -> Option<u64> {
+    let token = *words.get(index)?;
+    if token == "noon" || token == "midday" {
+        return Some(12 * HOUR_MS);
+    }
+    let digits: String = token.chars().take_while(char::is_ascii_digit).collect();
+    let suffix = &token[digits.len()..];
+    let hour: u64 = digits.parse().ok()?;
+    let next = words.get(index + 1).copied().unwrap_or("");
+    let next_digits: String = next.chars().take_while(char::is_ascii_digit).collect();
+    let next_suffix = &next[next_digits.len()..];
+    let (minutes, meridiem_word) = match next_digits.parse::<u64>() {
+        Ok(minutes) if next_digits.len() == 2 && minutes < 60 && suffix.is_empty() => {
+            if next_suffix.is_empty() {
+                (minutes, words.get(index + 2).copied().unwrap_or(""))
+            } else {
+                (minutes, next_suffix)
+            }
+        }
+        _ => (0, next),
+    };
+    let meridiem = match (suffix, meridiem_word) {
+        ("am" | "pm", _) => suffix,
+        ("", "am" | "pm") => meridiem_word,
+        ("", _) => "",
+        _ => return None,
+    };
+    let hour = match (meridiem, hour) {
+        ("am", 12) => 0,
+        ("am", 1..=11) => hour,
+        ("pm", 12) => 12,
+        ("pm", 1..=11) => hour + 12,
+        ("", 1..=7) => hour + 12,
+        ("", 8..=23) => hour,
+        _ => return None,
+    };
+    Some(hour * HOUR_MS + minutes * MINUTE_MS)
 }
 
 fn relative_span(words: &[&str], at_ms: u64) -> Option<u64> {

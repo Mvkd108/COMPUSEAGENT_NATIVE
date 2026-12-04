@@ -3,7 +3,7 @@
 Date: 2026-12-04.
 
 **Purpose.** This walks the most complex realistic task through compuse as it exists today, step by step, and marks each step as **works**, **partial** or **missing**.
-- The companion part was actually run: `crates/compuse-companion/days-open/client-week.json`, through `compuse companion day`.
+- The companion part was actually run: `crates/compuse-companion/days/client-week.json`, through `compuse companion day`.
 - Everything else is traced through the code, not run live.
 
 ## The task
@@ -85,4 +85,9 @@ Observer sees the sent message with the file → ExternalSideEffectObservation �
 9. **Payment-card fields:** treat card number, CVC and expiry as never-type fields, like passwords.
 10. **Electron accessibility enablement and live tests,** without which none of this sees WhatsApp.
 
-`days-open/client-week.json` is the regression target. It moves into `days/` once it passes; until then the test suite does not load it.
+## Status after ADR 0038
+
+- **Fixes 1–9 are built.** `days/client-week.json` now passes: 6/6 items found, 11/11 surfacings useful, closures 3/3.
+- **Step 8 is partly done.** Prepare steps are listed and checked, but not run automatically.
+- **Step 13 now holds.** Card fields are never typed.
+- **Fix 10 still needs a real machine.** Fix 10 is Electron accessibility enablement and live tests.
