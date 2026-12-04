@@ -43,7 +43,13 @@ pub struct Recipe {
     pub application: String,
     pub steps: Vec<RecipeStep>,
     pub successes: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slots: Vec<String>,
 }
+
+pub const MIN_SLOT_CHARS: usize = 2;
+pub const MAX_SLOT_CHARS: usize = 256;
+pub const MIN_TEMPLATE_LITERAL_CHARS: usize = 8;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecipeBook {
@@ -84,15 +90,43 @@ impl RecipeBook {
         &self.recipes
     }
 
-    pub fn find(&self, task: &str, application: &str) -> Option<&Recipe> {
-        let task = normalize_task(task);
+    pub fn find(&self, task: &str, application: &str) -> Option<Recipe> {
+        let (index, values) = self.locate(task, application)?;
+        let recipe = &self.recipes[index];
+        if values.is_empty() {
+            return Some(recipe.clone());
+        }
+        Some(Recipe {
+            task: normalize_task(task),
+            application: recipe.application.clone(),
+            steps: bind(&recipe.steps, &recipe.slots, &values),
+            successes: recipe.successes,
+            slots: values,
+        })
+    }
+
+    fn locate(&self, task: &str, application: &str) -> Option<(usize, Vec<String>)> {
+        let normalized = normalize_task(task);
         let application = application.to_lowercase();
+        if let Some(index) = self
+            .recipes
+            .iter()
+            .position(|recipe| recipe.task == normalized && recipe.application == application)
+        {
+            return Some((index, Vec::new()));
+        }
         self.recipes
             .iter()
-            .find(|recipe| recipe.task == task && recipe.application == application)
+            .enumerate()
+            .filter(|(_, recipe)| recipe.application == application && !recipe.slots.is_empty())
+            .find_map(|(index, recipe)| {
+                let values = match_template(&recipe.task, &recipe.slots, task)?;
+                (values != recipe.slots).then_some((index, values))
+            })
     }
 
     pub fn record(&mut self, task: &str, application: &str, steps: Vec<RecipeStep>) {
+        let original = task;
         let task = normalize_task(task);
         let application = application.to_lowercase();
         match self
@@ -105,26 +139,157 @@ impl RecipeBook {
                 recipe.steps = steps;
                 recipe.successes = 1;
             }
-            None => self.recipes.push(Recipe {
-                task,
-                application,
-                steps,
-                successes: 1,
-            }),
+            None => {
+                let slots = slots_of(original, &task, &steps);
+                self.recipes.push(Recipe {
+                    task,
+                    application,
+                    steps,
+                    successes: 1,
+                    slots,
+                });
+            }
         }
     }
 
     pub fn reinforce(&mut self, task: &str, application: &str) {
-        let task = normalize_task(task);
-        let application = application.to_lowercase();
-        if let Some(recipe) = self
-            .recipes
-            .iter_mut()
-            .find(|recipe| recipe.task == task && recipe.application == application)
-        {
-            recipe.successes += 1;
+        if let Some((index, _)) = self.locate(task, application) {
+            self.recipes[index].successes += 1;
         }
     }
+}
+
+fn quoted(task: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut rest = task;
+    while let Some(open) = rest.find(['"', '\u{201c}']) {
+        let after = &rest[open..];
+        let quote = after.chars().next().unwrap_or('"');
+        let close_mark = if quote == '"' { '"' } else { '\u{201d}' };
+        let body = &after[quote.len_utf8()..];
+        let Some(close) = body.find(close_mark) else {
+            break;
+        };
+        found.push(body[..close].to_owned());
+        rest = &body[close + close_mark.len_utf8()..];
+    }
+    found
+}
+
+fn mentions(steps: &[RecipeStep], value: &str) -> bool {
+    steps.iter().any(|step| {
+        matches!(&step.action, StoredAction::SetValue { text } if text.contains(value))
+            || step
+                .target
+                .as_ref()
+                .is_some_and(|target| target.name.contains(value))
+    })
+}
+
+fn slots_of(original: &str, task: &str, steps: &[RecipeStep]) -> Vec<String> {
+    let mut candidates = quoted(original);
+    for step in steps {
+        if let StoredAction::SetValue { text } = &step.action {
+            candidates.push(text.clone());
+        }
+    }
+    let mut slots: Vec<String> = Vec::new();
+    for candidate in candidates {
+        let lowered = candidate.to_lowercase();
+        let chars = candidate.chars().count();
+        if !(MIN_SLOT_CHARS..=MAX_SLOT_CHARS).contains(&chars)
+            || lowered.len() != candidate.len()
+            || candidate.trim() != candidate
+            || candidate.split_whitespace().count() != candidate.split(' ').count()
+            || task.matches(lowered.as_str()).count() != 1
+            || !mentions(steps, &candidate)
+            || slots.iter().any(|slot| {
+                slot.to_lowercase().contains(&lowered) || lowered.contains(&slot.to_lowercase())
+            })
+        {
+            continue;
+        }
+        slots.push(candidate);
+    }
+    let literal = slots
+        .iter()
+        .fold(task.len(), |left, slot| left.saturating_sub(slot.len()));
+    if literal < MIN_TEMPLATE_LITERAL_CHARS {
+        return Vec::new();
+    }
+    slots.sort_by_key(|slot| task.find(slot.to_lowercase().as_str()));
+    slots
+}
+
+fn match_template(template: &str, slots: &[String], task: &str) -> Option<Vec<String>> {
+    let collapsed = task.split_whitespace().collect::<Vec<_>>().join(" ");
+    let lowered = collapsed.to_lowercase();
+    if lowered.len() != collapsed.len() {
+        return None;
+    }
+    let mut literals = Vec::with_capacity(slots.len() + 1);
+    let mut cursor = 0;
+    for slot in slots {
+        let start = cursor + template[cursor..].find(slot.to_lowercase().as_str())?;
+        literals.push(&template[cursor..start]);
+        cursor = start + slot.len();
+    }
+    literals.push(&template[cursor..]);
+    if literals[1..literals.len() - 1]
+        .iter()
+        .any(|literal| literal.is_empty())
+    {
+        return None;
+    }
+    let mut position = lowered
+        .strip_prefix(literals[0])
+        .map(|_| literals[0].len())?;
+    let mut values = Vec::with_capacity(slots.len());
+    for (index, next) in literals[1..].iter().enumerate() {
+        let end = if index + 1 == slots.len() {
+            if !lowered.ends_with(next) || lowered.len() < position + next.len() {
+                return None;
+            }
+            lowered.len() - next.len()
+        } else {
+            position + lowered[position..].find(next)?
+        };
+        let value = &collapsed[position..end];
+        let chars = value.chars().count();
+        if !(MIN_SLOT_CHARS..=MAX_SLOT_CHARS).contains(&chars) || value.trim() != value {
+            return None;
+        }
+        values.push(value.to_owned());
+        position = end + next.len();
+    }
+    Some(values)
+}
+
+fn bind(steps: &[RecipeStep], slots: &[String], values: &[String]) -> Vec<RecipeStep> {
+    let substitute = |text: &str| {
+        slots
+            .iter()
+            .zip(values)
+            .fold(text.to_owned(), |text, (slot, value)| {
+                text.replace(slot.as_str(), value)
+            })
+    };
+    steps
+        .iter()
+        .map(|step| RecipeStep {
+            action: match &step.action {
+                StoredAction::SetValue { text } => StoredAction::SetValue {
+                    text: substitute(text),
+                },
+                other => other.clone(),
+            },
+            target: step.target.as_ref().map(|target| TargetSignature {
+                role: target.role.clone(),
+                name: substitute(&target.name),
+                occurrence: target.occurrence,
+            }),
+        })
+        .collect()
 }
 
 pub(crate) fn stored(command: &Command) -> StoredAction {

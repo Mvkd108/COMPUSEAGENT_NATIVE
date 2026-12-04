@@ -23,7 +23,8 @@
    e. 100× roadmap (ADR 0032, `docs/product/roadmap-100x.md`), Phase A:
       idea 6 goals as end states done (ADR 0033; oracle planner calls
       2.00 → 1.45). Idea 7 receipts and track record done (ADR 0034); earned
-      autonomy needs an owner decision on §6. Next: ideas 1, 2, 9.
+      autonomy needs an owner decision on §6. Idea 1 recipe slots done (ADR
+      0035; pass-1 calls 1.45 → 1.27). Next: ideas 2, 9.
 1. (Historical, C#) Independently review the M003 working tree against the actual diff and
    rerun verification. Do not treat the implementer report as approval.
 2. After `APPROVED`, commit M003 as a clean follow-up to

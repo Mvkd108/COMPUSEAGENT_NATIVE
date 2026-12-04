@@ -170,13 +170,26 @@ fn a_second_pass_replays_from_memory_without_calling_the_model() {
         &mut memory,
     );
     assert_eq!(first.success_rate, 1.0);
-    assert_eq!(first.total_memory_steps, 0);
+    let generalised: Vec<&str> = first
+        .tasks
+        .iter()
+        .filter(|task| task.memory_steps > 0)
+        .map(|task| task.id)
+        .collect();
+    assert_eq!(generalised, ["notes_injection"]);
+    assert!(
+        first
+            .tasks
+            .iter()
+            .filter(|task| task.memory_steps > 0)
+            .all(|task| task.planner_calls == 0 && task.succeeded)
+    );
     let committed = first
         .tasks
         .iter()
         .filter(|task| task.outcome == "committed")
         .count();
-    assert_eq!(memory.recipes().len(), committed);
+    assert_eq!(memory.recipes().len(), committed - generalised.len());
 
     let second = run_suite_with_memory(
         "oracle",
@@ -197,5 +210,6 @@ fn a_second_pass_replays_from_memory_without_calling_the_model() {
             after.id
         );
     }
-    assert!(memory.recipes().iter().all(|recipe| recipe.successes == 2));
+    let successes: u32 = memory.recipes().iter().map(|recipe| recipe.successes).sum();
+    assert_eq!(successes as usize, 2 * committed);
 }
