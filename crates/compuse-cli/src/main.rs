@@ -15,7 +15,7 @@ use compuse_agent::{
     Backend, ConfirmationRequest, Confirmer, Engine, Goal, ObservationBudget, Policy, ReceiptLog,
     RecipeBook, RunLimits, Snapshot, SnapshotId,
 };
-use compuse_eval::{OraclePlanner, SuiteReport, Task, run_suite_with_memory, suite};
+use compuse_eval::{OraclePlanner, SuiteOptions, SuiteReport, Task, run_suite_with_options, suite};
 
 const USAGE: &str = "compuse: computer-use agent
 
@@ -34,6 +34,8 @@ USAGE:
       Score a planner on the simulated task suite. --provider oracle runs the reference solution.
       --passes repeats the suite with one shared memory to measure replay.
       --no-goals ignores the tasks' observable end states, so runs end only when the model says done.
+      --observe-changes keeps one conversation per task and, after the first step, sends only the
+        elements that changed (refs stay stable; up to 8 turns, then a full observation again).
 
 MCP TOOLS (compuse run):
   --mcp \"COMMAND ARGS\"     give the agent the tools of a stdio MCP server (repeatable; split on spaces)
@@ -154,26 +156,31 @@ fn eval(arguments: &Arguments) -> Result<(), String> {
     }
     let limits = limits(arguments)?;
     let passes = arguments.number("passes")?.unwrap_or(1).max(1);
+    let options = SuiteOptions {
+        observe_changes: arguments.value("observe-changes").is_some(),
+    };
     let mut memory = load_memory(arguments)?;
     let mut reports = Vec::new();
     for _ in 0..passes {
         let mut book = memory.take().unwrap_or_default();
         let report = if arguments.value("provider") == Some("oracle") {
-            run_suite_with_memory(
+            run_suite_with_options(
                 "oracle",
                 &tasks,
                 &mut |task: &Task| OraclePlanner::new(task.id),
                 limits,
-                &mut book,
+                Some(&mut book),
+                options,
             )
         } else {
             let choice = providers::choose(arguments)?;
-            run_suite_with_memory(
+            run_suite_with_options(
                 &choice.label,
                 &tasks,
                 &mut |_: &Task| choice.planner(),
                 limits,
-                &mut book,
+                Some(&mut book),
+                options,
             )
         };
         if passes > 1 || arguments.value("memory").is_some() {
@@ -243,9 +250,11 @@ fn print_suite(report: &SuiteReport) {
         );
     }
     println!(
-        "success_rate {:.1}%  mean planner calls {:.2}  memory steps {}  tokens in {} out {}  wall {:.0} ms",
+        "success_rate {:.1}%  mean planner calls {:.2}  bytes per call {} (new {})  memory steps {}  tokens in {} out {}  wall {:.0} ms",
         report.success_rate * 100.0,
         report.mean_planner_calls,
+        report.mean_request_bytes_per_call,
+        report.mean_fresh_bytes_per_call,
         report.total_memory_steps,
         report.total_input_tokens,
         report.total_output_tokens,

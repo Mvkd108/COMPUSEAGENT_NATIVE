@@ -397,3 +397,27 @@ fn every_action_shape_in_the_schema_is_accepted_by_the_engine_parser() {
         assert_eq!(matching, 1, "{sample}");
     }
 }
+
+#[test]
+fn conversations_send_earlier_turns_and_cache_them() {
+    let planner = AnthropicPlanner::new(AnthropicConfig::new(Credential::ApiKey("k".to_owned())));
+    let mut request = compuse_agent::build_request("task", &[], &sample_snapshot());
+    let single = planner.request_body(&request);
+    assert!(single.get("cache_control").is_none());
+    assert_eq!(single["messages"].as_array().unwrap().len(), 1);
+    request.earlier.push(compuse_agent::Exchange {
+        request: "first".to_owned(),
+        reply: "{\"snapshot\":\"s1\"}".to_owned(),
+    });
+    request.text = "second".to_owned();
+    let body = planner.request_body(&request);
+    let roles: Vec<&str> = body["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| message["role"].as_str().unwrap())
+        .collect();
+    assert_eq!(roles, ["user", "assistant", "user"]);
+    assert_eq!(body["messages"][2]["content"], "second");
+    assert_eq!(body["cache_control"]["type"], "ephemeral");
+}

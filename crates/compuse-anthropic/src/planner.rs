@@ -81,7 +81,7 @@ impl AnthropicPlanner {
             "model": self.config.model,
             "max_tokens": self.config.max_tokens,
             "system": [{"type": "text", "text": request.system}],
-            "messages": [{"role": "user", "content": request.text}],
+            "messages": conversation(request),
             "output_config": {
                 "effort": self.config.effort.as_str(),
                 "format": {"type": "json_schema", "schema": self.schema},
@@ -89,6 +89,9 @@ impl AnthropicPlanner {
         });
         if self.sends_fallbacks {
             body["fallbacks"] = json!("default");
+        }
+        if !request.earlier.is_empty() {
+            body["cache_control"] = json!({"type": "ephemeral"});
         }
         body
     }
@@ -190,4 +193,14 @@ impl Planner for AnthropicPlanner {
             }
         }
     }
+}
+
+fn conversation(request: &PlannerRequest) -> Value {
+    let mut messages: Vec<Value> = Vec::with_capacity(request.earlier.len() * 2 + 1);
+    for exchange in &request.earlier {
+        messages.push(json!({"role": "user", "content": exchange.request}));
+        messages.push(json!({"role": "assistant", "content": exchange.reply}));
+    }
+    messages.push(json!({"role": "user", "content": request.text}));
+    Value::Array(messages)
 }

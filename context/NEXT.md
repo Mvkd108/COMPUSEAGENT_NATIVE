@@ -24,7 +24,9 @@
       idea 6 goals as end states done (ADR 0033; oracle planner calls
       2.00 → 1.45). Idea 7 receipts and track record done (ADR 0034); earned
       autonomy needs an owner decision on §6. Idea 1 recipe slots done (ADR
-      0035; pass-1 calls 1.45 → 1.27). Next: ideas 2, 9.
+      0035; pass-1 calls 1.45 → 1.27). Idea 2 change observations done, opt-in
+      (ADR 0036; step-2 new bytes 15 037 → 262; needs a live run before default).
+      Next: idea 9, hardest-task gaps, element selector, cheap executor.
 1. (Historical, C#) Independently review the M003 working tree against the actual diff and
    rerun verification. Do not treat the implementer report as approval.
 2. After `APPROVED`, commit M003 as a clean follow-up to

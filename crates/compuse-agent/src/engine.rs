@@ -12,11 +12,14 @@ use compuse_contracts::{
 use crate::element::{ElementHandle, RawElement, RawSnapshot, Role};
 use crate::goal::{Goal, GoalCheck};
 use crate::memory::{self, RecipeBook, RecipeStep, Replay};
-use crate::observation::{ObservationBudget, Snapshot, SnapshotId};
+use crate::observation::{ObservationBudget, Snapshot, SnapshotId, StableRefs};
 use crate::plan::{Command, PlanStatus, ValidatedAction, parse_plan};
 use crate::policy::{Policy, Risk, derive_risk};
 use crate::receipt::{ActionRecord, ReceiptLog, TrackRecord, snapshot_digest};
-use crate::request::{PlannerReply, PlannerRequest, TokenUsage, build_request_with_tools};
+use crate::request::{
+    Exchange, PLANNER_CONTRACT, PLANNER_CONTRACT_WITH_TOOLS, PlannerReply, PlannerRequest,
+    TokenUsage, build_followup, build_request_with_tools,
+};
 use crate::tools::{MAX_TOOL_RESULT_CHARS, MAX_TOOLS_IN_CATALOG, ToolCheck, ToolHost, ToolSpec};
 use crate::trace::{ActionOutcome, ActionTrace, HistoryEntry, PlanTrace, StepTimings, StepTrace};
 
@@ -122,6 +125,7 @@ pub struct Engine<B, P, C> {
     cancelled: Arc<AtomicBool>,
     memory: Option<RecipeBook>,
     receipts: Option<ReceiptLog>,
+    observe_changes: bool,
     tools: Option<Box<dyn ToolHost>>,
     catalog: Vec<ToolSpec>,
 }
@@ -161,11 +165,19 @@ struct Run<'a> {
     model_calls: usize,
     executed: Vec<RecipeStep>,
     source: StepSource,
+    conversation: Vec<Exchange>,
+    seen: Option<Snapshot>,
+    history_pushed: usize,
+    history_sent: usize,
+    refs: StableRefs,
 }
+
+pub const MAX_CONVERSATION_TURNS: usize = 8;
 
 #[derive(Clone, Copy, Default)]
 struct StepSource {
     request_bytes: usize,
+    fresh_bytes: usize,
     from_memory: bool,
 }
 
@@ -180,6 +192,7 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             cancelled: Arc::new(AtomicBool::new(false)),
             memory: None,
             receipts: None,
+            observe_changes: false,
             tools: None,
             catalog: Vec::new(),
         }
@@ -205,6 +218,11 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
 
     pub fn take_memory(&mut self) -> Option<RecipeBook> {
         self.memory.take()
+    }
+
+    pub fn with_change_observations(mut self) -> Self {
+        self.observe_changes = true;
+        self
     }
 
     pub fn with_receipts(mut self, receipts: ReceiptLog) -> Self {
@@ -284,6 +302,11 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             model_calls: 0,
             executed: Vec::new(),
             source: StepSource::default(),
+            conversation: Vec::new(),
+            seen: None,
+            history_pushed: 0,
+            history_sent: 0,
+            refs: StableRefs::default(),
         };
         let end = self.drive(&mut run);
         if end == End::Committed
@@ -344,15 +367,14 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             }
             let from_memory = remembered.is_some();
             run.replay_used |= from_memory;
-            let (reply, request_bytes) = match remembered {
-                Some(reply) => (reply, 0),
+            let (reply, request_bytes, fresh_bytes) = match remembered {
+                Some(reply) => {
+                    run.seen = None;
+                    run.conversation.clear();
+                    (reply, 0, 0)
+                }
                 None => {
-                    let request = build_request_with_tools(
-                        run.task,
-                        run.history.make_contiguous(),
-                        &snapshot,
-                        &self.catalog,
-                    );
+                    let request = self.request_for(run, &snapshot);
                     let clock = Instant::now();
                     let reply = self.planner.plan(&request);
                     run.timings.plan = clock.elapsed();
@@ -360,7 +382,17 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                     match reply {
                         Ok(reply) => {
                             run.tokens = reply.usage;
-                            (reply.text, request.byte_len())
+                            let sizes = (request.byte_len(), request.fresh_len());
+                            if self.observe_changes {
+                                run.conversation = request.earlier;
+                                run.conversation.push(Exchange {
+                                    request: request.text,
+                                    reply: reply.text.clone(),
+                                });
+                                run.seen = Some(snapshot.clone());
+                                run.history_sent = run.history_pushed;
+                            }
+                            (reply.text, sizes.0, sizes.1)
                         }
                         Err(error) => {
                             return End::Failed(
@@ -374,6 +406,7 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             };
             run.source = StepSource {
                 request_bytes,
+                fresh_bytes,
                 from_memory,
             };
             if self.cancelled.load(Ordering::SeqCst) {
@@ -906,7 +939,13 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                 true,
             )
         })?;
-        let snapshot = Snapshot::build(SnapshotId(run.next_snapshot), raw, self.limits.budget);
+        let stable = self.observe_changes.then_some(&mut run.refs);
+        let snapshot = Snapshot::build_with(
+            SnapshotId(run.next_snapshot),
+            raw,
+            self.limits.budget,
+            stable,
+        );
         run.next_snapshot += 1;
         if self.policy.allows_application(snapshot.application()) {
             Ok(snapshot)
@@ -918,7 +957,37 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
         }
     }
 
+    fn request_for(&self, run: &mut Run<'_>, snapshot: &Snapshot) -> PlannerRequest {
+        if let Some(seen) = run.seen.as_ref()
+            && self.observe_changes
+            && run.conversation.len() < MAX_CONVERSATION_TURNS
+        {
+            let history = run.history.make_contiguous();
+            let new = (run.history_pushed - run.history_sent).min(history.len());
+            let system = if self.catalog.is_empty() {
+                PLANNER_CONTRACT
+            } else {
+                PLANNER_CONTRACT_WITH_TOOLS
+            };
+            return build_followup(
+                system,
+                std::mem::take(&mut run.conversation),
+                &history[history.len() - new..],
+                snapshot,
+                seen,
+            );
+        }
+        run.conversation.clear();
+        build_request_with_tools(
+            run.task,
+            run.history.make_contiguous(),
+            snapshot,
+            &self.catalog,
+        )
+    }
+
     fn remember(&self, run: &mut Run<'_>, entry: HistoryEntry) {
+        run.history_pushed += 1;
         run.history.push_back(entry);
         while run.history.len() > self.limits.history_len {
             run.history.pop_front();
@@ -940,6 +1009,7 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             actions,
             timings: std::mem::take(&mut run.timings),
             request_bytes: source.request_bytes,
+            fresh_bytes: source.fresh_bytes,
             observed_elements: snapshot.elements().len(),
             tokens: run.tokens.take(),
             from_memory: source.from_memory,

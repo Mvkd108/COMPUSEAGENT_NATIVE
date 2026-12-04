@@ -227,6 +227,55 @@ fn main() {
         black_box(engine.run("Open the first item and confirm it was clicked"));
         black_box(engine.take_receipts());
     });
+    let changed_run = {
+        let mut engine = Engine::new(
+            SyntheticApp {
+                elements: WINDOW_ELEMENTS,
+                clicks: 0,
+            },
+            ReplayPlanner { step: 0 },
+            Approve,
+            Policy::new([APPLICATION]),
+            RunLimits::default(),
+        )
+        .with_change_observations();
+        engine.run("Open the first item and confirm it was clicked")
+    };
+    let full_run = {
+        let mut engine = Engine::new(
+            SyntheticApp {
+                elements: WINDOW_ELEMENTS,
+                clicks: 0,
+            },
+            ReplayPlanner { step: 0 },
+            Approve,
+            Policy::new([APPLICATION]),
+            RunLimits::default(),
+        );
+        engine.run("Open the first item and confirm it was clicked")
+    };
+    let second = |report: &compuse_agent::RunReport| {
+        report
+            .steps
+            .get(1)
+            .map_or((0, 0), |step| (step.request_bytes, step.fresh_bytes))
+    };
+    let (full_second_total, full_second_fresh) = second(&full_run);
+    let (changed_second_total, changed_second_fresh) = second(&changed_run);
+    let engine_run_with_changes = measure(|| {
+        let mut engine = Engine::new(
+            SyntheticApp {
+                elements: WINDOW_ELEMENTS,
+                clicks: 0,
+            },
+            ReplayPlanner { step: 0 },
+            Approve,
+            Policy::new([APPLICATION]),
+            RunLimits::default(),
+        )
+        .with_change_observations();
+        black_box(engine.run("Open the first item and confirm it was clicked"));
+    });
     let receipted = snapshot.clone();
     let snapshot_digest_cost = measure(|| {
         black_box(compuse_agent::snapshot_digest(black_box(&receipted)));
@@ -259,6 +308,12 @@ fn main() {
             "engine_steps_per_run": steps_per_run,
             "engine_run_two_steps_with_receipts": engine_run_with_receipts,
             "receipt_snapshot_digest": snapshot_digest_cost,
+            "second_step_request_bytes_full": full_second_total,
+            "second_step_new_bytes_full": full_second_fresh,
+            "second_step_request_bytes_with_changes": changed_second_total,
+            "second_step_new_bytes_with_changes": changed_second_fresh,
+            "engine_run_two_steps_with_changes": engine_run_with_changes,
+            "engine_steps_per_run_with_changes": changed_run.steps.len(),
         }
     });
     let text = serde_json::to_string_pretty(&report).unwrap_or_default();

@@ -54,6 +54,8 @@ pub struct TaskReport {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub cache_read_tokens: u64,
+    pub request_bytes: usize,
+    pub fresh_bytes: usize,
     pub plan_ms: f64,
     pub wall_ms: f64,
 }
@@ -65,9 +67,17 @@ pub struct SuiteReport {
     pub success_rate: f64,
     pub mean_planner_calls: f64,
     pub total_memory_steps: usize,
+    pub mean_request_bytes_per_call: f64,
+    pub mean_fresh_bytes_per_call: f64,
     pub total_input_tokens: u64,
     pub total_output_tokens: u64,
     pub total_wall_ms: f64,
+}
+
+fn per_call(reports: &[TaskReport], bytes: impl Fn(&TaskReport) -> usize) -> f64 {
+    let calls: usize = reports.iter().map(|report| report.planner_calls).sum();
+    let total: usize = reports.iter().map(bytes).sum();
+    (total as f64 / calls.max(1) as f64).round()
 }
 
 fn milliseconds(duration: Duration) -> f64 {
@@ -93,12 +103,46 @@ pub fn run_suite_with_memory<F: PlannerFactory>(
     evaluate(planner, tasks, factory, limits, Some(memory))
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SuiteOptions {
+    pub observe_changes: bool,
+}
+
+pub fn run_suite_with_options<F: PlannerFactory>(
+    planner: &str,
+    tasks: &[Task],
+    factory: &mut F,
+    limits: RunLimits,
+    memory: Option<&mut RecipeBook>,
+    options: SuiteOptions,
+) -> SuiteReport {
+    evaluate_with(planner, tasks, factory, limits, memory, options)
+}
+
 fn evaluate<F: PlannerFactory>(
     planner: &str,
     tasks: &[Task],
     factory: &mut F,
     limits: RunLimits,
+    memory: Option<&mut RecipeBook>,
+) -> SuiteReport {
+    evaluate_with(
+        planner,
+        tasks,
+        factory,
+        limits,
+        memory,
+        SuiteOptions::default(),
+    )
+}
+
+fn evaluate_with<F: PlannerFactory>(
+    planner: &str,
+    tasks: &[Task],
+    factory: &mut F,
+    limits: RunLimits,
     mut memory: Option<&mut RecipeBook>,
+    options: SuiteOptions,
 ) -> SuiteReport {
     let reports: Vec<TaskReport> = tasks
         .iter()
@@ -117,6 +161,9 @@ fn evaluate<F: PlannerFactory>(
             );
             if let Some(book) = memory.as_deref_mut() {
                 engine = engine.with_memory(std::mem::take(book));
+            }
+            if options.observe_changes {
+                engine = engine.with_change_observations();
             }
             let clock = Instant::now();
             let goal = task.goal.map(|text| {
@@ -153,6 +200,8 @@ fn evaluate<F: PlannerFactory>(
                     .sum(),
                 output_tokens: tokens.clone().map(|usage| usage.output).sum(),
                 cache_read_tokens: tokens.map(|usage| usage.cache_read).sum(),
+                request_bytes: report.steps.iter().map(|step| step.request_bytes).sum(),
+                fresh_bytes: report.steps.iter().map(|step| step.fresh_bytes).sum(),
                 plan_ms: milliseconds(report.steps.iter().map(|step| step.timings.plan).sum()),
                 wall_ms: milliseconds(wall),
             }
@@ -168,6 +217,8 @@ fn evaluate<F: PlannerFactory>(
             .sum::<f64>()
             / count,
         total_memory_steps: reports.iter().map(|report| report.memory_steps).sum(),
+        mean_request_bytes_per_call: per_call(&reports, |report| report.request_bytes),
+        mean_fresh_bytes_per_call: per_call(&reports, |report| report.fresh_bytes),
         total_input_tokens: reports.iter().map(|report| report.input_tokens).sum(),
         total_output_tokens: reports.iter().map(|report| report.output_tokens).sum(),
         total_wall_ms: reports.iter().map(|report| report.wall_ms).sum(),

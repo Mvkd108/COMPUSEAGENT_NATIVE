@@ -17,8 +17,7 @@ struct View<'a> {
 }
 
 impl<'a> View<'a> {
-    fn parse(text: &'a str) -> Option<Self> {
-        let observation = text.split("observation:\n").nth(1)?;
+    fn parse(observation: &'a str) -> Option<Self> {
         let mut lines = observation.lines();
         let header = lines.next()?;
         let snapshot = header.strip_prefix("snapshot ")?.split(' ').next()?;
@@ -182,7 +181,8 @@ fn decide(task: &str, view: &View<'_>) -> Option<String> {
 
 impl Planner for OraclePlanner {
     fn plan(&mut self, request: &PlannerRequest) -> Result<PlannerReply, PlannerError> {
-        let view = View::parse(&request.text).ok_or(PlannerError::Refused)?;
+        let observation = request.full_observation().ok_or(PlannerError::Refused)?;
+        let view = View::parse(&observation).ok_or(PlannerError::Refused)?;
         decide(self.task, &view)
             .map(PlannerReply::text)
             .ok_or(PlannerError::Refused)

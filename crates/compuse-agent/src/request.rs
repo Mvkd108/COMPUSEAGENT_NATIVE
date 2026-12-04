@@ -40,12 +40,117 @@ A tool call is not evidence that anything changed on screen; finish with done on
 pub struct PlannerRequest {
     pub system: &'static str,
     pub text: String,
+    pub earlier: Vec<Exchange>,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Exchange {
+    pub request: String,
+    pub reply: String,
+}
+
+const OBSERVATION_MARK: &str = "observation:\n";
+const CHANGES_MARK: &str = " changes since ";
 
 impl PlannerRequest {
     pub fn byte_len(&self) -> usize {
-        self.system.len() + self.text.len()
+        self.system.len()
+            + self
+                .earlier
+                .iter()
+                .map(|exchange| exchange.request.len() + exchange.reply.len())
+                .sum::<usize>()
+            + self.text.len()
     }
+
+    pub fn fresh_len(&self) -> usize {
+        if self.earlier.is_empty() {
+            self.byte_len()
+        } else {
+            self.text.len()
+        }
+    }
+
+    pub fn full_observation(&self) -> Option<String> {
+        let mut lines: Vec<String> = Vec::new();
+        let mut header = String::new();
+        for text in self
+            .earlier
+            .iter()
+            .map(|exchange| exchange.request.as_str())
+            .chain(std::iter::once(self.text.as_str()))
+        {
+            let block = text.split_once(OBSERVATION_MARK)?.1;
+            let mut rows = block.lines();
+            let first = rows.next()?;
+            match first.split_once(CHANGES_MARK) {
+                None => {
+                    header = first.to_owned();
+                    lines = rows.map(str::to_owned).collect();
+                }
+                Some((current, _)) => {
+                    header = current.to_owned();
+                    lines = apply_changes(&lines, rows)?;
+                }
+            }
+        }
+        let mut output = header;
+        output.push('\n');
+        for line in lines {
+            output.push_str(&line);
+            output.push('\n');
+        }
+        Some(output)
+    }
+}
+
+fn reference_of(line: &str) -> Option<&str> {
+    line.trim_start().split(' ').next()
+}
+
+fn apply_changes<'a>(
+    previous: &[String],
+    rows: impl Iterator<Item = &'a str>,
+) -> Option<Vec<String>> {
+    let mut removed = std::collections::HashSet::new();
+    let mut added: Vec<(Option<String>, String)> = Vec::new();
+    for row in rows {
+        if let Some(reference) = row.strip_prefix("- ") {
+            removed.insert(reference.to_owned());
+        } else if let Some(line) = row.strip_prefix("+ first: ") {
+            added.push((None, line.to_owned()));
+        } else {
+            let rest = row.strip_prefix("+ after ")?;
+            let (anchor, line) = rest.split_once(": ")?;
+            added.push((Some(anchor.to_owned()), line.to_owned()));
+        }
+    }
+    let replaced: std::collections::HashSet<&str> = added
+        .iter()
+        .filter_map(|(_, line)| reference_of(line))
+        .collect();
+    let mut lines: Vec<String> = previous
+        .iter()
+        .filter(|line| {
+            reference_of(line).is_some_and(|reference| {
+                !removed.contains(reference) && !replaced.contains(reference)
+            })
+        })
+        .cloned()
+        .collect();
+    for (anchor, line) in added {
+        let position = match anchor {
+            None => 0,
+            Some(anchor) => {
+                lines
+                    .iter()
+                    .position(|existing| reference_of(existing) == Some(anchor.as_str()))?
+                    + 1
+            }
+        };
+        lines.insert(position, line);
+    }
+    Some(lines)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -115,5 +220,33 @@ pub fn build_request_with_tools(
             PLANNER_CONTRACT_WITH_TOOLS
         },
         text,
+        earlier: Vec::new(),
+    }
+}
+
+pub fn build_followup(
+    system: &'static str,
+    earlier: Vec<Exchange>,
+    new_history: &[HistoryEntry],
+    snapshot: &Snapshot,
+    seen: &Snapshot,
+) -> PlannerRequest {
+    let mut text = String::with_capacity(96 * new_history.len() + 512);
+    text.push_str("history since your last reply:");
+    if new_history.is_empty() {
+        text.push_str(" none");
+    }
+    text.push('\n');
+    for entry in new_history {
+        let _ = writeln!(text, "- {entry}");
+    }
+    text.push_str(OBSERVATION_MARK);
+    if !snapshot.render_changes_into(seen, &mut text) {
+        snapshot.render_into(&mut text);
+    }
+    PlannerRequest {
+        system,
+        text,
+        earlier,
     }
 }

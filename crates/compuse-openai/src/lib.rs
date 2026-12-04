@@ -186,10 +186,7 @@ impl OpenAiCompatiblePlanner {
         };
         let mut body = json!({
             "model": self.config.model,
-            "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": request.text},
-            ],
+            "messages": conversation(system, request),
             "response_format": response_format,
         });
         body[token_field] = json!(self.config.max_tokens);
@@ -303,4 +300,15 @@ impl Planner for OpenAiCompatiblePlanner {
             }
         }
     }
+}
+
+fn conversation(system: String, request: &PlannerRequest) -> Value {
+    let mut messages: Vec<Value> = Vec::with_capacity(request.earlier.len() * 2 + 2);
+    messages.push(json!({"role": "system", "content": system}));
+    for exchange in &request.earlier {
+        messages.push(json!({"role": "user", "content": exchange.request}));
+        messages.push(json!({"role": "assistant", "content": exchange.reply}));
+    }
+    messages.push(json!({"role": "user", "content": request.text}));
+    Value::Array(messages)
 }

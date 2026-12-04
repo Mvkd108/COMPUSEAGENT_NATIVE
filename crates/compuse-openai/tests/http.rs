@@ -211,3 +211,24 @@ fn presets_point_at_documented_endpoints() {
         "https://api.openai.com/v1"
     );
 }
+
+#[test]
+fn conversations_send_earlier_turns_in_order() {
+    let planner =
+        OpenAiCompatiblePlanner::new(OpenAiCompatibleConfig::openai("k".to_owned(), "some-model"));
+    let mut request = build_request("task", &[], &snapshot());
+    request.earlier.push(compuse_agent::Exchange {
+        request: "first".to_owned(),
+        reply: "{}".to_owned(),
+    });
+    request.text = "second".to_owned();
+    let body = planner.request_body(&request);
+    let roles: Vec<&str> = body["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| message["role"].as_str().unwrap())
+        .collect();
+    assert_eq!(roles, ["system", "user", "assistant", "user"]);
+    assert_eq!(body["messages"][1]["content"], "first");
+}

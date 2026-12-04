@@ -103,6 +103,7 @@ pub struct StepTrace {
     pub actions: Vec<ActionTrace>,
     pub timings: StepTimings,
     pub request_bytes: usize,
+    pub fresh_bytes: usize,
     pub observed_elements: usize,
     pub tokens: Option<TokenUsage>,
     pub from_memory: bool,

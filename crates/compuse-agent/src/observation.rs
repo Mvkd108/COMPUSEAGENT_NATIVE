@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fmt::{self, Write};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -26,6 +27,23 @@ impl Default for ObservationBudget {
     }
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct StableRefs {
+    by_handle: HashMap<ElementHandle, u32>,
+    next: u32,
+}
+
+impl StableRefs {
+    fn reference(&mut self, handle: &ElementHandle) -> ElementRef {
+        if let Some(number) = self.by_handle.get(handle) {
+            return ElementRef(*number);
+        }
+        self.next += 1;
+        self.by_handle.insert(handle.clone(), self.next);
+        ElementRef(self.next)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Element {
     pub reference: ElementRef,
@@ -44,6 +62,15 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub fn build(id: SnapshotId, raw: RawSnapshot, budget: ObservationBudget) -> Self {
+        Self::build_with(id, raw, budget, None)
+    }
+
+    pub fn build_with(
+        id: SnapshotId,
+        raw: RawSnapshot,
+        budget: ObservationBudget,
+        mut stable: Option<&mut StableRefs>,
+    ) -> Self {
         let total = raw.elements.len();
         let relevant: Vec<RawElement> = raw
             .elements
@@ -74,7 +101,10 @@ impl Snapshot {
             .into_iter()
             .zip(1..)
             .map(|(raw, number)| Element {
-                reference: ElementRef(number),
+                reference: match stable.as_deref_mut() {
+                    Some(refs) => refs.reference(&raw.handle),
+                    None => ElementRef(number),
+                },
                 raw,
             })
             .collect();
@@ -125,7 +155,13 @@ impl Snapshot {
 
     pub fn element(&self, reference: ElementRef) -> Option<&Element> {
         let index = usize::try_from(reference.0).ok()?.checked_sub(1)?;
-        self.elements.get(index)
+        match self.elements.get(index) {
+            Some(element) if element.reference == reference => Some(element),
+            _ => self
+                .elements
+                .iter()
+                .find(|element| element.reference == reference),
+        }
     }
 
     pub fn find_by_handle(&self, handle: &ElementHandle) -> Option<&Element> {
@@ -135,64 +171,135 @@ impl Snapshot {
     }
 
     pub fn render_into(&self, output: &mut String) {
-        let _ = writeln!(
-            output,
+        output.push_str(&self.header());
+        output.push('\n');
+        for element in &self.elements {
+            self.render_element(element, output);
+        }
+    }
+
+    fn render_element(&self, element: &Element, output: &mut String) {
+        let raw = &element.raw;
+        for _ in 0..raw.depth.min(32) {
+            output.push(' ');
+        }
+        let _ = write!(output, "{} {}", element.reference, raw.role.as_str());
+        if raw.is_password {
+            output.push_str(" password");
+        } else {
+            if !raw.name.is_empty() {
+                output.push(' ');
+                output.push_str(&escape(&raw.name, self.budget.max_name_chars));
+            }
+            if let Some(value) = &raw.value {
+                output.push_str(" value=");
+                output.push_str(&escape(value, self.budget.max_value_chars));
+            }
+        }
+        let states = &raw.states;
+        let flags = [
+            (!states.enabled, "disabled"),
+            (states.focused, "focused"),
+            (states.checked == Some(true), "checked"),
+            (states.checked == Some(false), "unchecked"),
+            (states.expanded == Some(true), "expanded"),
+            (states.expanded == Some(false), "collapsed"),
+            (states.selected == Some(true), "selected"),
+        ];
+        let mut separator = " [";
+        for (active, flag) in flags {
+            if active {
+                output.push_str(separator);
+                output.push_str(flag);
+                separator = ",";
+            }
+        }
+        if separator == "," {
+            output.push(']');
+        }
+        let mut separator = " {";
+        for capability in raw.capabilities.iter() {
+            output.push_str(separator);
+            output.push_str(capability.as_str());
+            separator = ",";
+        }
+        if separator == "," {
+            output.push('}');
+        }
+        output.push('\n');
+    }
+
+    fn header(&self) -> String {
+        format!(
             "snapshot {} app {} elements {} dropped {}",
             self.id,
             escape(&self.application, self.budget.max_name_chars),
             self.elements.len(),
             self.dropped
-        );
-        for element in &self.elements {
-            let raw = &element.raw;
-            for _ in 0..raw.depth.min(32) {
-                output.push(' ');
-            }
-            let _ = write!(output, "{} {}", element.reference, raw.role.as_str());
-            if raw.is_password {
-                output.push_str(" password");
-            } else {
-                if !raw.name.is_empty() {
-                    output.push(' ');
-                    output.push_str(&escape(&raw.name, self.budget.max_name_chars));
-                }
-                if let Some(value) = &raw.value {
-                    output.push_str(" value=");
-                    output.push_str(&escape(value, self.budget.max_value_chars));
-                }
-            }
-            let states = &raw.states;
-            let flags = [
-                (!states.enabled, "disabled"),
-                (states.focused, "focused"),
-                (states.checked == Some(true), "checked"),
-                (states.checked == Some(false), "unchecked"),
-                (states.expanded == Some(true), "expanded"),
-                (states.expanded == Some(false), "collapsed"),
-                (states.selected == Some(true), "selected"),
-            ];
-            let mut separator = " [";
-            for (active, flag) in flags {
-                if active {
-                    output.push_str(separator);
-                    output.push_str(flag);
-                    separator = ",";
-                }
-            }
-            if separator == "," {
-                output.push(']');
-            }
-            let mut separator = " {";
-            for capability in raw.capabilities.iter() {
-                output.push_str(separator);
-                output.push_str(capability.as_str());
-                separator = ",";
-            }
-            if separator == "," {
-                output.push('}');
-            }
-            output.push('\n');
+        )
+    }
+
+    fn element_line(&self, element: &Element) -> String {
+        let mut line = String::with_capacity(64);
+        self.render_element(element, &mut line);
+        line.pop();
+        line
+    }
+
+    pub fn render_changes_into(&self, previous: &Snapshot, output: &mut String) -> bool {
+        if previous.application != self.application {
+            return false;
         }
+        let before: HashMap<ElementRef, (usize, String)> = previous
+            .elements
+            .iter()
+            .enumerate()
+            .map(|(index, element)| (element.reference, (index, previous.element_line(element))))
+            .collect();
+        let mut changes = String::new();
+        let mut last_kept = None;
+        let mut present = std::collections::HashSet::with_capacity(self.elements.len());
+        let mut anchor: Option<ElementRef> = None;
+        for element in &self.elements {
+            present.insert(element.reference);
+            let line = self.element_line(element);
+            match before.get(&element.reference) {
+                Some((index, old)) if *old == line => {
+                    if last_kept.is_some_and(|last| last >= *index) {
+                        return false;
+                    }
+                    last_kept = Some(*index);
+                }
+                _ => match anchor {
+                    Some(reference) => {
+                        let _ = writeln!(changes, "+ after {reference}: {line}");
+                    }
+                    None => {
+                        let _ = writeln!(changes, "+ first: {line}");
+                    }
+                },
+            }
+            anchor = Some(element.reference);
+        }
+        let mut removed = String::new();
+        for element in &previous.elements {
+            if !present.contains(&element.reference) {
+                let _ = writeln!(removed, "- {}", element.reference);
+            }
+        }
+        let header = format!(
+            "{} changes since {} (refs keep their meaning; elements not listed are unchanged):\n",
+            self.header(),
+            previous.id
+        );
+        let full_len = self.render().len();
+        if header.len() + removed.len() + changes.len() >= full_len {
+            return false;
+        }
+        output.push_str(&header);
+        output.push_str(&removed);
+        output.push_str(&changes);
+        true
     }
 
     pub fn render(&self) -> String {
