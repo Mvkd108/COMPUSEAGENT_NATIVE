@@ -20,6 +20,9 @@
       proposed). Next, in that ADR's order: benchmark path (WAA, OSWorld via AT-SPI),
       then the element selector, then cheap executor with escalation; Electron
       enablement, OS notifications and MCP connectors after.
+   e. 100× roadmap (ADR 0032, `docs/product/roadmap-100x.md`), Phase A:
+      idea 6 goals as end states done (ADR 0033; oracle planner calls
+      2.00 → 1.45). Next: idea 7 receipts and earned trust, then 1, 2, 9.
 1. (Historical, C#) Independently review the M003 working tree against the actual diff and
    rerun verification. Do not treat the implementer report as approval.
 2. After `APPROVED`, commit M003 as a clean follow-up to

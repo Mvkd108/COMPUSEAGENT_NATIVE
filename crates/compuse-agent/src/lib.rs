@@ -1,5 +1,6 @@
 mod element;
 mod engine;
+mod goal;
 mod keys;
 mod memory;
 mod observation;
@@ -16,6 +17,10 @@ pub use element::{
 pub use engine::{
     Backend, BackendError, ConfirmationRequest, Confirmer, Engine, Planner, PlannerError,
     RunLimits, RunReport,
+};
+pub use goal::{
+    Condition, ElementQuery, Goal, GoalCheck, GoalError, MAX_GOAL_CONDITIONS, MAX_GOAL_TEXT,
+    TextMatch,
 };
 pub use keys::{Key, KeyChord, KeyChordError, Modifiers};
 pub use memory::{Recipe, RecipeBook, RecipeStep, StoredAction, TargetSignature, normalize_task};

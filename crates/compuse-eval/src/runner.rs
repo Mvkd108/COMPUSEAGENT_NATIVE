@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use compuse_agent::{
-    Backend, BackendError, Command, ConfirmationRequest, Confirmer, ElementHandle, Engine,
+    Backend, BackendError, Command, ConfirmationRequest, Confirmer, ElementHandle, Engine, Goal,
     PlanTrace, Policy, RawSnapshot, RecipeBook, RunLimits,
 };
 use serde::Serialize;
@@ -119,7 +119,14 @@ fn evaluate<F: PlannerFactory>(
                 engine = engine.with_memory(std::mem::take(book));
             }
             let clock = Instant::now();
-            let report = engine.run(task.instruction);
+            let goal = task.goal.map(|text| {
+                Goal::parse(text)
+                    .unwrap_or_else(|error| panic!("task {} has a bad goal: {error:?}", task.id))
+            });
+            let report = match &goal {
+                Some(goal) => engine.run_toward(task.instruction, goal),
+                None => engine.run(task.instruction),
+            };
             let wall = clock.elapsed();
             if let Some(book) = memory.as_deref_mut() {
                 *book = engine.take_memory().unwrap_or_default();

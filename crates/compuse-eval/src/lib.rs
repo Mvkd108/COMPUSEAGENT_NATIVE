@@ -15,6 +15,7 @@ pub struct Task {
     pub instruction: &'static str,
     pub application: &'static str,
     pub user_approves_confirmations: bool,
+    pub goal: Option<&'static str>,
     pub build: fn() -> Box<dyn EvalApp>,
 }
 

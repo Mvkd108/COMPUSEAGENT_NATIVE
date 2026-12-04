@@ -10,6 +10,7 @@ use compuse_contracts::{
 };
 
 use crate::element::{ElementHandle, RawElement, RawSnapshot, Role};
+use crate::goal::{Goal, GoalCheck};
 use crate::memory::{self, RecipeBook, RecipeStep, Replay};
 use crate::observation::{ObservationBudget, Snapshot, SnapshotId};
 use crate::plan::{Command, PlanStatus, ValidatedAction, parse_plan};
@@ -132,6 +133,7 @@ enum End {
 
 struct Run<'a> {
     task: &'a str,
+    goal: Option<&'a Goal>,
     correlation_id: CorrelationId,
     evidence: Vec<VerificationEvidence>,
     steps: Vec<StepTrace>,
@@ -205,8 +207,17 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
     }
 
     pub fn run(&mut self, task: &str) -> RunReport {
+        self.start(task, None)
+    }
+
+    pub fn run_toward(&mut self, task: &str, goal: &Goal) -> RunReport {
+        self.start(task, Some(goal))
+    }
+
+    fn start(&mut self, task: &str, goal: Option<&Goal>) -> RunReport {
         let mut run = Run {
             task,
+            goal,
             correlation_id: CorrelationId::generate(),
             evidence: Vec::new(),
             steps: Vec::new(),
@@ -248,6 +259,18 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
         };
         run.timings.observe = clock.elapsed();
         run.application = snapshot.application().to_owned();
+        if run
+            .goal
+            .is_some_and(|goal| goal.check(&snapshot) == GoalCheck::Met)
+        {
+            push_evidence(
+                run,
+                VerificationEvidenceKind::DiagnosticArtifact,
+                "goal_already_met",
+                "The declared end state held before any action, so it cannot prove an effect.",
+            );
+            return End::Indeterminate;
+        }
         run.replay = self
             .memory
             .as_ref()
@@ -349,6 +372,15 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                         Vec::new(),
                         &snapshot,
                     );
+                    if run.goal.is_some() {
+                        push_evidence(
+                            run,
+                            VerificationEvidenceKind::DiagnosticArtifact,
+                            "goal_not_observed",
+                            "The planner reported done, but the declared end state was not observed.",
+                        );
+                        return End::Indeterminate;
+                    }
                     return if run.last_effect_observed {
                         End::Committed
                     } else {
@@ -408,6 +440,19 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             );
             if let Some(end) = end {
                 return end;
+            }
+            if run.actions_run > 0
+                && run
+                    .goal
+                    .is_some_and(|goal| goal.check(&next) == GoalCheck::Met)
+            {
+                push_evidence(
+                    run,
+                    VerificationEvidenceKind::ExternalSideEffectObservation,
+                    "goal_observed",
+                    "The task's declared end state was observed after the actions.",
+                );
+                return End::Committed;
             }
             snapshot = next;
         }

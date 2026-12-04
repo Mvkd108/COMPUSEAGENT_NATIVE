@@ -24,9 +24,10 @@ USAGE:
       Run a task. Apps are named by executable (notepad.exe, textedit); web pages by host (web:example.com).
   compuse snapshot [backend options]
       Print what the model would see.
-  compuse eval [provider options] [--task ID ...] [--passes N] [--memory FILE] [--json FILE]
+  compuse eval [provider options] [--task ID ...] [--passes N] [--memory FILE] [--no-goals] [--json FILE]
       Score a planner on the simulated task suite. --provider oracle runs the reference solution.
       --passes repeats the suite with one shared memory to measure replay.
+      --no-goals ignores the tasks' observable end states, so runs end only when the model says done.
 
 MCP TOOLS (compuse run):
   --mcp \"COMMAND ARGS\"     give the agent the tools of a stdio MCP server (repeatable; split on spaces)
@@ -127,6 +128,10 @@ fn eval(arguments: &Arguments) -> Result<(), String> {
     let tasks: Vec<Task> = suite()
         .into_iter()
         .filter(|task| wanted.is_empty() || wanted.iter().any(|id| id == task.id))
+        .map(|task| Task {
+            goal: task.goal.filter(|_| arguments.value("no-goals").is_none()),
+            ..task
+        })
         .collect();
     if tasks.is_empty() {
         return Err("no task matches --task; run `compuse tasks`".to_owned());
