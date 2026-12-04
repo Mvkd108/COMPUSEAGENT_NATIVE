@@ -6,6 +6,7 @@ mod memory;
 mod observation;
 mod plan;
 mod policy;
+mod receipt;
 mod request;
 mod schema;
 mod tools;
@@ -30,6 +31,9 @@ pub use plan::{
     site_of,
 };
 pub use policy::{Policy, Risk, derive_risk};
+pub use receipt::{
+    ActionRecord, ChainError, Receipt, ReceiptLog, TrackRecord, outcome_token, snapshot_digest,
+};
 pub use request::{
     PLANNER_CONTRACT, PLANNER_CONTRACT_WITH_TOOLS, PlannerReply, PlannerRequest, TokenUsage,
     build_request, build_request_with_tools,

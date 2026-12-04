@@ -7,7 +7,7 @@ Each idea removes a cost. Together they aim at one model call and one approval p
 | # | Idea | Removes | Metric it moves | Depends on | Phase | Status |
 |---|---|---|---|---|---|---|
 | 6 | **Goals as end states.** A task carries an observable end condition, checked locally on every observation. | The cost of verification, and false "done" claims | `success_rate` (no false commits); model calls (stop as soon as the goal holds) | — | A | **Built (ADR 0033)** |
-| 7 | **Receipts and trust earned per action type.** A hash-chained before/after receipt for each action. Autonomy grows per action type with the verified track record. | Approval prompts, once trust is earned | Confirmations per task | 6 | A | Planned |
+| 7 | **Receipts and trust earned per action type.** A hash-chained before/after receipt for each action. Autonomy grows per action type with the verified track record. | Approval prompts, once trust is earned | Confirmations per task | 6 | A | **Receipts built (ADR 0034); skipping confirmations blocked by AGENTS.md §6 (external actions), owner decision needed** |
 | 1 | **Compile the interface.** Verified recipes generalise into typed, parameterised app functions, exposed as tools. | Clicks and model calls for known flows | Model calls per task → about 0 | 6, muscle memory (ADR 0019), tools (ADR 0026) | A | Planned |
 | 2 | **Predict, then observe only surprise.** Each action declares the expected change. Only differences from the prediction are observed and sent. | Observation bytes | `model_bytes_per_step` | 6 | A | Planned |
 | 9 | **Pricing attention.** Interruptions carry an expected value learned from dismissals and actions. | Needless interruptions | Useful surfacings / all surfacings | companion (ADR 0022) | A | Planned |

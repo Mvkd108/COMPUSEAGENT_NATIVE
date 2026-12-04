@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use compuse_agent::{
     Backend, BackendError, Capabilities, Capability, Command, ConfirmationRequest, Confirmer,
     ElementHandle, ElementStates, Planner, PlannerError, PlannerReply, PlannerRequest, RawElement,
-    RawSnapshot, Risk, Role,
+    RawSnapshot, Risk, Role, TrackRecord,
 };
 
 pub struct FakeApp {
@@ -192,6 +192,7 @@ impl Planner for ScriptedPlanner {
 pub struct RecordingConfirmer {
     pub answer: bool,
     pub asked: Vec<(String, Risk, Option<String>)>,
+    pub records: Vec<TrackRecord>,
 }
 
 impl RecordingConfirmer {
@@ -199,6 +200,7 @@ impl RecordingConfirmer {
         Self {
             answer,
             asked: Vec::new(),
+            records: Vec::new(),
         }
     }
 }
@@ -210,6 +212,7 @@ impl Confirmer for RecordingConfirmer {
             request.risk,
             request.target_name.map(str::to_owned),
         ));
+        self.records.push(request.track_record);
         self.answer
     }
 }

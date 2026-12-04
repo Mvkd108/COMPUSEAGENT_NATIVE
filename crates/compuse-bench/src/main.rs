@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 use compuse_agent::{
     Backend, BackendError, Capabilities, Capability, Command, ConfirmationRequest, Confirmer,
     ElementHandle, ElementStates, Engine, ObservationBudget, Planner, PlannerError, PlannerReply,
-    PlannerRequest, Policy, RawElement, RawSnapshot, Role, RunLimits, Snapshot, SnapshotId,
-    build_request, parse_plan,
+    PlannerRequest, Policy, RawElement, RawSnapshot, ReceiptLog, Role, RunLimits, Snapshot,
+    SnapshotId, build_request, parse_plan,
 };
 use serde_json::json;
 
@@ -212,6 +212,25 @@ fn main() {
         steps_per_run = report.steps.len();
         black_box(report);
     });
+    let engine_run_with_receipts = measure(|| {
+        let mut engine = Engine::new(
+            SyntheticApp {
+                elements: WINDOW_ELEMENTS,
+                clicks: 0,
+            },
+            ReplayPlanner { step: 0 },
+            Approve,
+            Policy::new([APPLICATION]),
+            RunLimits::default(),
+        )
+        .with_receipts(ReceiptLog::default());
+        black_box(engine.run("Open the first item and confirm it was clicked"));
+        black_box(engine.take_receipts());
+    });
+    let receipted = snapshot.clone();
+    let snapshot_digest_cost = measure(|| {
+        black_box(compuse_agent::snapshot_digest(black_box(&receipted)));
+    });
 
     let report = json!({
         "schema": 1,
@@ -238,6 +257,8 @@ fn main() {
             "plan_parse_three_actions": plan_parse,
             "engine_run_two_steps_with_zero_latency_backend_and_planner": engine_run,
             "engine_steps_per_run": steps_per_run,
+            "engine_run_two_steps_with_receipts": engine_run_with_receipts,
+            "receipt_snapshot_digest": snapshot_digest_cost,
         }
     });
     let text = serde_json::to_string_pretty(&report).unwrap_or_default();

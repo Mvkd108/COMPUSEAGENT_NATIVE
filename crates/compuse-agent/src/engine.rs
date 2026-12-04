@@ -15,6 +15,7 @@ use crate::memory::{self, RecipeBook, RecipeStep, Replay};
 use crate::observation::{ObservationBudget, Snapshot, SnapshotId};
 use crate::plan::{Command, PlanStatus, ValidatedAction, parse_plan};
 use crate::policy::{Policy, Risk, derive_risk};
+use crate::receipt::{ActionRecord, ReceiptLog, TrackRecord, snapshot_digest};
 use crate::request::{PlannerReply, PlannerRequest, TokenUsage, build_request_with_tools};
 use crate::tools::{MAX_TOOL_RESULT_CHARS, MAX_TOOLS_IN_CATALOG, ToolCheck, ToolHost, ToolSpec};
 use crate::trace::{ActionOutcome, ActionTrace, HistoryEntry, PlanTrace, StepTimings, StepTrace};
@@ -76,6 +77,7 @@ pub struct ConfirmationRequest<'a> {
     pub target_role: Option<Role>,
     pub target_name: Option<&'a str>,
     pub detail: Option<&'a str>,
+    pub track_record: TrackRecord,
 }
 
 pub trait Confirmer {
@@ -119,8 +121,18 @@ pub struct Engine<B, P, C> {
     limits: RunLimits,
     cancelled: Arc<AtomicBool>,
     memory: Option<RecipeBook>,
+    receipts: Option<ReceiptLog>,
     tools: Option<Box<dyn ToolHost>>,
     catalog: Vec<ToolSpec>,
+}
+
+struct Receipted<'a> {
+    application: &'a str,
+    action: &'a str,
+    risk: Risk,
+    target: Option<(Role, &'a str)>,
+    confirmed: bool,
+    outcome: ActionOutcome,
 }
 
 #[derive(PartialEq, Eq)]
@@ -167,6 +179,7 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             limits,
             cancelled: Arc::new(AtomicBool::new(false)),
             memory: None,
+            receipts: None,
             tools: None,
             catalog: Vec::new(),
         }
@@ -192,6 +205,44 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
 
     pub fn take_memory(&mut self) -> Option<RecipeBook> {
         self.memory.take()
+    }
+
+    pub fn with_receipts(mut self, receipts: ReceiptLog) -> Self {
+        self.receipts = Some(receipts);
+        self
+    }
+
+    pub fn receipts(&self) -> Option<&ReceiptLog> {
+        self.receipts.as_ref()
+    }
+
+    pub fn take_receipts(&mut self) -> Option<ReceiptLog> {
+        self.receipts.take()
+    }
+
+    fn record_receipt(
+        &mut self,
+        record: Receipted<'_>,
+        before: &Snapshot,
+        after: Option<&Snapshot>,
+    ) {
+        if self.receipts.is_none() {
+            return;
+        }
+        let before = snapshot_digest(before);
+        let after = after.map(snapshot_digest);
+        if let Some(log) = self.receipts.as_mut() {
+            log.append(&ActionRecord {
+                application: record.application,
+                action: record.action,
+                risk: record.risk,
+                target: record.target,
+                confirmed: record.confirmed,
+                outcome: record.outcome,
+                before: &before,
+                after: after.as_deref(),
+            });
+        }
     }
 
     pub fn cancel_flag(&self) -> Arc<AtomicBool> {
@@ -515,7 +566,17 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             let risk = action
                 .risk
                 .max(derive_risk(&action.command, target_element.as_ref()));
-            if risk.requires_confirmation() {
+            let receipt_target = target_element
+                .as_ref()
+                .map(|element| (element.role, element.name.as_str()));
+            let confirmed = risk.requires_confirmation();
+            if confirmed {
+                let track_record = self
+                    .receipts
+                    .as_ref()
+                    .map_or_else(TrackRecord::default, |log| {
+                        log.track_record(current.application(), kind, receipt_target)
+                    });
                 let request = ConfirmationRequest {
                     application: current.application(),
                     command: &action.command,
@@ -523,8 +584,21 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                     target_role: target_element.as_ref().map(|element| element.role),
                     target_name: target_element.as_ref().map(|element| element.name.as_str()),
                     detail: None,
+                    track_record,
                 };
                 if !self.confirmer.confirm(&request) {
+                    self.record_receipt(
+                        Receipted {
+                            application: current.application(),
+                            action: kind,
+                            risk,
+                            target: receipt_target,
+                            confirmed: false,
+                            outcome: ActionOutcome::Declined,
+                        },
+                        &current,
+                        None,
+                    );
                     traces.push(ActionTrace {
                         kind,
                         risk,
@@ -566,6 +640,18 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             match performed {
                 Ok(()) => {}
                 Err(BackendError::StaleElement) => {
+                    self.record_receipt(
+                        Receipted {
+                            application: current.application(),
+                            action: kind,
+                            risk,
+                            target: receipt_target,
+                            confirmed,
+                            outcome: ActionOutcome::Stale,
+                        },
+                        &current,
+                        None,
+                    );
                     traces.push(ActionTrace {
                         kind,
                         risk,
@@ -583,6 +669,18 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                     break;
                 }
                 Err(_) => {
+                    self.record_receipt(
+                        Receipted {
+                            application: current.application(),
+                            action: kind,
+                            risk,
+                            target: receipt_target,
+                            confirmed,
+                            outcome: ActionOutcome::Failed,
+                        },
+                        &current,
+                        None,
+                    );
                     traces.push(ActionTrace {
                         kind,
                         risk,
@@ -610,6 +708,18 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             let after = match self.observe(run) {
                 Ok(after) => after,
                 Err(end) => {
+                    self.record_receipt(
+                        Receipted {
+                            application: current.application(),
+                            action: kind,
+                            risk,
+                            target: receipt_target,
+                            confirmed,
+                            outcome: ActionOutcome::Unverified,
+                        },
+                        &current,
+                        None,
+                    );
                     traces.push(ActionTrace {
                         kind,
                         risk,
@@ -639,6 +749,18 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                 None => ActionOutcome::Unverified,
             };
             run.last_effect_observed = outcome == ActionOutcome::Verified;
+            self.record_receipt(
+                Receipted {
+                    application: current.application(),
+                    action: kind,
+                    risk,
+                    target: receipt_target,
+                    confirmed,
+                    outcome,
+                },
+                &current,
+                Some(&after),
+            );
             traces.push(ActionTrace {
                 kind,
                 risk,
@@ -678,6 +800,16 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             ToolCheck::Allowed => (Risk::None, false, Ok(())),
             ToolCheck::NeedsConfirmation { risk, reason } => {
                 let risk = risk.max(Risk::External);
+                let track_record =
+                    self.receipts
+                        .as_ref()
+                        .map_or_else(TrackRecord::default, |log| {
+                            log.track_record(
+                                current.application(),
+                                "tool",
+                                Some((Role::Other, name)),
+                            )
+                        });
                 let request = ConfirmationRequest {
                     application: current.application(),
                     command: &command,
@@ -685,8 +817,21 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                     target_role: None,
                     target_name: Some(name),
                     detail: Some(&reason),
+                    track_record,
                 };
                 if !self.confirmer.confirm(&request) {
+                    self.record_receipt(
+                        Receipted {
+                            application: current.application(),
+                            action: "tool",
+                            risk,
+                            target: Some((Role::Other, name)),
+                            confirmed: false,
+                            outcome: ActionOutcome::Declined,
+                        },
+                        current,
+                        None,
+                    );
                     self.remember(
                         run,
                         HistoryEntry::Tool {
@@ -730,6 +875,18 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             Ok(text) => (ActionOutcome::Unverified, text),
             Err(reason) => (ActionOutcome::Failed, reason),
         };
+        self.record_receipt(
+            Receipted {
+                application: current.application(),
+                action: "tool",
+                risk,
+                target: Some((Role::Other, name)),
+                confirmed,
+                outcome,
+            },
+            current,
+            None,
+        );
         self.remember(
             run,
             HistoryEntry::Tool {

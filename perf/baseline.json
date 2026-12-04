@@ -7,51 +7,69 @@
     "os": "linux"
   },
   "metrics": {
+    "engine_run_two_steps_with_receipts": {
+      "iterations_per_round": 2000,
+      "p50": 243.91,
+      "p50_spread_between_rounds": 1.09,
+      "p95": 274.11,
+      "p99": 335.23,
+      "rounds": 5,
+      "unit": "microseconds"
+    },
     "engine_run_two_steps_with_zero_latency_backend_and_planner": {
       "iterations_per_round": 2000,
-      "p50": 193.25,
-      "p50_spread_between_rounds": 1.02,
-      "p95": 222.01,
-      "p99": 254.76,
+      "p50": 205.27,
+      "p50_spread_between_rounds": 1.06,
+      "p95": 229.63,
+      "p99": 251.4,
       "rounds": 5,
       "unit": "microseconds"
     },
     "engine_steps_per_run": 2,
-    "model_bytes_per_step": 14864,
+    "model_bytes_per_step": 14994,
     "observation_bytes": 13760,
     "plan_parse_three_actions": {
       "iterations_per_round": 2000,
-      "p50": 4.3,
-      "p50_spread_between_rounds": 1.01,
-      "p95": 4.39,
-      "p99": 6.23,
+      "p50": 3.39,
+      "p50_spread_between_rounds": 1.03,
+      "p95": 3.52,
+      "p99": 4.91,
       "rounds": 5,
       "unit": "microseconds"
     },
     "raw_snapshot_clone_included_in_snapshot_build": {
       "iterations_per_round": 2000,
-      "p50": 15.38,
+      "p50": 28.07,
+      "p50_spread_between_rounds": 2.52,
+      "p95": 36.41,
+      "p99": 67.93,
+      "rounds": 5,
+      "unit": "microseconds"
+    },
+    "receipt_snapshot_digest": {
+      "iterations_per_round": 2000,
+      "p50": 17.0,
       "p50_spread_between_rounds": 1.0,
-      "p95": 17.89,
-      "p99": 32.3,
+      "p95": 17.17,
+      "p99": 31.53,
       "rounds": 5,
       "unit": "microseconds"
     },
     "request_build": {
       "iterations_per_round": 2000,
-      "p50": 37.73,
+      "p50": 37.55,
       "p50_spread_between_rounds": 1.0,
-      "p95": 53.29,
-      "p99": 61.16,
+      "p95": 51.21,
+      "p99": 56.65,
       "rounds": 5,
       "unit": "microseconds"
     },
     "snapshot_build": {
       "iterations_per_round": 2000,
-      "p50": 32.14,
-      "p50_spread_between_rounds": 1.54,
-      "p95": 45.0,
-      "p99": 54.83,
+      "p50": 31.63,
+      "p50_spread_between_rounds": 1.0,
+      "p95": 36.34,
+      "p99": 46.8,
       "rounds": 5,
       "unit": "microseconds"
     }

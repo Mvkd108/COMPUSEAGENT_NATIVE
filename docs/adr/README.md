@@ -37,6 +37,7 @@ Each ADR records one decision. The decision says what was chosen and what it gov
 | [0031](0031-cheap-model-frontier-plan.md) | Goal: 80–90% on OSWorld-Verified with a cheap model; the plan | Proposed |
 | [0032](0032-roadmap-100x.md) | Twelve ideas for a 100× product, in dependency order | Accepted |
 | [0033](0033-goals-as-end-states.md) | Goals as observable end states: local check, early commit, no false done | Accepted |
+| [0034](0034-receipts-and-track-record.md) | Hash-chained receipts; track record shown at confirmation; earned autonomy awaits an owner decision | Accepted |
 
 Decisions made before 2026-12-02 are in `context/DECISIONS.md` and remain in force unless an ADR supersedes them.
 

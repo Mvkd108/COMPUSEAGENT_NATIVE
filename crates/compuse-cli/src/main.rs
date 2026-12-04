@@ -12,16 +12,22 @@ use std::time::{Duration, Instant};
 
 use args::Arguments;
 use compuse_agent::{
-    Backend, ConfirmationRequest, Confirmer, Engine, ObservationBudget, Policy, RecipeBook,
-    RunLimits, Snapshot, SnapshotId,
+    Backend, ConfirmationRequest, Confirmer, Engine, Goal, ObservationBudget, Policy, ReceiptLog,
+    RecipeBook, RunLimits, Snapshot, SnapshotId,
 };
 use compuse_eval::{OraclePlanner, SuiteReport, Task, run_suite_with_memory, suite};
 
 const USAGE: &str = "compuse: computer-use agent
 
 USAGE:
-  compuse run --app <name> [--app ...] [backend options] [provider options] [--max-steps N] [--memory FILE] [--json FILE] \"task\"
+  compuse run --app <name> [--app ...] [backend options] [provider options] [--max-steps N] [--memory FILE] [--receipts FILE] [--goal JSON] [--json FILE] \"task\"
       Run a task. Apps are named by executable (notepad.exe, textedit); web pages by host (web:example.com).
+      --goal JSON ends the run as soon as that end state is observed after an action, e.g.
+        '{\"exists\":{\"role\":\"text\",\"name\":{\"contains\":\"Saved\"}}}'
+      --receipts FILE appends a hash-chained receipt per action (digests only, no text) and shows
+        your past decisions for the same action when asking for confirmation.
+  compuse receipts FILE
+      Check that a receipt file's chain is intact and count its receipts.
   compuse snapshot [backend options]
       Print what the model would see.
   compuse eval [provider options] [--task ID ...] [--passes N] [--memory FILE] [--no-goals] [--json FILE]
@@ -89,13 +95,23 @@ impl Confirmer for TerminalConfirmer {
             .detail
             .map(|detail| format!(" ({})", companion::printable(detail)))
             .unwrap_or_default();
+        let record = request.track_record;
+        let history = if record == compuse_agent::TrackRecord::default() {
+            String::new()
+        } else {
+            format!(
+                "\n  Before: you approved this {} time(s), {} with the effect observed; declined {}, failed {}.",
+                record.approved, record.verified, record.declined, record.failed
+            )
+        };
         eprint!(
-            "\nConfirm {} action in {}: {}{}{}? [y/N] ",
+            "\nConfirm {} action in {}: {}{}{}?{} [y/N] ",
             request.risk.as_str(),
             request.application,
             request.command.kind(),
             companion::printable(&target),
-            detail
+            detail,
+            history
         );
         let _ = std::io::stderr().flush();
         let mut answer = String::new();
@@ -173,6 +189,21 @@ fn eval(arguments: &Arguments) -> Result<(), String> {
         serde_json::to_value(&reports)
     };
     write_json(arguments, &value.map_err(|error| error.to_string())?)
+}
+
+fn receipts(arguments: &Arguments) -> Result<(), String> {
+    let path = arguments
+        .positional
+        .first()
+        .ok_or("usage: compuse receipts FILE")?;
+    let log =
+        ReceiptLog::load(std::path::Path::new(path)).map_err(|error| format!("{path}: {error}"))?;
+    println!(
+        "{} receipt(s), chain intact, head {}",
+        log.receipts().len(),
+        log.head()
+    );
+    Ok(())
 }
 
 fn load_memory(arguments: &Arguments) -> Result<Option<RecipeBook>, String> {
@@ -338,9 +369,28 @@ fn run(arguments: &Arguments) -> Result<(), String> {
     if let Some(host) = companion::mcp_host(arguments)? {
         engine = engine.with_tools(Box::new(host));
     }
+    let receipts_path = arguments.value("receipts");
+    if let Some(path) = receipts_path {
+        let log = ReceiptLog::load(std::path::Path::new(path))
+            .map_err(|error| format!("could not read receipts {path}: {error}"))?;
+        engine = engine.with_receipts(log);
+    }
+    let goal = arguments
+        .value("goal")
+        .map(|text| {
+            Goal::parse(text).map_err(|error| format!("--goal is not a valid goal: {error:?}"))
+        })
+        .transpose()?;
     let clock = Instant::now();
-    let report = engine.run(&task);
+    let report = match &goal {
+        Some(goal) => engine.run_toward(&task, goal),
+        None => engine.run(&task),
+    };
     save_memory(arguments, engine.take_memory().as_ref())?;
+    if let (Some(path), Some(log)) = (receipts_path, engine.take_receipts()) {
+        log.save(std::path::Path::new(path))
+            .map_err(|error| format!("could not write receipts {path}: {error}"))?;
+    }
     let value = report::run_json(&choice.label, &report, clock.elapsed());
     print!("{}", report::run_summary(&value));
     write_json(arguments, &value)
@@ -358,6 +408,7 @@ fn main() {
         "run" => run(&arguments),
         "snapshot" => snapshot(&arguments),
         "eval" => eval(&arguments),
+        "receipts" => receipts(&arguments),
         "sessions" => sessions::show(&arguments),
         "hook" => sessions::hook(&arguments),
         "companion" => companion::companion(&arguments),
