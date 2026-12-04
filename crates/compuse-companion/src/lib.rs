@@ -7,7 +7,10 @@ mod scripted;
 mod time;
 mod world;
 
-pub use attention::{Attention, AttentionPolicy, Intervention, InterventionKind, Offer};
+pub use attention::{
+    Attention, AttentionPolicy, Intervention, InterventionKind, Offer, Response, ResponseCounts,
+    stakes,
+};
 pub use capture::TranscriptDiff;
 pub use companion::Companion;
 pub use delegate::Brief;

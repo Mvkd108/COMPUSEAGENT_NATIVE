@@ -32,17 +32,23 @@ pub(crate) fn ask(question: &str) -> bool {
 
 pub fn companion(arguments: &Arguments) -> Result<(), String> {
     match arguments.positional.first().map(String::as_str) {
-        Some("day") => days(&arguments.positional[1..]),
+        Some("day") => days(
+            &arguments.positional[1..],
+            arguments.value("no-learning").is_none(),
+        ),
         Some("watch") => crate::watch::watch(arguments),
         _ => Err("usage: compuse companion day FILE... | compuse companion watch".to_owned()),
     }
 }
 
-fn days(paths: &[String]) -> Result<(), String> {
+fn days(paths: &[String], learn: bool) -> Result<(), String> {
     if paths.is_empty() {
         return Err("give at least one day script".to_owned());
     }
-    let policy = AttentionPolicy::default();
+    let policy = AttentionPolicy {
+        learn_from_responses: learn,
+        ..AttentionPolicy::default()
+    };
     let mut late = 0;
     for path in paths {
         let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;

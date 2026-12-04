@@ -1,7 +1,9 @@
-use crate::attention::{Attention, AttentionPolicy, Intervention};
+use crate::attention::{Attention, AttentionPolicy, Intervention, Response};
 use crate::detect::{Detector, default_detectors};
-use crate::time::Clock;
-use crate::world::{Observation, World};
+use crate::time::{Clock, HOUR_MS};
+use crate::world::{ItemStatus, Observation, World};
+
+pub const SNOOZE_MS: u64 = 3 * HOUR_MS;
 
 pub struct Companion {
     world: World,
@@ -44,5 +46,28 @@ impl Companion {
 
     pub fn review(&mut self, now_ms: u64, focus: Option<(&str, &str)>) -> Vec<Intervention> {
         self.attention.review(&mut self.world, now_ms, focus)
+    }
+
+    pub fn respond(&mut self, item: u64, response: Response, now_ms: u64) -> bool {
+        let Some(found) = self.world.item(item).cloned() else {
+            return false;
+        };
+        self.attention.record_response(&found, response);
+        match response {
+            Response::Acted => true,
+            Response::Snoozed => self.world.set_status(
+                item,
+                ItemStatus::Snoozed {
+                    until_ms: now_ms + SNOOZE_MS,
+                },
+            ),
+            Response::Dismissed => self
+                .world
+                .set_status(item, ItemStatus::Dismissed { at_ms: now_ms }),
+        }
+    }
+
+    pub fn attention(&self) -> &Attention {
+        &self.attention
     }
 }

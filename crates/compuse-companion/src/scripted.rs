@@ -2,7 +2,7 @@ use serde::Deserialize;
 
 use crate::{
     Artifact, AttentionPolicy, Author, Clock, Companion, InterventionKind, Item, ItemKind,
-    ItemStatus, Observation, SourceKind,
+    ItemStatus, Observation, Response, SourceKind,
 };
 
 const MINUTE: u64 = 60_000;
@@ -44,6 +44,14 @@ pub struct ScriptEvent {
     pub focus: Option<Vec<String>>,
     #[serde(default)]
     pub delegate: Option<String>,
+    #[serde(default)]
+    pub respond: Option<ScriptResponse>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct ScriptResponse {
+    pub to: String,
+    pub with: Response,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -179,12 +187,25 @@ pub fn run_day(script: &DayScript, policy: AttentionPolicy) -> Result<DayScore, 
                     .find(|item| item.summary.to_lowercase().contains(&text.to_lowercase()))
                     .map(|item| item.id);
                 if let Some(id) = id {
+                    companion.respond(id, Response::Acted, at);
                     companion.world_mut().set_status(
                         id,
                         ItemStatus::Delegated {
                             executor: "script".to_owned(),
                         },
                     );
+                }
+            }
+            if let Some(response) = &event.respond {
+                let wanted = response.to.to_lowercase();
+                let id = companion
+                    .world()
+                    .items()
+                    .filter(|item| item.summary.to_lowercase().contains(&wanted))
+                    .map(|item| item.id)
+                    .last();
+                if let Some(id) = id {
+                    companion.respond(id, response.with, at);
                 }
             }
             if let Some(observation) = observation(event, at) {

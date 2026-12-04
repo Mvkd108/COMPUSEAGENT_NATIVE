@@ -14,6 +14,8 @@ pub struct AttentionPolicy {
     pub quiet_from_hour: u64,
     pub quiet_until_hour: u64,
     pub max_reminders_per_item: usize,
+    pub learn_from_responses: bool,
+    pub interrupt_cost_permille: u32,
 }
 
 impl Default for AttentionPolicy {
@@ -26,6 +28,8 @@ impl Default for AttentionPolicy {
             quiet_from_hour: 20,
             quiet_until_hour: 8,
             max_reminders_per_item: 2,
+            learn_from_responses: true,
+            interrupt_cost_permille: 300,
         }
     }
 }
@@ -48,6 +52,35 @@ pub enum Offer {
     Dismiss,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Response {
+    Acted,
+    Snoozed,
+    Dismissed,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct ResponseCounts {
+    pub acted: u32,
+    pub ignored: u32,
+}
+
+impl ResponseCounts {
+    pub fn act_probability(self) -> f64 {
+        (f64::from(self.acted) + 1.0) / (f64::from(self.acted) + f64::from(self.ignored) + 2.0)
+    }
+}
+
+pub fn stakes(kind: ItemKind) -> f64 {
+    match kind {
+        ItemKind::SecurityAlert => 1.0,
+        ItemKind::Request | ItemKind::Commitment | ItemKind::Deadline => 1.0,
+        ItemKind::Failure => 0.9,
+        ItemKind::Question => 0.7,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Intervention {
     pub item: u64,
@@ -63,6 +96,7 @@ pub struct Attention {
     interruptions: VecDeque<u64>,
     queued: BTreeSet<u64>,
     reminders: BTreeMap<u64, usize>,
+    responses: BTreeMap<(ItemKind, String), ResponseCounts>,
 }
 
 fn relative(due_ms: u64, now_ms: u64) -> String {
@@ -99,7 +133,36 @@ impl Attention {
             interruptions: VecDeque::new(),
             queued: BTreeSet::new(),
             reminders: BTreeMap::new(),
+            responses: BTreeMap::new(),
         }
+    }
+
+    fn source(item: &Item) -> (ItemKind, String) {
+        (item.kind, who(item).to_lowercase())
+    }
+
+    pub fn record_response(&mut self, item: &Item, response: Response) {
+        let counts = self.responses.entry(Self::source(item)).or_default();
+        match response {
+            Response::Acted => counts.acted += 1,
+            Response::Snoozed | Response::Dismissed => counts.ignored += 1,
+        }
+    }
+
+    pub fn response_counts(&self, item: &Item) -> ResponseCounts {
+        self.responses
+            .get(&Self::source(item))
+            .copied()
+            .unwrap_or_default()
+    }
+
+    pub fn interrupt_value(&self, item: &Item) -> f64 {
+        stakes(item.kind) * self.response_counts(item).act_probability()
+    }
+
+    fn worth_interrupting(&self, item: &Item) -> bool {
+        !self.policy.learn_from_responses
+            || self.interrupt_value(item) >= f64::from(self.policy.interrupt_cost_permille) / 1000.0
     }
 
     fn quiet(&self, now_ms: u64) -> bool {
@@ -221,7 +284,7 @@ impl Attention {
                 None
             };
             if let Some(message) = urgent {
-                if bypass || self.budget_left(now_ms) {
+                if bypass || (self.worth_interrupting(&item) && self.budget_left(now_ms)) {
                     if !bypass {
                         self.interruptions.push_back(now_ms);
                         *self.reminders.entry(item.id).or_insert(0) += 1;

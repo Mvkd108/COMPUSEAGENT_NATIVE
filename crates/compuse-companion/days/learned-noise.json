@@ -1,0 +1,20 @@
+{
+  "name": "a sender the user keeps dismissing (idea 9)",
+  "review_every_minutes": 15,
+  "events": [
+    { "at": "d0 09:00", "app": "Mail", "thread": "deals-1", "from": "Deals Weekly", "text": "please pay the subscription fee today" },
+    { "at": "d0 16:00", "respond": { "to": "pay the subscription fee", "with": "dismissed" } },
+    { "at": "d1 09:00", "app": "Mail", "thread": "deals-2", "from": "Deals Weekly", "text": "please update your plan today" },
+    { "at": "d1 16:00", "respond": { "to": "update your plan", "with": "dismissed" } },
+    { "at": "d2 09:00", "app": "Mail", "thread": "deals-3", "from": "Deals Weekly", "text": "please update your billing details today" },
+    { "at": "d3 09:00", "app": "Mail", "thread": "deals-4", "from": "Deals Weekly", "text": "please check your rewards today" },
+    { "at": "d3 09:05", "app": "Mail", "thread": "ana", "from": "Ana", "text": "Can you send the deck by 15:00" }
+  ],
+  "expect": [
+    { "kind": "request", "text": "pay the subscription fee", "surface_by": "d0 16:00" },
+    { "kind": "request", "text": "update your plan", "surface_by": "d1 16:00" },
+    { "kind": "request", "text": "update your billing details", "surface": false },
+    { "kind": "request", "text": "check your rewards", "surface": false },
+    { "kind": "request", "text": "send the deck", "surface_by": "d3 15:00" }
+  ]
+}
