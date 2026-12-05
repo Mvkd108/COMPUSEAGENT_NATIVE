@@ -44,6 +44,7 @@ Each ADR records one decision. The decision says what was chosen and what it gov
 | [0038](0038-hardest-task-fixes.md) | Hardest-task fixes: cue-less times, partial deliveries, jobs, follow-ups, bill notice, prepare steps, card fields secret | Accepted |
 | [0039](0039-element-selection.md) | Element selection: top 60 elements by task relevance, with a show action that reveals everything | Accepted (opt-in) |
 | [0040](0040-frontier-escalation.md) | Cheap planner escalates a step to a frontier planner when a local check fails | Accepted (opt-in) |
+| [0041](0041-atspi-backend.md) | Linux backend over AT-SPI with a concurrent, level-at-a-time walk | Accepted |
 
 Decisions made before 2026-12-02 are in `context/DECISIONS.md` and remain in force unless an ADR supersedes them.
 

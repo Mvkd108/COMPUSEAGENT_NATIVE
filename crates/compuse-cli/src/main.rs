@@ -324,8 +324,9 @@ fn backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
         }
         "windows" => focused_backend(arguments),
         "macos" => frontmost_mac_backend(arguments),
+        "atspi" => atspi_backend(arguments),
         other => Err(format!(
-            "unknown backend {other}; choose windows, macos, or browser"
+            "unknown backend {other}; choose windows, macos, atspi, or browser"
         )),
     }
 }
@@ -350,6 +351,26 @@ fn focused_backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
 fn focused_backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
     let _ = (arguments, Duration::ZERO);
     Err("the windows backend needs Windows; use --backend browser, or `compuse eval`".to_owned())
+}
+
+#[cfg(target_os = "linux")]
+fn atspi_backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
+    let Some(application) = arguments.value("app") else {
+        let names = compuse_atspi::applications().map_err(|error| error.to_string())?;
+        return Err(format!(
+            "give --app NAME; accessible applications: {}",
+            names.join(", ")
+        ));
+    };
+    let backend =
+        compuse_atspi::AtspiBackend::attach(application).map_err(|error| error.to_string())?;
+    Ok(Box::new(backend))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn atspi_backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
+    let _ = arguments;
+    Err("the atspi backend needs Linux".to_owned())
 }
 
 #[cfg(target_os = "macos")]

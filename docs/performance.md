@@ -60,6 +60,10 @@ Each metric runs 5 rounds of 2,000 iterations, after 200 warm-up iterations per 
 | plan parse, 3 actions (p50) | 4 µs | — | — |
 | two-step engine run, instant backend and planner (p50) | 193 µs | — | About 0.1 ms per step of engine overhead, against roughly 10 s per model call reported by UFO2 |
 
+## Measured `observe_ms` on Linux (AT-SPI)
+
+`gtk3-widget-factory` (GTK 3.24.41) on Xvfb, release build, 4 vCPUs, 20 runs of `compuse snapshot --backend atspi --app gtk3-widget-factory`: p50 17.2 ms, p95 23.0 ms, max 24.0 ms, for 261 nodes walked and 105 elements kept (ADR 0041). The sequential walk it replaced took about 145 ms.
+
 ## Measuring `observe_ms` on Windows
 
 `cargo run --release -p compuse-windows --example snapshot -- 3 20` takes 20 snapshots of the window focused within 3 seconds. It reports the p50, p95, and max of `observe_ms`, which covers UIA access, value reads, and the in-process walk, together with element and byte counts. There are no Windows measurements yet. When there are, record them per application (for example `notepad.exe`, `explorer.exe`, a Chromium browser) with the machine described, as for `perf/baseline.json`.
