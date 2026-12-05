@@ -309,6 +309,32 @@ impl Snapshot {
         true
     }
 
+    pub fn render_selected_into(&self, keep: &[bool], output: &mut String) {
+        output.push_str(&self.header());
+        output.push_str(" (some elements hidden; act {\"do\":\"show\",\"ref\":\"eN\"} on a hidden marker to see everything)\n");
+        let mut hidden: Option<(usize, &Element)> = None;
+        let flush = |hidden: &mut Option<(usize, &Element)>, output: &mut String| {
+            if let Some((count, first)) = hidden.take() {
+                for _ in 0..first.raw.depth.min(32) {
+                    output.push(' ');
+                }
+                let _ = writeln!(output, "{} … {count} hidden", first.reference);
+            }
+        };
+        for (index, element) in self.elements.iter().enumerate() {
+            if keep.get(index).copied().unwrap_or(true) {
+                flush(&mut hidden, output);
+                self.render_element(element, output);
+            } else {
+                match hidden.as_mut() {
+                    Some((count, _)) => *count += 1,
+                    None => hidden = Some((1, element)),
+                }
+            }
+        }
+        flush(&mut hidden, output);
+    }
+
     pub fn render(&self) -> String {
         let mut output = String::with_capacity(64 + self.elements.len() * 48);
         self.render_into(&mut output);

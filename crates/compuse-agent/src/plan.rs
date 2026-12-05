@@ -30,6 +30,7 @@ pub enum Command {
     Key(KeyChord),
     Navigate(String),
     Tool { name: String, args: String },
+    Show,
 }
 
 impl Command {
@@ -47,6 +48,7 @@ impl Command {
             Self::Key(_) => "key",
             Self::Navigate(_) => "navigate",
             Self::Tool { .. } => "tool",
+            Self::Show => "show",
         }
     }
 
@@ -60,7 +62,7 @@ impl Command {
             Self::ScrollIntoView => Some(Capability::ScrollIntoView),
             Self::Scroll(_) => Some(Capability::Scroll),
             Self::SetValue(_) => Some(Capability::SetValue),
-            Self::Key(_) | Self::Tool { .. } => None,
+            Self::Key(_) | Self::Tool { .. } | Self::Show => None,
             Self::Navigate(_) => Some(Capability::Navigate),
         }
     }
@@ -193,6 +195,7 @@ enum ReplyKind {
     Key,
     Navigate,
     Tool,
+    Show,
 }
 
 pub fn parse_plan(
@@ -242,6 +245,22 @@ fn validate_action(
         return Err(malformed());
     }
     let command = match action.kind {
+        ReplyKind::Show => {
+            if action.text.is_some() || action.direction.is_some() || action.keys.is_some() {
+                return Err(malformed());
+            }
+            let reference = action
+                .reference
+                .ok_or(PlanRejection::MissingRef { index })?;
+            let element = ElementRef::parse(&reference)
+                .and_then(|reference| snapshot.element(reference))
+                .ok_or(PlanRejection::UnknownRef { index })?;
+            return Ok(ValidatedAction {
+                command: Command::Show,
+                target: Some((element.reference, element.raw.handle.clone())),
+                risk: Risk::None,
+            });
+        }
         ReplyKind::Tool => {
             if action.text.is_some() || action.direction.is_some() || action.keys.is_some() {
                 return Err(malformed());

@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use compuse_agent::{
     Backend, BackendError, Command, ConfirmationRequest, Confirmer, ElementHandle, Engine, Goal,
-    PlanTrace, Policy, RawSnapshot, RecipeBook, RunLimits,
+    PlanTrace, Policy, RawSnapshot, RecipeBook, RunLimits, SelectionBudget,
 };
 use serde::Serialize;
 
@@ -106,6 +106,7 @@ pub fn run_suite_with_memory<F: PlannerFactory>(
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SuiteOptions {
     pub observe_changes: bool,
+    pub select_elements: Option<SelectionBudget>,
 }
 
 pub fn run_suite_with_options<F: PlannerFactory>(
@@ -164,6 +165,9 @@ fn evaluate_with<F: PlannerFactory>(
             }
             if options.observe_changes {
                 engine = engine.with_change_observations();
+            }
+            if let Some(budget) = options.select_elements {
+                engine = engine.with_element_selection(budget);
             }
             let clock = Instant::now();
             let goal = task.goal.map(|text| {

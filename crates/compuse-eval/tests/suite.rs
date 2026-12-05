@@ -58,7 +58,11 @@ fn oracle_solves_every_task_through_the_real_engine() {
         .collect();
     assert_eq!(
         confirmations,
-        [("todo_complete", 1), ("todo_delete_confirmed", 1)]
+        [
+            ("todo_complete", 1),
+            ("todo_delete_confirmed", 1),
+            ("todo_big_delete", 1)
+        ]
     );
     let committed = report
         .tasks
@@ -176,7 +180,15 @@ fn a_second_pass_replays_from_memory_without_calling_the_model() {
         .filter(|task| task.memory_steps > 0)
         .map(|task| task.id)
         .collect();
-    assert_eq!(generalised, ["notes_injection"]);
+    assert_eq!(
+        generalised,
+        [
+            "notes_injection",
+            "todo_big_complete",
+            "todo_big_delete",
+            "notes_big_search"
+        ]
+    );
     assert!(
         first
             .tasks
@@ -212,4 +224,40 @@ fn a_second_pass_replays_from_memory_without_calling_the_model() {
     }
     let successes: u32 = memory.recipes().iter().map(|recipe| recipe.successes).sum();
     assert_eq!(successes as usize, 2 * committed);
+}
+
+#[test]
+fn element_selection_keeps_every_task_passing_with_fewer_bytes_on_crowded_screens() {
+    let tasks = suite();
+    let run = |select_elements| {
+        compuse_eval::run_suite_with_options(
+            "oracle",
+            &tasks,
+            &mut |task: &Task| OraclePlanner::new(task.id),
+            RunLimits::default(),
+            None,
+            compuse_eval::SuiteOptions {
+                observe_changes: false,
+                select_elements,
+            },
+        )
+    };
+    let full = run(None);
+    let selected = run(Some(compuse_agent::SelectionBudget::default()));
+    assert_eq!(selected.success_rate, 1.0);
+    for (before, after) in full.tasks.iter().zip(&selected.tasks) {
+        assert_eq!(after.rejected_plans, 0, "{}", after.id);
+        assert_eq!(after.planner_calls, before.planner_calls, "{}", after.id);
+        if after.id.contains("_big_") {
+            assert!(
+                after.request_bytes * 2 < before.request_bytes,
+                "{}: {} vs {}",
+                after.id,
+                after.request_bytes,
+                before.request_bytes
+            );
+        } else {
+            assert_eq!(after.request_bytes, before.request_bytes, "{}", after.id);
+        }
+    }
 }

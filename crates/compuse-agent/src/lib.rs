@@ -9,6 +9,7 @@ mod policy;
 mod receipt;
 mod request;
 mod schema;
+mod select;
 mod tools;
 mod trace;
 
@@ -36,8 +37,9 @@ pub use receipt::{
 };
 pub use request::{
     Exchange, PLANNER_CONTRACT, PLANNER_CONTRACT_WITH_TOOLS, PlannerReply, PlannerRequest,
-    TokenUsage, build_followup, build_request, build_request_with_tools,
+    TokenUsage, build_followup, build_request, build_request_selected, build_request_with_tools,
 };
 pub use schema::plan_schema;
+pub use select::{SelectionBudget, score_elements, select_elements};
 pub use tools::{MAX_TOOL_RESULT_CHARS, MAX_TOOLS_IN_CATALOG, ToolCheck, ToolHost, ToolSpec};
 pub use trace::{ActionOutcome, ActionTrace, HistoryEntry, PlanTrace, StepTimings, StepTrace};

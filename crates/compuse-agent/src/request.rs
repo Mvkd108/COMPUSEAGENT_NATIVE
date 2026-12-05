@@ -186,6 +186,16 @@ pub fn build_request_with_tools(
     snapshot: &Snapshot,
     tools: &[ToolSpec],
 ) -> PlannerRequest {
+    build_request_selected(task, history, snapshot, tools, None)
+}
+
+pub fn build_request_selected(
+    task: &str,
+    history: &[HistoryEntry],
+    snapshot: &Snapshot,
+    tools: &[ToolSpec],
+    keep: Option<&[bool]>,
+) -> PlannerRequest {
     let mut text = String::with_capacity(
         task.len() + 96 * history.len() + 48 * snapshot.elements().len() + 128,
     );
@@ -212,7 +222,10 @@ pub fn build_request_with_tools(
         let _ = writeln!(text, "- {entry}");
     }
     text.push_str("observation:\n");
-    snapshot.render_into(&mut text);
+    match keep {
+        Some(keep) => snapshot.render_selected_into(keep, &mut text),
+        None => snapshot.render_into(&mut text),
+    }
     PlannerRequest {
         system: if tools.is_empty() {
             PLANNER_CONTRACT

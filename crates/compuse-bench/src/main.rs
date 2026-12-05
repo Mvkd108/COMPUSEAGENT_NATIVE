@@ -276,6 +276,31 @@ fn main() {
         .with_change_observations();
         black_box(engine.run("Open the first item and confirm it was clicked"));
     });
+    let selection_budget = compuse_agent::SelectionBudget::default();
+    let select_cost = measure(|| {
+        black_box(compuse_agent::select_elements(
+            black_box(&snapshot),
+            "Open the first item and confirm it was clicked",
+            &[],
+            selection_budget,
+        ));
+    });
+    let selected_bytes = compuse_agent::select_elements(
+        &snapshot,
+        "Open the first item and confirm it was clicked",
+        &[],
+        selection_budget,
+    )
+    .map_or(0, |keep| {
+        compuse_agent::build_request_selected(
+            "Open the first item and confirm it was clicked",
+            &[],
+            &snapshot,
+            &[],
+            Some(&keep),
+        )
+        .byte_len()
+    });
     let receipted = snapshot.clone();
     let snapshot_digest_cost = measure(|| {
         black_box(compuse_agent::snapshot_digest(black_box(&receipted)));
@@ -308,6 +333,8 @@ fn main() {
             "engine_steps_per_run": steps_per_run,
             "engine_run_two_steps_with_receipts": engine_run_with_receipts,
             "receipt_snapshot_digest": snapshot_digest_cost,
+            "element_selection": select_cost,
+            "model_bytes_per_step_with_selection": selected_bytes,
             "second_step_request_bytes_full": full_second_total,
             "second_step_new_bytes_full": full_second_fresh,
             "second_step_request_bytes_with_changes": changed_second_total,

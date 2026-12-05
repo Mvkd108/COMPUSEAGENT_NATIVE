@@ -395,7 +395,8 @@ impl Backend for MacBackend {
             | Command::ScrollIntoView
             | Command::Key(_)
             | Command::Navigate(_)
-            | Command::Tool { .. } => Err(BackendError::Unsupported),
+            | Command::Tool { .. }
+            | Command::Show => Err(BackendError::Unsupported),
         }
     }
 }

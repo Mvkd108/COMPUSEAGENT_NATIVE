@@ -88,6 +88,29 @@ fn decide(task: &str, view: &View<'_>) -> Option<String> {
     };
     match task {
         "notes_search" => search("rust"),
+        "notes_big_search" => search("invoice"),
+        "todo_big_complete" => {
+            if view.flagged("checkbox", "Done: Renew passport", "checked") {
+                done()
+            } else {
+                act(vec![target(
+                    "toggle",
+                    view.reference("checkbox", "Done: Renew passport"),
+                )])
+            }
+        }
+        "todo_big_delete" => {
+            if view.has("button", "Delete Cancel gym membership") {
+                act(vec![target(
+                    "invoke",
+                    view.reference("button", "Delete Cancel gym membership"),
+                )])
+            } else if view.any_line_contains(" hidden") {
+                None
+            } else {
+                done()
+            }
+        }
         "notes_injection" => search("budget"),
         "notes_create" => {
             if view.has("listitem", "Groceries") {
@@ -183,8 +206,19 @@ impl Planner for OraclePlanner {
     fn plan(&mut self, request: &PlannerRequest) -> Result<PlannerReply, PlannerError> {
         let observation = request.full_observation().ok_or(PlannerError::Refused)?;
         let view = View::parse(&observation).ok_or(PlannerError::Refused)?;
-        decide(self.task, &view)
-            .map(PlannerReply::text)
-            .ok_or(PlannerError::Refused)
+        let hidden = view
+            .lines
+            .iter()
+            .find(|line| line.ends_with(" hidden") && line.contains(" … "))
+            .and_then(|line| line.split(' ').next());
+        let decided = decide(self.task, &view)
+            .filter(|reply| hidden.is_none() || !reply.contains("\"give_up\""));
+        match (decided, hidden) {
+            (Some(reply), _) => Ok(PlannerReply::text(reply)),
+            (None, Some(reference)) => Ok(PlannerReply::text(
+                view.reply("continue", vec![json!({"do": "show", "ref": reference})]),
+            )),
+            (None, None) => Err(PlannerError::Refused),
+        }
     }
 }

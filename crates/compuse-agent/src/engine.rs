@@ -12,14 +12,15 @@ use compuse_contracts::{
 use crate::element::{ElementHandle, RawElement, RawSnapshot, Role};
 use crate::goal::{Goal, GoalCheck};
 use crate::memory::{self, RecipeBook, RecipeStep, Replay};
-use crate::observation::{ObservationBudget, Snapshot, SnapshotId, StableRefs};
+use crate::observation::{ElementRef, ObservationBudget, Snapshot, SnapshotId, StableRefs};
 use crate::plan::{Command, PlanStatus, ValidatedAction, parse_plan};
 use crate::policy::{Policy, Risk, derive_risk};
 use crate::receipt::{ActionRecord, ReceiptLog, TrackRecord, snapshot_digest};
 use crate::request::{
     Exchange, PLANNER_CONTRACT, PLANNER_CONTRACT_WITH_TOOLS, PlannerReply, PlannerRequest,
-    TokenUsage, build_followup, build_request_with_tools,
+    TokenUsage, build_followup, build_request_selected,
 };
+use crate::select::{SelectionBudget, select_elements};
 use crate::tools::{MAX_TOOL_RESULT_CHARS, MAX_TOOLS_IN_CATALOG, ToolCheck, ToolHost, ToolSpec};
 use crate::trace::{ActionOutcome, ActionTrace, HistoryEntry, PlanTrace, StepTimings, StepTrace};
 
@@ -126,6 +127,7 @@ pub struct Engine<B, P, C> {
     memory: Option<RecipeBook>,
     receipts: Option<ReceiptLog>,
     observe_changes: bool,
+    selection: Option<SelectionBudget>,
     tools: Option<Box<dyn ToolHost>>,
     catalog: Vec<ToolSpec>,
 }
@@ -170,6 +172,7 @@ struct Run<'a> {
     history_pushed: usize,
     history_sent: usize,
     refs: StableRefs,
+    reveal: bool,
 }
 
 pub const MAX_CONVERSATION_TURNS: usize = 8;
@@ -193,6 +196,7 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             memory: None,
             receipts: None,
             observe_changes: false,
+            selection: None,
             tools: None,
             catalog: Vec::new(),
         }
@@ -218,6 +222,11 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
 
     pub fn take_memory(&mut self) -> Option<RecipeBook> {
         self.memory.take()
+    }
+
+    pub fn with_element_selection(mut self, budget: SelectionBudget) -> Self {
+        self.selection = Some(budget);
+        self
     }
 
     pub fn with_change_observations(mut self) -> Self {
@@ -307,6 +316,7 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             history_pushed: 0,
             history_sent: 0,
             refs: StableRefs::default(),
+            reveal: false,
         };
         let end = self.drive(&mut run);
         if end == End::Committed
@@ -487,24 +497,26 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                 PlanStatus::Continue => {}
             }
             let planned_id = snapshot.id();
-            let recorded: Vec<RecipeStep> = plan
-                .actions
-                .iter()
-                .map(|action| RecipeStep {
-                    action: memory::stored(&action.command),
-                    target: action
-                        .target
-                        .as_ref()
-                        .and_then(|(reference, _)| memory::signature(&snapshot, *reference)),
-                })
-                .collect();
+            let recorded: Vec<Option<RecipeStep>> =
+                plan.actions
+                    .iter()
+                    .map(|action| {
+                        Some(RecipeStep {
+                            action: memory::stored(&action.command)?,
+                            target: action.target.as_ref().and_then(|(reference, _)| {
+                                memory::signature(&snapshot, *reference)
+                            }),
+                        })
+                    })
+                    .collect();
             let (next, traces, end) =
                 self.execute_batch(run, step, planned_id, plan.actions, snapshot);
             for (trace, recipe_step) in traces.iter().zip(recorded) {
                 if matches!(
                     trace.outcome,
                     ActionOutcome::Verified | ActionOutcome::Unverified
-                ) {
+                ) && let Some(recipe_step) = recipe_step
+                {
                     run.executed.push(recipe_step);
                 }
             }
@@ -560,6 +572,24 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                 .map(|(reference, _)| (planned_id, *reference));
             if run.actions_run >= self.limits.max_actions {
                 return (current, traces, Some(End::Indeterminate));
+            }
+            if action.command == Command::Show {
+                run.reveal = true;
+                traces.push(ActionTrace {
+                    kind,
+                    risk: Risk::None,
+                    outcome: ActionOutcome::Unverified,
+                });
+                self.remember(
+                    run,
+                    HistoryEntry::Action {
+                        step,
+                        kind,
+                        target: planned_target,
+                        outcome: ActionOutcome::Unverified,
+                    },
+                );
+                continue;
             }
             if let Command::Tool { name, args } = &action.command {
                 let (outcome, risk, end) = self.run_tool(run, step, &current, name, args);
@@ -978,11 +1008,27 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             );
         }
         run.conversation.clear();
-        build_request_with_tools(
+        let reveal = std::mem::take(&mut run.reveal);
+        let keep = self.selection.filter(|_| !reveal).and_then(|budget| {
+            let recent: Vec<ElementRef> = run
+                .history
+                .iter()
+                .filter_map(|entry| match entry {
+                    HistoryEntry::Action {
+                        target: Some((_, reference)),
+                        ..
+                    } => Some(*reference),
+                    _ => None,
+                })
+                .collect();
+            select_elements(snapshot, run.task, &recent, budget)
+        });
+        build_request_selected(
             run.task,
             run.history.make_contiguous(),
             snapshot,
             &self.catalog,
+            keep.as_deref(),
         )
     }
 
@@ -1049,7 +1095,7 @@ fn observed_effect(
             "ui_changed",
             "The application's observed state changed after the action.",
         )),
-        Command::Tool { .. } => None,
+        Command::Tool { .. } | Command::Show => None,
     }
 }
 

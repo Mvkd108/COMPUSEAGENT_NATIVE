@@ -292,8 +292,8 @@ fn bind(steps: &[RecipeStep], slots: &[String], values: &[String]) -> Vec<Recipe
         .collect()
 }
 
-pub(crate) fn stored(command: &Command) -> StoredAction {
-    match command {
+pub(crate) fn stored(command: &Command) -> Option<StoredAction> {
+    Some(match command {
         Command::Invoke => StoredAction::Invoke,
         Command::Focus => StoredAction::Focus,
         Command::Toggle => StoredAction::Toggle,
@@ -313,7 +313,8 @@ pub(crate) fn stored(command: &Command) -> StoredAction {
             name: name.clone(),
             args: args.clone(),
         },
-    }
+        Command::Show => return None,
+    })
 }
 
 pub(crate) fn signature(snapshot: &Snapshot, reference: ElementRef) -> Option<TargetSignature> {

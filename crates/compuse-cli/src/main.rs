@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use args::Arguments;
 use compuse_agent::{
     Backend, ConfirmationRequest, Confirmer, Engine, Goal, ObservationBudget, Policy, ReceiptLog,
-    RecipeBook, RunLimits, Snapshot, SnapshotId,
+    RecipeBook, RunLimits, SelectionBudget, Snapshot, SnapshotId,
 };
 use compuse_eval::{OraclePlanner, SuiteOptions, SuiteReport, Task, run_suite_with_options, suite};
 
@@ -36,6 +36,8 @@ USAGE:
       --no-goals ignores the tasks' observable end states, so runs end only when the model says done.
       --observe-changes keeps one conversation per task and, after the first step, sends only the
         elements that changed (refs stay stable; up to 8 turns, then a full observation again).
+      --select-elements shows the model only the elements most related to the task on large screens
+        (60 of 80 or more) and lets it ask to see the rest.
 
 MCP TOOLS (compuse run):
   --mcp \"COMMAND ARGS\"     give the agent the tools of a stdio MCP server (repeatable; split on spaces)
@@ -158,6 +160,10 @@ fn eval(arguments: &Arguments) -> Result<(), String> {
     let passes = arguments.number("passes")?.unwrap_or(1).max(1);
     let options = SuiteOptions {
         observe_changes: arguments.value("observe-changes").is_some(),
+        select_elements: arguments
+            .value("select-elements")
+            .is_some()
+            .then(SelectionBudget::default),
     };
     let mut memory = load_memory(arguments)?;
     let mut reports = Vec::new();

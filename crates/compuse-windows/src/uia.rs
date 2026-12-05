@@ -499,7 +499,7 @@ fn act(element: &IUIAutomationElement, command: &Command) -> Result<(), BackendE
                 pattern::<IUIAutomationValuePattern>(element, pattern::VALUE)?
                     .SetValue(&BSTR::from(text.as_str()))
             }
-            Command::Key(_) | Command::Navigate(_) | Command::Tool { .. } => {
+            Command::Key(_) | Command::Navigate(_) | Command::Tool { .. } | Command::Show => {
                 return Err(BackendError::Unsupported);
             }
         }
