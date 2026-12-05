@@ -254,7 +254,7 @@ fn server_command(arguments: &Arguments, skip: usize) -> Result<(String, Command
     Ok((name, command))
 }
 
-fn policy(arguments: &Arguments, server: &str) -> ToolPolicy {
+pub(crate) fn policy(arguments: &Arguments, server: &str) -> ToolPolicy {
     let mut policy = ToolPolicy::default();
     if arguments.value("trust").is_some() {
         policy.trust_server(server);
@@ -268,7 +268,10 @@ fn policy(arguments: &Arguments, server: &str) -> ToolPolicy {
     policy
 }
 
-fn connect(arguments: &Arguments, skip: usize) -> Result<(String, Client<Stdio>), String> {
+pub(crate) fn connect(
+    arguments: &Arguments,
+    skip: usize,
+) -> Result<(String, Client<Stdio>), String> {
     let (server, mut command) = server_command(arguments, skip)?;
     let transport = Stdio::spawn(&mut command).map_err(|error| error.to_string())?;
     let client = Client::connect(

@@ -47,6 +47,7 @@ Each ADR records one decision. The decision says what was chosen and what it gov
 | [0041](0041-atspi-backend.md) | Linux backend over AT-SPI with a concurrent, level-at-a-time walk | Accepted |
 | [0042](0042-workplace-eval-tasks.md) | Form, spreadsheet and two-window eval tasks; label neighbour in the selector | Accepted |
 | [0043](0043-assistant-contracts.md) | Contracts between assistants: iTIP verbs, one line in the message, checked acceptance | Accepted |
+| [0044](0044-outbox.md) | Outbox: nudges written through one user-named MCP tool | Accepted |
 
 Decisions made before 2026-12-02 are in `context/DECISIONS.md` and remain in force unless an ADR supersedes them.
 

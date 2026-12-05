@@ -26,6 +26,7 @@ compuse-mcp = { path = "crates/compuse-mcp" }
 compuse-delegate = { path = "crates/compuse-delegate" }
 compuse-observer = { path = "crates/compuse-observer" }
 compuse-atspi = { path = "crates/compuse-atspi" }
+compuse-outbox = { path = "crates/compuse-outbox" }
 prost = "0.14.6"
 prost-types = "0.14.6"
 prost-build = "0.14.6"

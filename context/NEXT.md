@@ -33,7 +33,8 @@
       AT-SPI Linux backend done (ADR 0041; `--backend atspi --app NAME`; GTK 3
       observe p50 145 → 17.2 ms by concurrent walk). Workplace eval tasks done (ADR 0042;
       forms, spreadsheet, two windows; 19 tasks). Idea 8 contracts done (ADR 0043).
-      Next: idea 10 with MCP connectors, notifications, Electron, small follow-ups.
+      Idea 10 outbox done (ADR 0044; `companion watch --outbox-tool`).
+      Next: MCP connectors that close items, notifications, Electron, small follow-ups.
 1. (Historical, C#) Independently review the M003 working tree against the actual diff and
    rerun verification. Do not treat the implementer report as approval.
 2. After `APPROVED`, commit M003 as a clean follow-up to

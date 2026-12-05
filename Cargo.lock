@@ -322,6 +322,7 @@ dependencies = [
  "compuse-mcp",
  "compuse-observer",
  "compuse-openai",
+ "compuse-outbox",
  "compuse-switchboard",
  "compuse-windows",
  "ctrlc",
@@ -399,6 +400,15 @@ dependencies = [
  "serde",
  "serde_json",
  "ureq",
+]
+
+[[package]]
+name = "compuse-outbox"
+version = "0.1.0"
+dependencies = [
+ "compuse-companion",
+ "compuse-mcp",
+ "serde_json",
 ]
 
 [[package]]

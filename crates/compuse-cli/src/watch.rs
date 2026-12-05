@@ -4,7 +4,10 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use compuse_companion::{AttentionPolicy, Clock, Companion, Intervention, InterventionKind};
+use compuse_mcp::Stdio;
 use compuse_observer::{Consent, Observation, PumpStats};
+use compuse_outbox::{Delivery, Destination, Digest, Outbox};
+use serde_json::Map;
 
 use crate::args::Arguments;
 use crate::companion::{ask, printable};
@@ -40,7 +43,7 @@ pub fn follow(
     companion: &mut Companion,
     keep_going: &dyn Fn() -> bool,
     now_ms: &dyn Fn() -> u64,
-    show: &mut dyn FnMut(&Intervention),
+    show: &mut dyn FnMut(&[Intervention]),
 ) -> FollowStats {
     let mut stats = FollowStats::default();
     while keep_going() {
@@ -52,9 +55,10 @@ pub fn follow(
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
-        for intervention in companion.review(now_ms(), None) {
-            stats.interventions += 1;
-            show(&intervention);
+        let interventions = companion.review(now_ms(), None);
+        if !interventions.is_empty() {
+            stats.interventions += interventions.len() as u64;
+            show(&interventions);
         }
     }
     stats
@@ -129,6 +133,42 @@ fn utc_offset(arguments: &Arguments) -> Result<i32, String> {
     })
 }
 
+fn outbox(arguments: &Arguments) -> Result<Option<Outbox<Stdio>>, String> {
+    let Some(tool) = arguments.value("outbox-tool") else {
+        return Ok(None);
+    };
+    let (server, client) = crate::companion::connect(arguments, 1)?;
+    let destination = Destination {
+        tool: tool.to_owned(),
+        title_field: arguments.value("outbox-title").map(str::to_owned),
+        body_field: arguments.value("outbox-body").unwrap_or("body").to_owned(),
+        fixed: Map::new(),
+    };
+    let outbox = Outbox::open(
+        client,
+        destination,
+        crate::companion::policy(arguments, &server),
+    )?;
+    eprintln!("Writing nudges to {server}.{tool}.");
+    Ok(Some(outbox))
+}
+
+fn deliver(outbox: &mut Outbox<Stdio>, batch: &[Intervention]) {
+    let Some(digest) = Digest::from_interventions("compuse", batch) else {
+        return;
+    };
+    match outbox.deliver(&digest, &mut |reason| {
+        ask(&format!("Write the nudges there? {reason}."))
+    }) {
+        Delivery::Delivered(_) => eprintln!("Wrote {} nudge(s) to the outbox.", digest.items.len()),
+        Delivery::Unchanged => {}
+        Delivery::Declined(_) => eprintln!("Not written to the outbox."),
+        Delivery::Refused(reason) | Delivery::Failed(reason) => {
+            eprintln!("Outbox: {}", printable(&reason));
+        }
+    }
+}
+
 pub fn watch(arguments: &Arguments) -> Result<(), String> {
     let minutes = arguments.number("minutes")?.unwrap_or(60);
     let delay = arguments.number("delay")?.unwrap_or(3);
@@ -146,12 +186,20 @@ pub fn watch(arguments: &Arguments) -> Result<(), String> {
     let until = Instant::now() + Duration::from_secs(minutes * 60);
     let keep_going = || !stopped.load(Ordering::SeqCst) && Instant::now() < until;
     let mut companion = Companion::new(clock, AttentionPolicy::default());
+    let mut outbox = outbox(arguments)?;
     let stats = follow(
         &observations,
         &mut companion,
         &keep_going,
         &now_ms,
-        &mut |intervention| println!("{}", render(intervention)),
+        &mut |batch| {
+            for intervention in batch {
+                println!("{}", render(intervention));
+            }
+            if let Some(outbox) = outbox.as_mut() {
+                deliver(outbox, batch);
+            }
+        },
     );
     let capture = stopper();
     eprintln!(
@@ -194,7 +242,7 @@ mod tests {
             &mut companion,
             &|| true,
             &|| 1_796_029_201_000,
-            &mut |intervention| shown.push(render(intervention)),
+            &mut |batch| shown.extend(batch.iter().map(render)),
         );
         assert_eq!(stats.observations, 1);
         assert_eq!(stats.items, 1);

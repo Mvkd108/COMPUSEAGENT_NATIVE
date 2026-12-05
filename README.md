@@ -173,6 +173,9 @@ compuse companion day crates/compuse-companion/days/*.json
 # Companion, live: watch one chat window you choose (asks first; memory only)
 compuse companion watch --minutes 30 --utc-offset 330
 
+# ...and write the nudges where you already look, e.g. a draft in your own mailbox (idea 10)
+compuse companion watch --outbox-tool create_draft --outbox-title subject --outbox-body body --trust -- <mail MCP server command>
+
 # Put an agent on it: your own Claude Code or Codex drafts in a private job folder (asks first)
 compuse delegate --dry-run --goal "Cut the video to 60 seconds with captions" --from Alex --link https://drive.example/raw.mp4
 compuse delegate --goal "..." --allow-tool "Bash(ffmpeg *)" --budget 2

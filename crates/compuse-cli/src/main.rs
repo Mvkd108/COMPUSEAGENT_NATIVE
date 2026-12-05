@@ -66,6 +66,10 @@ MEMORY:
       Watch the window you focus (Windows) or the app you bring to the front (macOS),
       after you agree, and print what needs you: requests, promises, questions, deadlines.
       Nothing is written to disk; password fields are never read.
+      With --outbox-tool NAME [--outbox-title FIELD] [--outbox-body FIELD] [--trust]
+      -- <MCP server command>, each new batch of nudges is also written through that
+      tool, for example as a draft to yourself. Tools that may reach other people or
+      delete data ask first.
   compuse delegate [--to claude|codex] --goal \"...\" [--from NAME] [--file F] [--link URL]
                    [--context TEXT] [--folder DIR] [--allow-tool T] [--budget USD] [--model M]
                    [--timeout-minutes N] [--dry-run]

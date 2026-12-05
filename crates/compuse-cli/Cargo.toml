@@ -14,6 +14,7 @@ compuse-agent.workspace = true
 compuse-anthropic.workspace = true
 compuse-browser.workspace = true
 compuse-atspi.workspace = true
+compuse-outbox.workspace = true
 compuse-companion.workspace = true
 compuse-contracts.workspace = true
 compuse-delegate.workspace = true
