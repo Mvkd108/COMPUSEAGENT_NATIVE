@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::contract::{Contract, Method, Terms, unmet};
 use crate::detect::Proposal;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,6 +134,8 @@ pub struct Item {
     pub raised_ms: Option<u64>,
     #[serde(default)]
     pub deliveries: Vec<Artifact>,
+    #[serde(default)]
+    pub contract: Option<Terms>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -242,12 +245,33 @@ impl World {
                 }
                 ItemKind::Request
                     if !observation.artifacts.is_empty()
-                        && !crate::detect::is_partial_delivery(&observation.text) =>
+                        && !crate::detect::is_partial_delivery(&observation.text)
+                        && !item.contract.as_ref().is_some_and(|terms| {
+                            !unmet(&terms.acceptance, &item.deliveries).is_empty()
+                        }) =>
                 {
                     item.status = ItemStatus::Done {
                         evidence: "you sent a file or link in the same conversation".to_owned(),
                         at_ms: observation.at_ms,
                     };
+                }
+                ItemKind::Request
+                    if !observation.artifacts.is_empty() && item.contract.is_some() =>
+                {
+                    item.last_progress_ms = Some(observation.at_ms);
+                    if let Some(terms) = &item.contract {
+                        let missing: Vec<String> = unmet(&terms.acceptance, &item.deliveries)
+                            .iter()
+                            .map(|rule| rule.describe())
+                            .collect();
+                        if !missing.is_empty() {
+                            item.evidence.push(format!(
+                                "your delivery does not meet the agreed terms yet: needs {}",
+                                missing.join(", ")
+                            ));
+                            item.raised_ms = Some(observation.at_ms);
+                        }
+                    }
                 }
                 ItemKind::Request | ItemKind::Commitment => {
                     item.last_progress_ms = Some(observation.at_ms);
@@ -361,6 +385,7 @@ impl World {
                 job: job.map(|(root, _)| root),
                 raised_ms: None,
                 deliveries: Vec::new(),
+                contract: None,
             },
         );
         Some(id)
@@ -380,6 +405,57 @@ impl World {
                         item.artifacts.push(artifact.clone());
                     }
                 }
+            }
+        }
+    }
+
+    pub fn contracted(&self, uid: &str) -> Option<u64> {
+        self.items
+            .values()
+            .filter(|item| item.contract.as_ref().is_some_and(|terms| terms.uid == uid))
+            .max_by_key(|item| item.created_ms)
+            .map(|item| item.id)
+    }
+
+    pub fn bind_contract(&mut self, id: u64, contract: &Contract) {
+        if let Some(item) = self.items.get_mut(&id) {
+            item.confidence = 1.0;
+            item.contract = Some(Terms {
+                uid: contract.uid.clone(),
+                acceptance: contract.acceptance.clone(),
+            });
+        }
+    }
+
+    pub fn apply_contract(&mut self, id: u64, contract: &Contract, sender: &str, at_ms: u64) {
+        let Some(item) = self.items.get_mut(&id) else {
+            return;
+        };
+        match contract.method {
+            Method::Request | Method::Counter => {
+                if let Some(due) = contract.due_ms() {
+                    item.due_ms = Some(due);
+                }
+                if let Some(deliverable) = &contract.deliverable {
+                    item.summary.clone_from(deliverable);
+                }
+                if contract.method == Method::Request
+                    && let Some(terms) = &mut item.contract
+                {
+                    terms.acceptance.clone_from(&contract.acceptance);
+                }
+                item.evidence
+                    .push(format!("{sender}'s assistant revised the agreed terms"));
+                item.raised_ms = Some(at_ms);
+            }
+            Method::Cancel => {
+                item.evidence
+                    .push(format!("{sender}'s assistant cancelled the request"));
+                item.status = ItemStatus::Dismissed { at_ms };
+            }
+            Method::Reply | Method::Declinecounter => {
+                item.evidence
+                    .push(format!("{sender}'s assistant replied to the terms"));
             }
         }
     }

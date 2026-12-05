@@ -1,6 +1,7 @@
 mod attention;
 mod capture;
 mod companion;
+mod contract;
 mod delegate;
 mod detect;
 mod scripted;
@@ -13,6 +14,10 @@ pub use attention::{
 };
 pub use capture::TranscriptDiff;
 pub use companion::Companion;
+pub use contract::{
+    Acceptance, CONTRACT_PREFIX, Contract, Method, PartStat, Terms, find as find_contract,
+    format_utc, human_text, parse_utc, unmet,
+};
 pub use delegate::{Brief, Prepare};
 pub use detect::{Detector, Proposal, default_detectors};
 pub use scripted::{
