@@ -12,10 +12,13 @@ use std::time::{Duration, Instant};
 
 use args::Arguments;
 use compuse_agent::{
-    Backend, ConfirmationRequest, Confirmer, Engine, Goal, ObservationBudget, Policy, ReceiptLog,
-    RecipeBook, RunLimits, SelectionBudget, Snapshot, SnapshotId,
+    Backend, ConfirmationRequest, Confirmer, Engine, EscalatingPlanner, Goal, ObservationBudget,
+    Planner, Policy, ReceiptLog, RecipeBook, RunLimits, SelectionBudget, Snapshot, SnapshotId,
 };
-use compuse_eval::{OraclePlanner, SuiteOptions, SuiteReport, Task, run_suite_with_options, suite};
+use compuse_eval::{
+    FaultyOraclePlanner, OraclePlanner, SuiteOptions, SuiteReport, Task, run_suite_with_options,
+    suite,
+};
 
 const USAGE: &str = "compuse: computer-use agent
 
@@ -82,6 +85,11 @@ BACKEND OPTIONS:
 PROVIDER OPTIONS:
   --provider anthropic|openai|deepseek|ollama|vllm|oracle   (default anthropic)
   --model NAME   --effort low|medium|high|xhigh|max   --base-url URL
+  --escalate-to PROVIDER [--escalate-model NAME]   run every step on the provider above and hand a
+      step to this stronger one when a local check fails (a rejected plan, give up, done before the
+      goal is observed, or a batch with no observed effect)
+  eval only: --provider faulty-oracle [--fault-every N] answers wrongly on 1 call in N, to measure
+      escalation without spending money
   Credentials: ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN, OPENAI_API_KEY, DEEPSEEK_API_KEY, VLLM_API_KEY.
 ";
 
@@ -169,26 +177,15 @@ fn eval(arguments: &Arguments) -> Result<(), String> {
     let mut reports = Vec::new();
     for _ in 0..passes {
         let mut book = memory.take().unwrap_or_default();
-        let report = if arguments.value("provider") == Some("oracle") {
-            run_suite_with_options(
-                "oracle",
-                &tasks,
-                &mut |task: &Task| OraclePlanner::new(task.id),
-                limits,
-                Some(&mut book),
-                options,
-            )
-        } else {
-            let choice = providers::choose(arguments)?;
-            run_suite_with_options(
-                &choice.label,
-                &tasks,
-                &mut |_: &Task| choice.planner(),
-                limits,
-                Some(&mut book),
-                options,
-            )
-        };
+        let (label, mut factory) = eval_planners(arguments)?;
+        let report = run_suite_with_options(
+            &label,
+            &tasks,
+            &mut |task: &Task| factory(task),
+            limits,
+            Some(&mut book),
+            options,
+        );
         if passes > 1 || arguments.value("memory").is_some() {
             memory = Some(book);
         }
@@ -238,6 +235,46 @@ fn save_memory(arguments: &Arguments, memory: Option<&RecipeBook>) -> Result<(),
     }
 }
 
+type TaskPlanners = Box<dyn FnMut(&Task) -> Box<dyn Planner>>;
+
+fn eval_planners(arguments: &Arguments) -> Result<(String, TaskPlanners), String> {
+    let escalate_to = arguments.value("escalate-to");
+    match arguments.value("provider") {
+        Some("oracle") => Ok((
+            "oracle".to_owned(),
+            Box::new(|task: &Task| Box::new(OraclePlanner::new(task.id)) as Box<dyn Planner>),
+        )),
+        Some("faulty-oracle") => {
+            let every = arguments.number("fault-every")?.unwrap_or(2).max(1) as usize;
+            match escalate_to {
+                None => Ok((
+                    format!("faulty-oracle (1 in {every} calls wrong)"),
+                    Box::new(move |task: &Task| {
+                        Box::new(FaultyOraclePlanner::new(task.id, every)) as Box<dyn Planner>
+                    }),
+                )),
+                Some("oracle") => Ok((
+                    format!("faulty-oracle (1 in {every} calls wrong) escalating to oracle"),
+                    Box::new(move |task: &Task| {
+                        Box::new(EscalatingPlanner::new(
+                            FaultyOraclePlanner::new(task.id, every),
+                            OraclePlanner::new(task.id),
+                        )) as Box<dyn Planner>
+                    }),
+                )),
+                Some(_) => Err("--provider faulty-oracle can only escalate to oracle".to_owned()),
+            }
+        }
+        _ => {
+            let choice = providers::choose(arguments)?;
+            Ok((
+                choice.label.clone(),
+                Box::new(move |_: &Task| choice.planner()),
+            ))
+        }
+    }
+}
+
 fn print_suite(report: &SuiteReport) {
     println!("planner: {}", report.planner);
     for task in &report.tasks {
@@ -254,6 +291,9 @@ fn print_suite(report: &SuiteReport) {
             task.output_tokens,
             task.wall_ms
         );
+    }
+    if let Some(share) = report.frontier_call_share {
+        println!("frontier calls {:.1}% of planner calls", share * 100.0);
     }
     println!(
         "success_rate {:.1}%  mean planner calls {:.2}  bytes per call {} (new {})  memory steps {}  tokens in {} out {}  wall {:.0} ms",

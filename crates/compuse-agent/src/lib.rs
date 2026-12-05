@@ -1,5 +1,6 @@
 mod element;
 mod engine;
+mod escalate;
 mod goal;
 mod keys;
 mod memory;
@@ -20,6 +21,7 @@ pub use engine::{
     Backend, BackendError, ConfirmationRequest, Confirmer, Engine, MAX_CONVERSATION_TURNS, Planner,
     PlannerError, RunLimits, RunReport,
 };
+pub use escalate::{EscalatingPlanner, Escalation, EscalationStats};
 pub use goal::{
     Condition, ElementQuery, Goal, GoalCheck, GoalError, MAX_GOAL_CONDITIONS, MAX_GOAL_TEXT,
     TextMatch,

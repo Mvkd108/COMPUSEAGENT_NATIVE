@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use compuse_agent::{
     Backend, BackendError, Command, ConfirmationRequest, Confirmer, ElementHandle, Engine, Goal,
-    PlanTrace, Policy, RawSnapshot, RecipeBook, RunLimits, SelectionBudget,
+    PlanTrace, Planner, Policy, RawSnapshot, RecipeBook, RunLimits, SelectionBudget,
 };
 use serde::Serialize;
 
@@ -46,6 +46,7 @@ pub struct TaskReport {
     pub succeeded: bool,
     pub outcome: &'static str,
     pub planner_calls: usize,
+    pub frontier_calls: Option<usize>,
     pub memory_steps: usize,
     pub rejected_plans: usize,
     pub actions: usize,
@@ -66,6 +67,7 @@ pub struct SuiteReport {
     pub tasks: Vec<TaskReport>,
     pub success_rate: f64,
     pub mean_planner_calls: f64,
+    pub frontier_call_share: Option<f64>,
     pub total_memory_steps: usize,
     pub mean_request_bytes_per_call: f64,
     pub mean_fresh_bytes_per_call: f64,
@@ -182,13 +184,15 @@ fn evaluate_with<F: PlannerFactory>(
             if let Some(book) = memory.as_deref_mut() {
                 *book = engine.take_memory().unwrap_or_default();
             }
-            let (app, _, user) = engine.into_parts();
+            let (app, planner, user) = engine.into_parts();
+            let stats = planner.escalation_stats();
             let tokens = report.steps.iter().filter_map(|step| step.tokens);
             TaskReport {
                 id: task.id,
                 succeeded: app.0.succeeded(),
                 outcome: report.result.outcome().token(),
                 planner_calls: report.steps.iter().filter(|step| !step.from_memory).count(),
+                frontier_calls: stats.map(|stats| stats.frontier_calls),
                 memory_steps: report.steps.iter().filter(|step| step.from_memory).count(),
                 rejected_plans: report
                     .steps
@@ -220,6 +224,11 @@ fn evaluate_with<F: PlannerFactory>(
             .map(|report| report.planner_calls as f64)
             .sum::<f64>()
             / count,
+        frontier_call_share: {
+            let frontier: Option<usize> = reports.iter().map(|report| report.frontier_calls).sum();
+            let calls: usize = reports.iter().map(|report| report.planner_calls).sum();
+            frontier.map(|frontier| frontier as f64 / calls.max(1) as f64)
+        },
         total_memory_steps: reports.iter().map(|report| report.memory_steps).sum(),
         mean_request_bytes_per_call: per_call(&reports, |report| report.request_bytes),
         mean_fresh_bytes_per_call: per_call(&reports, |report| report.fresh_bytes),

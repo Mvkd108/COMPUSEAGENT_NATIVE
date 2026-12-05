@@ -4,7 +4,7 @@ mod runner;
 mod sim;
 
 pub use apps::{NotesApp, SettingsApp, SignInApp, TodoApp, WebSite};
-pub use oracle::OraclePlanner;
+pub use oracle::{FaultyOraclePlanner, OraclePlanner};
 pub use runner::{
     SuiteOptions, SuiteReport, TaskReport, run_suite, run_suite_with_memory, run_suite_with_options,
 };

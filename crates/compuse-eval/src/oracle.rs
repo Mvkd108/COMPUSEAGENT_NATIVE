@@ -202,6 +202,44 @@ fn decide(task: &str, view: &View<'_>) -> Option<String> {
     }
 }
 
+pub struct FaultyOraclePlanner {
+    oracle: OraclePlanner,
+    calls: usize,
+    fault_every: usize,
+}
+
+impl FaultyOraclePlanner {
+    pub fn new(task: &'static str, fault_every: usize) -> Self {
+        Self {
+            oracle: OraclePlanner::new(task),
+            calls: 0,
+            fault_every: fault_every.max(1),
+        }
+    }
+}
+
+impl Planner for FaultyOraclePlanner {
+    fn plan(&mut self, request: &PlannerRequest) -> Result<PlannerReply, PlannerError> {
+        self.calls += 1;
+        let reply = self.oracle.plan(request)?;
+        if !self.calls.is_multiple_of(self.fault_every) {
+            return Ok(reply);
+        }
+        let snapshot = serde_json::from_str::<Value>(&reply.text)
+            .ok()
+            .and_then(|value| value.get("snapshot")?.as_str().map(str::to_owned))
+            .unwrap_or_default();
+        let faulty = match (self.calls / self.fault_every) % 3 {
+            0 => {
+                json!({"snapshot": snapshot, "status": "continue", "actions": [{"do": "invoke", "ref": "e9999"}]})
+            }
+            1 => json!({"snapshot": snapshot, "status": "give_up", "actions": []}),
+            _ => json!({"snapshot": snapshot, "status": "done", "actions": []}),
+        };
+        Ok(PlannerReply::text(faulty.to_string()))
+    }
+}
+
 impl Planner for OraclePlanner {
     fn plan(&mut self, request: &PlannerRequest) -> Result<PlannerReply, PlannerError> {
         let observation = request.full_observation().ok_or(PlannerError::Refused)?;

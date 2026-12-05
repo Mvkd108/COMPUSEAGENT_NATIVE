@@ -10,6 +10,7 @@ use compuse_contracts::{
 };
 
 use crate::element::{ElementHandle, RawElement, RawSnapshot, Role};
+use crate::escalate::{Escalation, EscalationStats};
 use crate::goal::{Goal, GoalCheck};
 use crate::memory::{self, RecipeBook, RecipeStep, Replay};
 use crate::observation::{ElementRef, ObservationBudget, Snapshot, SnapshotId, StableRefs};
@@ -52,11 +53,27 @@ pub trait Backend {
 
 pub trait Planner {
     fn plan(&mut self, request: &PlannerRequest) -> Result<PlannerReply, PlannerError>;
+
+    fn escalate(&mut self, _reason: Escalation) -> bool {
+        false
+    }
+
+    fn escalation_stats(&self) -> Option<EscalationStats> {
+        None
+    }
 }
 
 impl<P: Planner + ?Sized> Planner for Box<P> {
     fn plan(&mut self, request: &PlannerRequest) -> Result<PlannerReply, PlannerError> {
         (**self).plan(request)
+    }
+
+    fn escalate(&mut self, reason: Escalation) -> bool {
+        (**self).escalate(reason)
+    }
+
+    fn escalation_stats(&self) -> Option<EscalationStats> {
+        (**self).escalation_stats()
     }
 }
 
@@ -439,6 +456,7 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                     continue;
                 }
                 Err(rejection) => {
+                    self.planner.escalate(Escalation::Rejected);
                     consecutive_rejections += 1;
                     self.record_step(
                         run,
@@ -466,6 +484,12 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                         Vec::new(),
                         &snapshot,
                     );
+                    if run.goal.is_some()
+                        && !from_memory
+                        && self.planner.escalate(Escalation::ClaimedDoneEarly)
+                    {
+                        continue;
+                    }
                     if run.goal.is_some() {
                         push_evidence(
                             run,
@@ -489,6 +513,9 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                         Vec::new(),
                         &snapshot,
                     );
+                    if !from_memory && self.planner.escalate(Escalation::GaveUp) {
+                        continue;
+                    }
                     return End::Refused(
                         "planner_gave_up",
                         "The planner reported that it cannot complete the task.",
@@ -526,6 +553,18 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                     .any(|trace| trace.outcome == ActionOutcome::Stale)
             {
                 run.replay = None;
+            }
+            if !from_memory
+                && !traces.is_empty()
+                && traces.iter().all(|trace| {
+                    matches!(
+                        trace.outcome,
+                        ActionOutcome::Stale | ActionOutcome::Failed | ActionOutcome::Unverified
+                    )
+                })
+                && traces.iter().any(|trace| trace.kind != "show")
+            {
+                self.planner.escalate(Escalation::NoEffect);
             }
             self.record_step(
                 run,

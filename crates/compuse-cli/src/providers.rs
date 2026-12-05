@@ -1,4 +1,4 @@
-use compuse_agent::Planner;
+use compuse_agent::{EscalatingPlanner, Planner};
 use compuse_anthropic::{AnthropicConfig, AnthropicPlanner, Effort};
 use compuse_openai::{OpenAiCompatibleConfig, OpenAiCompatiblePlanner};
 
@@ -35,8 +35,33 @@ impl ProviderChoice {
 }
 
 pub fn choose(arguments: &Arguments) -> Result<ProviderChoice, String> {
-    let provider = arguments.value("provider").unwrap_or("anthropic");
-    let model = arguments.value("model").map(str::to_owned);
+    let cheap = choose_named(
+        arguments,
+        arguments.value("provider").unwrap_or("anthropic"),
+        arguments.value("model"),
+    )?;
+    let Some(frontier) = arguments.value("escalate-to") else {
+        return Ok(cheap);
+    };
+    let frontier = choose_named(arguments, frontier, arguments.value("escalate-model"))?;
+    Ok(escalating(cheap, frontier))
+}
+
+pub fn escalating(cheap: ProviderChoice, frontier: ProviderChoice) -> ProviderChoice {
+    ProviderChoice {
+        label: format!("{} escalating to {}", cheap.label, frontier.label),
+        build: Box::new(move || {
+            Box::new(EscalatingPlanner::new(cheap.planner(), frontier.planner()))
+        }),
+    }
+}
+
+fn choose_named(
+    arguments: &Arguments,
+    provider: &str,
+    model: Option<&str>,
+) -> Result<ProviderChoice, String> {
+    let model = model.map(str::to_owned);
     let base_url = arguments.value("base-url").map(str::to_owned);
     let missing = |variable: &str| format!("set {variable} to use --provider {provider}");
     let openai = |config: OpenAiCompatibleConfig| -> ProviderChoice {

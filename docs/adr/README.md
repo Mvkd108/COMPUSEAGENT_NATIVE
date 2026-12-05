@@ -43,6 +43,7 @@ Each ADR records one decision. The decision says what was chosen and what it gov
 | [0037](0037-interruption-value.md) | Interruptions priced by learned value per sender; security alerts exempt | Accepted |
 | [0038](0038-hardest-task-fixes.md) | Hardest-task fixes: cue-less times, partial deliveries, jobs, follow-ups, bill notice, prepare steps, card fields secret | Accepted |
 | [0039](0039-element-selection.md) | Element selection: top 60 elements by task relevance, with a show action that reveals everything | Accepted (opt-in) |
+| [0040](0040-frontier-escalation.md) | Cheap planner escalates a step to a frontier planner when a local check fails | Accepted (opt-in) |
 
 Decisions made before 2026-12-02 are in `context/DECISIONS.md` and remain in force unless an ADR supersedes them.
 

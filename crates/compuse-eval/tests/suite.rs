@@ -261,3 +261,30 @@ fn element_selection_keeps_every_task_passing_with_fewer_bytes_on_crowded_screen
         }
     }
 }
+
+#[test]
+fn escalation_recovers_the_tasks_a_faulty_cheap_planner_loses() {
+    let tasks = suite();
+    let alone = run_suite(
+        "faulty",
+        &tasks,
+        &mut |task: &Task| compuse_eval::FaultyOraclePlanner::new(task.id, 2),
+        RunLimits::default(),
+    );
+    let escalated = run_suite(
+        "faulty escalating",
+        &tasks,
+        &mut |task: &Task| {
+            compuse_agent::EscalatingPlanner::new(
+                compuse_eval::FaultyOraclePlanner::new(task.id, 2),
+                OraclePlanner::new(task.id),
+            )
+        },
+        RunLimits::default(),
+    );
+    assert!(alone.success_rate < 1.0);
+    assert_eq!(escalated.success_rate, 1.0);
+    let share = escalated.frontier_call_share.unwrap();
+    assert!(share > 0.0 && share < 0.5, "{share}");
+    assert!(alone.frontier_call_share.is_none());
+}
