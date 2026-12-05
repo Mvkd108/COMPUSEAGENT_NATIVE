@@ -444,7 +444,7 @@ impl<A: SimulatedApp> EvalApp for Checked<A> {
     }
 }
 
-fn boxed<A: SimulatedApp + 'static>(app: A, check: fn(&A) -> bool) -> Box<dyn EvalApp> {
+pub(crate) fn boxed<A: SimulatedApp + 'static>(app: A, check: fn(&A) -> bool) -> Box<dyn EvalApp> {
     Box::new(Checked {
         backend: SimBackend::new(app),
         check,

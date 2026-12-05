@@ -56,6 +56,24 @@ impl<'a> View<'a> {
         self.lines.iter().any(|line| line.contains(text))
     }
 
+    fn value(&self, role: &str, name: &str) -> Option<&'a str> {
+        let line = self.line(role, name)?;
+        let start = line.find(" value=\"")? + " value=\"".len();
+        let rest = &line[start..];
+        rest.find('"').map(|end| &rest[..end])
+    }
+
+    fn cell_beside(&self, label: &str, column: &str) -> Option<String> {
+        let wanted = format!(" value={}", serde_json::to_string(label).ok()?);
+        let name = self.lines.iter().find_map(|line| {
+            let mut parts = line.splitn(3, ' ');
+            let (_, role, rest) = (parts.next(), parts.next()?, parts.next()?);
+            (role == "cell" && rest.contains(&wanted)).then(|| rest.split('"').nth(1))?
+        })?;
+        let row = name.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+        self.reference("cell", &format!("{column}{row}"))
+    }
+
     fn reply(&self, status: &str, actions: Vec<Value>) -> String {
         json!({"snapshot": self.snapshot, "status": status, "actions": actions}).to_string()
     }
@@ -196,6 +214,79 @@ fn decide(task: &str, view: &View<'_>) -> Option<String> {
                     .find(|line| line.split(' ').nth(1) == Some("document"))
                     .and_then(|line| line.split(' ').next());
                 document.map(|reference| view.reply("continue", vec![json!({"do": "navigate", "ref": reference, "url": "https://shop.example/contact"})]))
+            }
+        }
+        "form_shipping" => {
+            if view.any_line_contains("Address saved") {
+                return done();
+            }
+            let wanted = [
+                ("Full name", "Ana Silva"),
+                ("Street", "Rua Augusta 12"),
+                ("City", "Lisbon"),
+                ("Postal code", "1100-048"),
+            ];
+            let mut actions: Vec<Option<Value>> = wanted
+                .iter()
+                .filter(|(field, text)| view.value("edit", field) != Some(*text))
+                .take(3)
+                .map(|(field, text)| set(view.reference("edit", field), text))
+                .collect();
+            if actions.is_empty() && !view.flagged("listitem", "Portugal", "selected") {
+                actions.push(target("select", view.reference("listitem", "Portugal")));
+            }
+            if actions.is_empty() {
+                actions.push(target("invoke", view.reference("button", "Continue")));
+            }
+            act(actions)
+        }
+        "sheet_set_march" => {
+            let amount = view.cell_beside("March", "B");
+            if amount
+                .as_deref()
+                .and_then(|reference| {
+                    view.lines
+                        .iter()
+                        .find(|line| line.starts_with(&format!("{reference} ")))
+                })
+                .is_some_and(|line| line.contains(" value=\"120\""))
+            {
+                done()
+            } else {
+                act(vec![set(amount, "120")])
+            }
+        }
+        "sheet_big_update" => {
+            let amount = view.cell_beside("Train to Porto", "B")?;
+            let current = view
+                .lines
+                .iter()
+                .find(|line| line.starts_with(&format!("{amount} ")));
+            if current.is_some_and(|line| line.contains(" value=\"45\"")) {
+                done()
+            } else {
+                act(vec![set(Some(amount), "45")])
+            }
+        }
+        "mail_from_contacts" => {
+            if view.has("text", "Sent messages: 1") {
+                return done();
+            }
+            let address = view
+                .lines
+                .iter()
+                .find_map(|line| line.split("\"Email: ").nth(1))
+                .and_then(|rest| rest.split('"').next());
+            match address {
+                Some(address) if view.flagged("listitem", "Rui Costa", "selected") => act(vec![
+                    set(view.reference("edit", "To"), address),
+                    set(view.reference("edit", "Subject"), "Lunch on Friday"),
+                    target("invoke", view.reference("button", "Send")),
+                ]),
+                _ => act(vec![target(
+                    "select",
+                    view.reference("listitem", "Rui Costa"),
+                )]),
             }
         }
         _ => Some(view.reply("give_up", vec![])),

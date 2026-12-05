@@ -179,3 +179,61 @@ fn show_reveals_everything_next_step_without_touching_the_app() {
     );
     assert!(app.performed.is_empty());
 }
+
+#[test]
+fn the_element_after_a_matched_label_is_kept_with_it() {
+    let mut elements = vec![
+        element(1, 0, Role::Window, "Expenses", &[]),
+        element(2, 1, Role::Table, "Sheet1", &[]),
+    ];
+    for row in 0..60u16 {
+        let label = if row == 46 {
+            "Train to Porto".to_owned()
+        } else {
+            format!("Expense {row}")
+        };
+        let mut name_cell = element(
+            100 + 2 * row,
+            2,
+            Role::Cell,
+            &format!("A{row}"),
+            &[Capability::SetValue],
+        );
+        name_cell.value = Some(label);
+        let mut amount = element(
+            101 + 2 * row,
+            2,
+            Role::Cell,
+            &format!("B{row}"),
+            &[Capability::SetValue],
+        );
+        amount.value = Some("12".to_owned());
+        elements.push(name_cell);
+        elements.push(amount);
+    }
+    let snapshot = Snapshot::build(
+        SnapshotId(1),
+        RawSnapshot {
+            application: "sheet.exe".to_owned(),
+            elements,
+        },
+        ObservationBudget::default(),
+    );
+    let keep = select_elements(
+        &snapshot,
+        "change the amount for Train to Porto to 45",
+        &[],
+        SelectionBudget::default(),
+    )
+    .unwrap();
+    let kept = |name: &str| {
+        snapshot
+            .elements()
+            .iter()
+            .zip(&keep)
+            .any(|(element, kept)| *kept && element.raw.name == name)
+    };
+    assert!(kept("A46"));
+    assert!(kept("B46"));
+    assert!(!kept("B50"));
+}

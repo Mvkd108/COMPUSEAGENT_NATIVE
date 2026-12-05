@@ -66,8 +66,10 @@ pub fn score_elements(snapshot: &Snapshot, task: &str, recent: &[ElementRef]) ->
     let wants_typing = ["type", "enter", "write", "search", "fill", "rename", "set"]
         .iter()
         .any(|verb| query.iter().any(|term| term == verb));
-    snapshot
-        .elements()
+    let elements = snapshot.elements();
+    let mut previous_hits = 0;
+    let mut previous_depth = None;
+    elements
         .iter()
         .map(|element| {
             let raw = &element.raw;
@@ -80,7 +82,13 @@ pub fn score_elements(snapshot: &Snapshot, task: &str, recent: &[ElementRef]) ->
                     .as_deref()
                     .map_or(0, |value| overlap(&query, value))
             };
-            score += 6 * i32::try_from(name_hits + value_hits).unwrap_or(i32::MAX / 8);
+            let hits = i32::try_from(name_hits + value_hits).unwrap_or(i32::MAX / 8);
+            score += 6 * hits;
+            if previous_depth == Some(raw.depth) {
+                score += 3 * previous_hits;
+            }
+            previous_hits = hits;
+            previous_depth = Some(raw.depth);
             if !raw.capabilities.is_empty() {
                 score += 1;
             }

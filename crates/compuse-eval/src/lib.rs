@@ -2,6 +2,7 @@ mod apps;
 mod oracle;
 mod runner;
 mod sim;
+mod workplace;
 
 pub use apps::{NotesApp, SettingsApp, SignInApp, TodoApp, WebSite};
 pub use oracle::{FaultyOraclePlanner, OraclePlanner};
@@ -9,6 +10,7 @@ pub use runner::{
     SuiteOptions, SuiteReport, TaskReport, run_suite, run_suite_with_memory, run_suite_with_options,
 };
 pub use sim::{SimBackend, SimulatedApp, Widget};
+pub use workplace::{CheckoutApp, MailApp, SheetApp};
 
 use compuse_agent::{Backend, Planner};
 
@@ -43,5 +45,7 @@ where
 }
 
 pub fn suite() -> Vec<Task> {
-    apps::tasks()
+    let mut tasks = apps::tasks();
+    tasks.extend(workplace::tasks());
+    tasks
 }

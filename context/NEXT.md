@@ -31,7 +31,8 @@
       Element selector done, opt-in (ADR 0039; 300-element request 14 994 → 4 949 B).
       Frontier escalation done, opt-in (ADR 0040; `--escalate-to`). Next: Phase B.
       AT-SPI Linux backend done (ADR 0041; `--backend atspi --app NAME`; GTK 3
-      observe p50 145 → 17.2 ms by concurrent walk). Next: bigger eval suite, idea 8,
+      observe p50 145 → 17.2 ms by concurrent walk). Workplace eval tasks done (ADR 0042;
+      forms, spreadsheet, two windows; 19 tasks). Next: idea 8,
       idea 10 with MCP connectors, notifications, Electron, small follow-ups.
 1. (Historical, C#) Independently review the M003 working tree against the actual diff and
    rerun verification. Do not treat the implementer report as approval.
