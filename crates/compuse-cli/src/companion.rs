@@ -4,7 +4,9 @@ use std::process::Command;
 use std::time::Duration;
 
 use compuse_companion::{Artifact, AttentionPolicy, Brief, DayScript, run_day};
-use compuse_delegate::{ClaudeCode, Codex, Executor, Job, JobStatus};
+use compuse_delegate::{
+    ClaudeCode, Codex, Executor, Fetcher, Job, JobStatus, links_to_fetch, prepare,
+};
 use compuse_mcp::{Client, Gate, Implementation, McpToolHost, Stdio, Tool, ToolPolicy, Verdict};
 
 use crate::args::Arguments;
@@ -133,6 +135,46 @@ fn job_folder(arguments: &Arguments) -> Result<PathBuf, String> {
     Ok(folder)
 }
 
+struct BrowserFetcher(compuse_browser::BrowserBackend);
+
+const FETCH_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
+impl Fetcher for BrowserFetcher {
+    fn fetch(&mut self, url: &str, folder: &Path) -> Result<PathBuf, String> {
+        self.0
+            .download(url, folder, FETCH_TIMEOUT)
+            .map_err(|error| error.to_string())
+    }
+}
+
+fn fetch_inputs(
+    arguments: &Arguments,
+    brief: compuse_companion::Brief,
+    folder: &Path,
+    dry_run: bool,
+) -> Result<compuse_companion::Brief, String> {
+    let Some(endpoint) = arguments.value("fetch-with") else {
+        return Ok(brief);
+    };
+    let links = links_to_fetch(&brief);
+    if links.is_empty() {
+        return Ok(brief);
+    }
+    println!("Prepare: download into the job folder with your signed-in browser:");
+    for (_, site) in &links {
+        println!("- a link on {}", site.trim_start_matches("web:"));
+    }
+    if dry_run {
+        return Ok(brief);
+    }
+    if !ask("Download these with your browser? Your cookies for those sites are used.") {
+        return Err("not started".to_owned());
+    }
+    let backend = compuse_browser::BrowserBackend::connect(endpoint, Duration::from_secs(15))
+        .map_err(|error| error.to_string())?;
+    prepare(&brief, folder, &mut BrowserFetcher(backend)).map_err(|error| error.to_string())
+}
+
 pub fn delegate(arguments: &Arguments) -> Result<(), String> {
     let brief = brief(arguments)?;
     let executor: Box<dyn Executor> = match arguments.value("to").unwrap_or("claude") {
@@ -173,6 +215,7 @@ pub fn delegate(arguments: &Arguments) -> Result<(), String> {
     } else {
         job_folder(arguments)?
     };
+    let brief = fetch_inputs(arguments, brief, &folder, dry_run)?;
     let job = Job::from_brief(&brief, folder, Duration::from_secs(minutes * 60));
     println!(
         "Executor: {} {}\nJob folder: {}\nPrompt (sent on stdin):\n{}",

@@ -306,6 +306,35 @@ fn card_fields_marked_by_autofill_are_never_read_or_written() {
     );
 }
 
+#[test]
+#[ignore = "launches a local Chrome; run with --ignored (CI sets COMPUSE_CHROME)"]
+fn downloads_land_in_the_job_folder_and_the_default_is_restored() {
+    let footage = "x".repeat(200_000);
+    let port = serve(vec![("/raw.mp4", footage.clone())]);
+    let browser = launch();
+    let mut backend = open_page(&browser);
+    let folder = std::env::temp_dir().join(format!("compuse-job-{}-{port}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = backend
+        .download(
+            &format!("http://127.0.0.1:{port}/raw.mp4"),
+            &folder,
+            Duration::from_secs(20),
+        )
+        .unwrap();
+    assert_eq!(file.file_name().unwrap(), "footage.mp4");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), footage);
+    assert_eq!(
+        backend.download(
+            "http://example.com/raw.mp4",
+            &folder,
+            Duration::from_secs(1)
+        ),
+        Err(compuse_browser::DownloadError::NotAllowed)
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 fn serve(pages: Vec<(&'static str, String)>) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -328,6 +357,10 @@ fn serve(pages: Vec<(&'static str, String)>) -> u16 {
                 let request = String::from_utf8_lossy(&buffer[..read]);
                 let path = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
                 let response = match pages.iter().find(|(page, _)| *page == path) {
+                    Some((page, body)) if page.ends_with(".mp4") => format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: video/mp4\r\ncontent-disposition: attachment; filename=\"footage.mp4\"\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    ),
                     Some((_, body)) if body.starts_with("REDIRECT ") => {
                         format!(
                             "HTTP/1.1 302 Found\r\nlocation: {}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",

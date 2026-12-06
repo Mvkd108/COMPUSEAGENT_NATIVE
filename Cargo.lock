@@ -179,6 +179,7 @@ dependencies = [
 name = "compuse-delegate"
 version = "0.1.0"
 dependencies = [
+ "compuse-agent",
  "compuse-companion",
  "serde_json",
 ]

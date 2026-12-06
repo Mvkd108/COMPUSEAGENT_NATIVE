@@ -54,9 +54,11 @@ MEMORY:
       Nothing is written to disk; password fields are never read.
   compuse delegate [--to claude|codex] --goal \"...\" [--from NAME] [--file F] [--link URL]
                    [--context TEXT] [--folder DIR] [--allow-tool T] [--budget USD] [--model M]
-                   [--timeout-minutes N] [--dry-run]
+                   [--timeout-minutes N] [--fetch-with DEVTOOLS_URL] [--dry-run]
       Hand a task to your own Claude Code or Codex, headless, in a private job folder.
       It drafts only: anything that would need permission is denied. Asks before starting.
+      With --fetch-with, https links are first downloaded into the job folder by your
+      signed-in browser (Chrome started with --remote-debugging-port), after you agree.
   compuse mcp tools [--trust] -- SERVER COMMAND...
       List an MCP server's tools and the risk compuse assigns each.
   compuse mcp call --tool NAME [--args JSON] [--trust] [--read-only TOOL] [--deny TOOL] -- SERVER COMMAND...

@@ -3,7 +3,8 @@ mod keys;
 mod mapping;
 
 use std::collections::{HashMap, HashSet};
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use compuse_agent::{Backend, BackendError, Command, Direction, ElementHandle, RawSnapshot};
 use serde_json::{Value, json};
@@ -44,6 +45,59 @@ impl std::fmt::Display for ConnectError {
 }
 
 impl std::error::Error for ConnectError {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DownloadError {
+    NotAllowed,
+    Folder(String),
+    Protocol(String),
+    TimedOut,
+}
+
+impl std::fmt::Display for DownloadError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotAllowed => {
+                formatter.write_str("only https links (or http on this computer) are fetched")
+            }
+            Self::Folder(detail) => write!(formatter, "job folder problem: {detail}"),
+            Self::Protocol(detail) => write!(formatter, "DevTools protocol error: {detail}"),
+            Self::TimedOut => formatter.write_str("the download did not finish in time"),
+        }
+    }
+}
+
+impl std::error::Error for DownloadError {}
+
+const PARTIAL_DOWNLOAD: &str = "crdownload";
+
+fn finished_files(folder: &Path) -> Result<HashMap<PathBuf, u64>, DownloadError> {
+    let entries =
+        std::fs::read_dir(folder).map_err(|error| DownloadError::Folder(error.to_string()))?;
+    Ok(entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let path = entry.path();
+            let metadata = entry.metadata().ok()?;
+            (metadata.is_file()
+                && path
+                    .extension()
+                    .is_none_or(|extension| extension != PARTIAL_DOWNLOAD))
+            .then_some((path, metadata.len()))
+        })
+        .collect())
+}
+
+fn downloading(folder: &Path) -> bool {
+    std::fs::read_dir(folder).is_ok_and(|entries| {
+        entries.filter_map(Result::ok).any(|entry| {
+            entry
+                .path()
+                .extension()
+                .is_some_and(|extension| extension == PARTIAL_DOWNLOAD)
+        })
+    })
+}
 
 pub struct BrowserBackend {
     connection: Connection,
@@ -102,6 +156,65 @@ impl BrowserBackend {
             std::thread::sleep(Duration::from_millis(50));
         }
         Ok(())
+    }
+
+    pub fn download(
+        &mut self,
+        url: &str,
+        folder: &Path,
+        timeout: Duration,
+    ) -> Result<PathBuf, DownloadError> {
+        if compuse_agent::site_of(url).is_none() {
+            return Err(DownloadError::NotAllowed);
+        }
+        let folder = folder
+            .canonicalize()
+            .map_err(|error| DownloadError::Folder(error.to_string()))?;
+        let before = finished_files(&folder)?;
+        let path = folder
+            .to_str()
+            .ok_or_else(|| DownloadError::Folder("path is not UTF-8".to_owned()))?;
+        self.connection
+            .call(
+                "Browser.setDownloadBehavior",
+                json!({"behavior": "allow", "downloadPath": path}),
+            )
+            .map_err(|error| DownloadError::Protocol(error.to_string()))?;
+        let outcome = self.await_download(url, &folder, &before, timeout);
+        let restored = self.connection.call(
+            "Browser.setDownloadBehavior",
+            json!({"behavior": "default"}),
+        );
+        let file = outcome?;
+        restored.map_err(|error| DownloadError::Protocol(error.to_string()))?;
+        Ok(file)
+    }
+
+    fn await_download(
+        &mut self,
+        url: &str,
+        folder: &Path,
+        before: &HashMap<PathBuf, u64>,
+        timeout: Duration,
+    ) -> Result<PathBuf, DownloadError> {
+        self.connection
+            .call("Page.navigate", json!({"url": url}))
+            .map_err(|error| DownloadError::Protocol(error.to_string()))?;
+        let deadline = Instant::now() + timeout;
+        let mut last: Option<(PathBuf, u64)> = None;
+        while Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+            let fresh = finished_files(folder)?
+                .into_iter()
+                .find(|(path, size)| before.get(path) != Some(size));
+            match (fresh, &last) {
+                (Some(current), Some(previous)) if current == *previous && !downloading(folder) => {
+                    return Ok(current.0);
+                }
+                (current, _) => last = current,
+            }
+        }
+        Err(DownloadError::TimedOut)
     }
 
     pub fn evaluate(&mut self, expression: &str) -> Result<Value, CdpError> {

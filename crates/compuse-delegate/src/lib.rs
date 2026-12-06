@@ -1,5 +1,6 @@
 mod claude;
 mod codex;
+mod prepare;
 mod process;
 
 use std::path::PathBuf;
@@ -9,6 +10,7 @@ use compuse_companion::Brief;
 
 pub use claude::ClaudeCode;
 pub use codex::Codex;
+pub use prepare::{Fetcher, PrepareError, links_to_fetch, prepare};
 pub use process::{MAX_OUTPUT_BYTES, Output, run};
 
 pub const DRAFT_RULES: &str = "You are working on a task delegated by the user's assistant.
