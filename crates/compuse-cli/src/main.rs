@@ -65,10 +65,14 @@ MEMORY:
       Call one tool. Anything but a read-only tool asks for confirmation first.
 
 BACKEND OPTIONS:
-  --backend windows|macos|browser   (default: the current desktop; browser on Linux)
+  --backend windows|macos|browser|desktop-env   (default: the current desktop; browser on Linux)
   windows, macos: --delay S   attach to the window or app in front after S seconds (default 3)
   browser: --cdp URL          Chrome DevTools endpoint (default http://127.0.0.1:9222)
            --url URL          navigate the first page there before starting
+  desktop-env: --server URL   an OSWorld-style VM desktop server (GET /accessibility, POST /execute);
+                              the application to allow is desktop:ubuntu
+           --benchmark-vm     approve every confirmation without asking: only for a disposable
+                              benchmark VM. Password and card fields stay refused.
 
 PROVIDER OPTIONS:
   --provider anthropic|openai|deepseek|ollama|vllm|oracle   (default anthropic)
@@ -78,10 +82,19 @@ PROVIDER OPTIONS:
 
 struct TerminalConfirmer {
     cancelled: Arc<AtomicBool>,
+    benchmark_vm: bool,
 }
 
 impl Confirmer for TerminalConfirmer {
     fn confirm(&mut self, request: &ConfirmationRequest<'_>) -> bool {
+        if self.benchmark_vm {
+            eprintln!(
+                "Approved {} {} in the benchmark VM.",
+                request.risk.as_str(),
+                request.command.kind()
+            );
+            return !self.cancelled.load(Ordering::SeqCst);
+        }
         let target = match (request.target_role, request.target_name) {
             (Some(role), Some(name)) => format!(" on {} {:?}", role.as_str(), name),
             _ => String::new(),
@@ -104,6 +117,14 @@ impl Confirmer for TerminalConfirmer {
             && !self.cancelled.load(Ordering::SeqCst)
             && matches!(answer.trim(), "y" | "Y" | "yes" | "Yes")
     }
+}
+
+fn benchmark_vm(arguments: &Arguments) -> Result<bool, String> {
+    let wanted = arguments.value("benchmark-vm").is_some();
+    if wanted && arguments.value("backend") != Some("desktop-env") {
+        return Err("--benchmark-vm only applies to --backend desktop-env".to_owned());
+    }
+    Ok(wanted)
 }
 
 fn limits(arguments: &Arguments) -> Result<RunLimits, String> {
@@ -233,10 +254,19 @@ fn backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
             }
             Ok(Box::new(browser))
         }
+        "desktop-env" => {
+            let server = arguments
+                .value("server")
+                .ok_or("--server is required: the VM's desktop server, for example http://192.168.0.2:5000")?;
+            Ok(Box::new(compuse_desktop_env::DesktopEnvBackend::new(
+                server,
+                Duration::from_secs(120),
+            )))
+        }
         "windows" => focused_backend(arguments),
         "macos" => frontmost_mac_backend(arguments),
         other => Err(format!(
-            "unknown backend {other}; choose windows, macos, or browser"
+            "unknown backend {other}; choose windows, macos, browser or desktop-env"
         )),
     }
 }
@@ -307,6 +337,7 @@ fn run(arguments: &Arguments) -> Result<(), String> {
     if applications.is_empty() {
         return Err("--app is required: name every application the agent may operate, for example --app notepad.exe".to_owned());
     }
+    let benchmark_vm = benchmark_vm(arguments)?;
     let choice = providers::choose(arguments)?;
     let backend = backend(arguments)?;
     let cancelled = Arc::new(AtomicBool::new(false));
@@ -315,6 +346,7 @@ fn run(arguments: &Arguments) -> Result<(), String> {
         choice.planner(),
         TerminalConfirmer {
             cancelled: Arc::clone(&cancelled),
+            benchmark_vm,
         },
         Policy::new(applications),
         limits(arguments)?,

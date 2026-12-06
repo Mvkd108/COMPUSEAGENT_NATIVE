@@ -25,6 +25,7 @@ compuse-companion = { path = "crates/compuse-companion" }
 compuse-mcp = { path = "crates/compuse-mcp" }
 compuse-delegate = { path = "crates/compuse-delegate" }
 compuse-observer = { path = "crates/compuse-observer" }
+compuse-desktop-env = { path = "crates/compuse-desktop-env" }
 prost = "0.14.6"
 prost-types = "0.14.6"
 prost-build = "0.14.6"
@@ -32,6 +33,7 @@ protoc-bin-vendored = "3.3.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 ureq = "3.5.2"
+roxmltree = "0.21.2"
 url = "2.5.9"
 ctrlc = "3.5.3"
 objc2-application-services = "0.3.2"

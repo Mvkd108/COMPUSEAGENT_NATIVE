@@ -1,0 +1,20 @@
+<desktop-frame xmlns:st="https://accessibility.ubuntu.example.org/ns/state" xmlns:attr="https://accessibility.ubuntu.example.org/ns/attributes" xmlns:cp="https://accessibility.ubuntu.example.org/ns/component" xmlns:act="https://accessibility.ubuntu.example.org/ns/action" xmlns:val="https://accessibility.ubuntu.example.org/ns/value">
+  <application name="notes">
+    <frame name="Notes" st:enabled="true" st:sensitive="true" st:showing="true" st:visible="true" st:active="true" cp:screencoord="(0, 0)" cp:size="(600, 400)">
+      <filler name="" st:enabled="true" st:sensitive="true" st:showing="true" st:visible="true" cp:screencoord="(0, 0)" cp:size="(600, 400)">
+        <entry name="Search notes" st:editable="true" st:enabled="true" st:focusable="true" st:focused="true" st:sensitive="true" st:showing="true" st:single-line="true" st:visible="true" cp:screencoord="(10, 10)" cp:size="(300, 30)" act:activate_desc="" act:activate_kb="">rust</entry>
+        <push-button name="Search" st:enabled="true" st:focusable="true" st:sensitive="true" st:showing="true" st:visible="true" cp:screencoord="(10, 50)" cp:size="(80, 30)" act:click_desc="Clicks the button" act:click_kb=""/>
+        <check-box name="Remember me" st:checkable="true" st:enabled="true" st:focusable="true" st:sensitive="true" st:showing="true" st:visible="true" cp:screencoord="(10, 90)" cp:size="(120, 20)" act:click_desc="" act:click_kb=""/>
+        <password-text name="Password" st:editable="true" st:enabled="true" st:focusable="true" st:sensitive="true" st:showing="true" st:visible="true" cp:screencoord="(10, 120)" cp:size="(300, 30)">●●●●●●●</password-text>
+        <label name="No search yet" st:enabled="true" st:sensitive="true" st:showing="true" st:visible="true" cp:screencoord="(10, 160)" cp:size="(200, 20)">No search yet</label>
+        <push-button name="Hidden" st:enabled="true" st:sensitive="true" cp:screencoord="(10, 200)" cp:size="(80, 30)" act:click_desc=""/>
+        <combo-box name="Font" st:enabled="true" st:expandable="true" st:sensitive="true" st:showing="true" st:visible="true" cp:screencoord="(400, 10)" cp:size="(150, 30)">
+          <menu name="" st:enabled="true" st:sensitive="true" st:showing="true" st:visible="true">
+            <menu-item name="Sans" st:enabled="true" st:selectable="true" st:sensitive="true" st:showing="true" st:visible="true" cp:screencoord="(400, 40)" cp:size="(150, 20)" act:click_desc=""/>
+          </menu>
+        </combo-box>
+        <document-text name="" st:editable="true" st:enabled="true" st:focusable="true" st:sensitive="true" st:showing="true" st:visible="true" cp:screencoord="(10, 240)" cp:size="(580, 150)">Dear Ana,&#10;the cut is ready.</document-text>
+      </filler>
+    </frame>
+  </application>
+</desktop-frame>

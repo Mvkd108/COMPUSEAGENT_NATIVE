@@ -16,6 +16,7 @@ compuse-browser.workspace = true
 compuse-companion.workspace = true
 compuse-contracts.workspace = true
 compuse-delegate.workspace = true
+compuse-desktop-env.workspace = true
 compuse-eval.workspace = true
 compuse-mcp.workspace = true
 compuse-observer.workspace = true
