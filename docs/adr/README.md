@@ -35,6 +35,11 @@ Each ADR records one decision. The decision says what was chosen and what it gov
 | [0029](0029-macos-ax-watcher.md) | macOS watcher: one AXObserver per app on its own run loop | Accepted |
 | [0030](0030-companion-watch-command.md) | `compuse companion watch`: consent per run, memory only | Accepted |
 | [0031](0031-cheap-model-frontier-plan.md) | Goal: 80–90% on OSWorld-Verified with a cheap model; the plan | Proposed |
+| [0032](0032-delivery-closure-linked-jobs-follow-ups.md) | Delivery closure, linked jobs, follow-ups and notice by kind | Accepted |
+| [0033](0033-payment-card-fields-are-sealed.md) | Payment-card fields are sealed like passwords | Accepted |
+| [0034](0034-prepare-inputs-before-delegation.md) | Prepare inputs with the user's browser before delegating | Accepted |
+| [0035](0035-osworld-through-the-vm-server.md) | Benchmark OSWorld by driving the VM's desktop server | Accepted |
+| [0036](0036-query-conditioned-element-selector.md) | Query-conditioned element selector, off by default | Accepted |
 
 Decisions made before 2026-12-02 are in `context/DECISIONS.md` and remain in force unless an ADR supersedes them.
 

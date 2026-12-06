@@ -13,14 +13,14 @@ use std::time::{Duration, Instant};
 use args::Arguments;
 use compuse_agent::{
     Backend, ConfirmationRequest, Confirmer, Engine, ObservationBudget, Policy, RecipeBook,
-    RunLimits, Snapshot, SnapshotId,
+    RunLimits, SelectionPolicy, Snapshot, SnapshotId,
 };
 use compuse_eval::{OraclePlanner, SuiteReport, Task, run_suite_with_memory, suite};
 
 const USAGE: &str = "compuse: computer-use agent
 
 USAGE:
-  compuse run --app <name> [--app ...] [backend options] [provider options] [--max-steps N] [--memory FILE] [--json FILE] \"task\"
+  compuse run --app <name> [--app ...] [backend options] [provider options] [--max-steps N] [--memory FILE] [--json FILE] [--select] \"task\"
       Run a task. Apps are named by executable (notepad.exe, textedit); web pages by host (web:example.com).
   compuse snapshot [backend options]
       Print what the model would see.
@@ -73,6 +73,10 @@ BACKEND OPTIONS:
                               the application to allow is desktop:ubuntu
            --benchmark-vm     approve every confirmation without asking: only for a disposable
                               benchmark VM. Password and card fields stay refused.
+
+RUN OPTIONS:
+  --select   on screens with more than 60 elements, show the model the 30 that best match the task
+             (plus focus, headings, windows and anything that changed); it can ask to see the rest.
 
 PROVIDER OPTIONS:
   --provider anthropic|openai|deepseek|ollama|vllm|oracle   (default anthropic)
@@ -132,6 +136,9 @@ fn limits(arguments: &Arguments) -> Result<RunLimits, String> {
     if let Some(steps) = arguments.number("max-steps")? {
         limits.max_steps =
             usize::try_from(steps).map_err(|_| "--max-steps is too large".to_owned())?;
+    }
+    if arguments.value("select").is_some() {
+        limits.selection = Some(SelectionPolicy::default());
     }
     Ok(limits)
 }

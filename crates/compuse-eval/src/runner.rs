@@ -8,11 +8,124 @@ use serde::Serialize;
 
 use crate::{EvalApp, PlannerFactory, Task};
 
-struct BoxedApp(Box<dyn EvalApp>);
+struct BoxedApp(Box<dyn EvalApp>, usize);
+
+const DISTRACTOR: u8 = 0xFF;
+
+const MENUS: [&str; 8] = [
+    "File", "Edit", "View", "Insert", "Format", "Tools", "Window", "Help",
+];
+
+const TOOLS: [&str; 24] = [
+    "Undo",
+    "Redo",
+    "Cut",
+    "Copy",
+    "Paste",
+    "Print",
+    "Zoom in",
+    "Zoom out",
+    "Bold",
+    "Italic",
+    "Underline",
+    "Align left",
+    "Align right",
+    "Bullets",
+    "Numbering",
+    "Insert link",
+    "Insert image",
+    "Share",
+    "Comments",
+    "History",
+    "Find",
+    "Spelling",
+    "Full screen",
+    "Sync",
+];
+
+const SIDEBAR: [&str; 12] = [
+    "Inbox",
+    "Drafts",
+    "Archive",
+    "Search history",
+    "Recent",
+    "Starred",
+    "Shared with me",
+    "Notes archive",
+    "Settings sync",
+    "Trash",
+    "Tags",
+    "Project Alpha",
+];
+
+fn distractors(count: usize) -> Vec<compuse_agent::RawElement> {
+    use compuse_agent::{Capabilities, Capability, ElementStates, RawElement, Role};
+    (0..count)
+        .map(|index| {
+            let (role, name, depth, capabilities): (Role, String, u16, &[Capability]) =
+                match index % 4 {
+                    0 => (
+                        Role::MenuItem,
+                        MENUS[index / 4 % MENUS.len()].to_owned(),
+                        1,
+                        &[Capability::Invoke, Capability::ExpandCollapse],
+                    ),
+                    1 => (
+                        Role::Button,
+                        TOOLS[index / 4 % TOOLS.len()].to_owned(),
+                        2,
+                        &[Capability::Invoke],
+                    ),
+                    2 => (
+                        Role::ListItem,
+                        format!("{} {}", SIDEBAR[index / 4 % SIDEBAR.len()], index / 48 + 1),
+                        2,
+                        &[Capability::Select, Capability::ScrollIntoView],
+                    ),
+                    _ => (
+                        Role::Text,
+                        format!(
+                            "Status: {} items, last synced {} min ago",
+                            index * 3 % 97,
+                            index % 59
+                        ),
+                        1,
+                        &[],
+                    ),
+                };
+            let mut handle = vec![DISTRACTOR];
+            handle.extend_from_slice(&u32::try_from(index).unwrap_or(u32::MAX).to_le_bytes());
+            RawElement {
+                handle: ElementHandle::new(handle),
+                depth,
+                role,
+                name,
+                value: None,
+                is_password: false,
+                states: ElementStates {
+                    enabled: true,
+                    ..ElementStates::default()
+                },
+                capabilities: Capabilities::of(capabilities),
+                bounds: Default::default(),
+                automation_id: None,
+            }
+        })
+        .collect()
+}
+
+pub fn add_distractors(snapshot: &mut RawSnapshot, count: usize) {
+    if count > 0 {
+        let at = snapshot.elements.len().min(1);
+        snapshot.elements.splice(at..at, distractors(count));
+    }
+}
 
 impl Backend for BoxedApp {
     fn snapshot(&mut self) -> Result<RawSnapshot, BackendError> {
-        self.0.snapshot()
+        let mut snapshot = self.0.snapshot()?;
+        add_distractors(&mut snapshot, self.1);
+        Ok(snapshot)
     }
 
     fn perform(
@@ -20,6 +133,9 @@ impl Backend for BoxedApp {
         target: Option<&ElementHandle>,
         command: &Command,
     ) -> Result<(), BackendError> {
+        if target.is_some_and(|handle| handle.as_bytes().first() == Some(&DISTRACTOR)) {
+            return Ok(());
+        }
         self.0.perform(target, command)
     }
 }
@@ -56,6 +172,8 @@ pub struct TaskReport {
     pub cache_read_tokens: u64,
     pub plan_ms: f64,
     pub wall_ms: f64,
+    pub request_bytes: usize,
+    pub more_requests: usize,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -68,6 +186,8 @@ pub struct SuiteReport {
     pub total_input_tokens: u64,
     pub total_output_tokens: u64,
     pub total_wall_ms: f64,
+    pub total_request_bytes: usize,
+    pub mean_request_bytes_per_call: f64,
 }
 
 fn milliseconds(duration: Duration) -> f64 {
@@ -80,7 +200,17 @@ pub fn run_suite<F: PlannerFactory>(
     factory: &mut F,
     limits: RunLimits,
 ) -> SuiteReport {
-    evaluate(planner, tasks, factory, limits, None)
+    evaluate(planner, tasks, factory, limits, None, 0)
+}
+
+pub fn run_suite_dense<F: PlannerFactory>(
+    planner: &str,
+    tasks: &[Task],
+    factory: &mut F,
+    limits: RunLimits,
+    distractors: usize,
+) -> SuiteReport {
+    evaluate(planner, tasks, factory, limits, None, distractors)
 }
 
 pub fn run_suite_with_memory<F: PlannerFactory>(
@@ -90,7 +220,7 @@ pub fn run_suite_with_memory<F: PlannerFactory>(
     limits: RunLimits,
     memory: &mut RecipeBook,
 ) -> SuiteReport {
-    evaluate(planner, tasks, factory, limits, Some(memory))
+    evaluate(planner, tasks, factory, limits, Some(memory), 0)
 }
 
 fn evaluate<F: PlannerFactory>(
@@ -99,6 +229,7 @@ fn evaluate<F: PlannerFactory>(
     factory: &mut F,
     limits: RunLimits,
     mut memory: Option<&mut RecipeBook>,
+    distractors: usize,
 ) -> SuiteReport {
     let reports: Vec<TaskReport> = tasks
         .iter()
@@ -109,7 +240,7 @@ fn evaluate<F: PlannerFactory>(
                 unexpected: 0,
             };
             let mut engine = Engine::new(
-                BoxedApp((task.build)()),
+                BoxedApp((task.build)(), distractors),
                 factory.create(task),
                 user,
                 Policy::new([task.application]),
@@ -148,6 +279,14 @@ fn evaluate<F: PlannerFactory>(
                 cache_read_tokens: tokens.map(|usage| usage.cache_read).sum(),
                 plan_ms: milliseconds(report.steps.iter().map(|step| step.timings.plan).sum()),
                 wall_ms: milliseconds(wall),
+                request_bytes: report.steps.iter().map(|step| step.request_bytes).sum(),
+                more_requests: report
+                    .steps
+                    .iter()
+                    .filter(|step| {
+                        step.plan == PlanTrace::Accepted(compuse_agent::PlanStatus::More)
+                    })
+                    .count(),
             }
         })
         .collect();
@@ -164,6 +303,16 @@ fn evaluate<F: PlannerFactory>(
         total_input_tokens: reports.iter().map(|report| report.input_tokens).sum(),
         total_output_tokens: reports.iter().map(|report| report.output_tokens).sum(),
         total_wall_ms: reports.iter().map(|report| report.wall_ms).sum(),
+        total_request_bytes: reports.iter().map(|report| report.request_bytes).sum(),
+        mean_request_bytes_per_call: reports
+            .iter()
+            .map(|report| report.request_bytes)
+            .sum::<usize>() as f64
+            / reports
+                .iter()
+                .map(|report| report.planner_calls)
+                .sum::<usize>()
+                .max(1) as f64,
         tasks: reports,
     }
 }

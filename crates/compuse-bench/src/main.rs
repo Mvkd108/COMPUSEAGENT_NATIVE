@@ -4,12 +4,13 @@ use std::time::{Duration, Instant};
 use compuse_agent::{
     Backend, BackendError, Capabilities, Capability, Command, ConfirmationRequest, Confirmer,
     ElementHandle, ElementStates, Engine, ObservationBudget, Planner, PlannerError, PlannerReply,
-    PlannerRequest, Policy, RawElement, RawSnapshot, Role, RunLimits, Snapshot, SnapshotId,
-    build_request, parse_plan,
+    PlannerRequest, Policy, RawElement, RawSnapshot, Role, RunLimits, SelectionPolicy, Snapshot,
+    SnapshotId, build_request, build_request_selected, parse_plan, select,
 };
 use serde_json::json;
 
 const WINDOW_ELEMENTS: usize = 300;
+const TASK: &str = "Open the first item and confirm it was clicked";
 const WARMUP: usize = 200;
 const ITERATIONS: usize = 2000;
 const ROUNDS: usize = 5;
@@ -168,11 +169,9 @@ fn main() {
     let budget = ObservationBudget::default();
     let policy = Policy::new([APPLICATION]);
     let snapshot = Snapshot::build(SnapshotId(1), raw.clone(), budget);
-    let request = build_request(
-        "Open the first item and confirm it was clicked",
-        &[],
-        &snapshot,
-    );
+    let request = build_request(TASK, &[], &snapshot);
+    let shown = select(&snapshot, TASK, SelectionPolicy::default(), None);
+    let selected_request = build_request_selected(TASK, &[], &snapshot, &[], shown.as_deref());
     let plan = r#"{"snapshot":"s1","status":"continue","actions":[{"do":"invoke","ref":"e1"},{"do":"set_value","ref":"e2","text":"hello"},{"do":"toggle","ref":"e3"}]}"#;
     assert!(parse_plan(plan, &snapshot, &policy).is_ok());
 
@@ -187,10 +186,14 @@ fn main() {
         black_box(black_box(&raw).clone());
     });
     let request_build = measure(|| {
-        black_box(build_request(
-            "Open the first item and confirm it was clicked",
-            &[],
+        black_box(build_request(TASK, &[], black_box(&snapshot)));
+    });
+    let selection = measure(|| {
+        black_box(select(
             black_box(&snapshot),
+            TASK,
+            SelectionPolicy::default(),
+            None,
         ));
     });
     let plan_parse = measure(|| {
@@ -208,7 +211,7 @@ fn main() {
             Policy::new([APPLICATION]),
             RunLimits::default(),
         );
-        let report = engine.run("Open the first item and confirm it was clicked");
+        let report = engine.run(TASK);
         steps_per_run = report.steps.len();
         black_box(report);
     });
@@ -232,6 +235,9 @@ fn main() {
         "metrics": {
             "model_bytes_per_step": request.byte_len(),
             "observation_bytes": snapshot.render().len(),
+            "model_bytes_per_step_with_selection": selected_request.byte_len(),
+            "selected_elements": shown.as_ref().map_or(snapshot.elements().len(), |shown| shown.iter().filter(|kept| **kept).count()),
+            "selection": selection,
             "snapshot_build": snapshot_build,
             "raw_snapshot_clone_included_in_snapshot_build": raw_clone,
             "request_build": request_build,

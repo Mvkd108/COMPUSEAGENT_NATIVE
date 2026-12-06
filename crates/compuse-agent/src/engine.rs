@@ -14,7 +14,8 @@ use crate::memory::{self, RecipeBook, RecipeStep, Replay};
 use crate::observation::{ObservationBudget, Snapshot, SnapshotId};
 use crate::plan::{Command, PlanStatus, ValidatedAction, parse_plan};
 use crate::policy::{Policy, Risk, derive_risk};
-use crate::request::{PlannerReply, PlannerRequest, TokenUsage, build_request_with_tools};
+use crate::request::{PlannerReply, PlannerRequest, TokenUsage, build_request_selected};
+use crate::select::{SelectionPolicy, select};
 use crate::tools::{MAX_TOOL_RESULT_CHARS, MAX_TOOLS_IN_CATALOG, ToolCheck, ToolHost, ToolSpec};
 use crate::trace::{ActionOutcome, ActionTrace, HistoryEntry, PlanTrace, StepTimings, StepTrace};
 
@@ -89,6 +90,7 @@ pub struct RunLimits {
     pub history_len: usize,
     pub deadline: Duration,
     pub budget: ObservationBudget,
+    pub selection: Option<SelectionPolicy>,
 }
 
 impl Default for RunLimits {
@@ -100,6 +102,7 @@ impl Default for RunLimits {
             history_len: 8,
             deadline: Duration::from_secs(300),
             budget: ObservationBudget::default(),
+            selection: None,
         }
     }
 }
@@ -254,6 +257,8 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             .and_then(|memory| memory.find(run.task, snapshot.application()))
             .map(Replay::new);
         let mut consecutive_rejections = 0;
+        let mut show_all = false;
+        let mut previous: Option<Snapshot> = None;
         for step in 1..=self.limits.max_steps {
             if self.cancelled.load(Ordering::SeqCst) {
                 return End::Refused("cancelled", "The run was cancelled before completion.");
@@ -273,11 +278,22 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             let (reply, request_bytes) = match remembered {
                 Some(reply) => (reply, 0),
                 None => {
-                    let request = build_request_with_tools(
+                    let shown = match self.limits.selection {
+                        Some(policy) if !show_all => {
+                            select(&snapshot, run.task, policy, previous.as_ref())
+                        }
+                        _ => None,
+                    };
+                    show_all = false;
+                    if self.limits.selection.is_some() {
+                        previous = Some(snapshot.clone());
+                    }
+                    let request = build_request_selected(
                         run.task,
                         run.history.make_contiguous(),
                         &snapshot,
                         &self.catalog,
+                        shown.as_deref(),
                     );
                     let clock = Instant::now();
                     let reply = self.planner.plan(&request);
@@ -367,6 +383,17 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                         "planner_gave_up",
                         "The planner reported that it cannot complete the task.",
                     );
+                }
+                PlanStatus::More => {
+                    show_all = true;
+                    self.record_step(
+                        run,
+                        step,
+                        PlanTrace::Accepted(PlanStatus::More),
+                        Vec::new(),
+                        &snapshot,
+                    );
+                    continue;
                 }
                 PlanStatus::Continue => {}
             }

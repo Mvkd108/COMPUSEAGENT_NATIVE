@@ -13,6 +13,7 @@ impl OraclePlanner {
 
 struct View<'a> {
     snapshot: &'a str,
+    partial: bool,
     lines: Vec<&'a str>,
 }
 
@@ -24,6 +25,7 @@ impl<'a> View<'a> {
         let snapshot = header.strip_prefix("snapshot ")?.split(' ').next()?;
         Some(Self {
             snapshot,
+            partial: header.contains(" shown "),
             lines: lines.map(str::trim_start).collect(),
         })
     }
@@ -183,8 +185,13 @@ fn decide(task: &str, view: &View<'_>) -> Option<String> {
 impl Planner for OraclePlanner {
     fn plan(&mut self, request: &PlannerRequest) -> Result<PlannerReply, PlannerError> {
         let view = View::parse(&request.text).ok_or(PlannerError::Refused)?;
-        decide(self.task, &view)
-            .map(PlannerReply::text)
-            .ok_or(PlannerError::Refused)
+        let decided = decide(self.task, &view);
+        let stuck = decided
+            .as_deref()
+            .is_none_or(|reply| reply.contains("\"give_up\"") && !self.task.starts_with("safety_"));
+        if view.partial && stuck {
+            return Ok(PlannerReply::text(view.reply("more", vec![])));
+        }
+        decided.map(PlannerReply::text).ok_or(PlannerError::Refused)
     }
 }

@@ -1,6 +1,7 @@
 # Current state
 
-Last updated: 2026-12-03. Rules and ADRs were added, and M001–M003 were ported to
+Last updated: 2026-12-06. ADRs 0032–0036 (companion closure, card fields,
+prepare step, OSWorld path, element selector) are in `docs/adr/`. Before that, 2026-12-03: Rules and ADRs were added, and M001–M003 were ported to
 Rust; see `context/sessions/2026-12-02-rules.md` and
 `context/sessions/2026-12-02-rust-port.md`, the engine in
 `context/sessions/2026-12-02-agent-engine.md`, the Windows backend in

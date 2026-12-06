@@ -54,6 +54,7 @@ Each metric runs 5 rounds of 2,000 iterations, after 200 warm-up iterations per 
 | Metric | Value | Budget | Status |
 | --- | --- | --- | --- |
 | `model_bytes_per_step` (300-element window) | 14,864 B | p50 ≤ 8 KB | **Over budget**; first hill-climb target |
+| `model_bytes_per_step` with `--select` (2026-12-06) | 4,944 B (52 of 258 elements shown); 15,101 B without | p50 ≤ 8 KB | Within budget when selection is on (ADR 0036) |
 | observation bytes within that request | 13,760 B | — | 258 of 300 elements kept, 42 dropped (unnamed, non-interactive) |
 | snapshot build (p50) | 32 µs | part of `observe_ms` ≤ 40 ms | Engine share only. The accessibility API call that dominates `observe_ms` is not measured here |
 | request build (p50) | 38 µs | — | — |

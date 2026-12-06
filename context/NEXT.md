@@ -17,9 +17,16 @@
       `compuse-observer`); Windows UIA watcher done (ADR 0028, untested live); macOS AX
       watcher done (ADR 0029, untested live); `compuse companion watch` done
       (ADR 0030). Goal set: 80–90% on OSWorld-Verified with a cheap model (ADR 0031,
-      proposed). Next, in that ADR's order: benchmark path (WAA, OSWorld via AT-SPI),
-      then the element selector, then cheap executor with escalation; Electron
-      enablement, OS notifications and MCP connectors after.
+      proposed). Done 2026-12-06: companion closure, linked jobs and follow-ups
+      (ADR 0032); card fields sealed (ADR 0033); prepare step `--fetch-with`
+      (ADR 0034); OSWorld path `--backend desktop-env` and `scripts/osworld_run.py`
+      (ADR 0035, not yet run against a real VM); element selector `--select`
+      (ADR 0036, off by default until real-model runs show no success loss).
+      Owner actions: run `scripts/osworld_run.py` on an OSWorld VM with and without
+      `--select` (costs money), live Windows and Mac runs, a live `--fetch-with`
+      download from a signed-in browser. Next build: cheap executor with
+      escalation (ADR 0031 step 3), trained selector once trajectories exist,
+      Electron enablement (hardest-task fix 10), OS notifications, MCP connectors.
 1. (Historical, C#) Independently review the M003 working tree against the actual diff and
    rerun verification. Do not treat the implementer report as approval.
 2. After `APPROVED`, commit M003 as a clean follow-up to

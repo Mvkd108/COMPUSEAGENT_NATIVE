@@ -42,6 +42,17 @@ pub struct Snapshot {
     budget: ObservationBudget,
 }
 
+fn flush_hidden(output: &mut String, hidden: &mut usize, depth: u16) {
+    if *hidden == 0 {
+        return;
+    }
+    for _ in 0..depth.min(32) {
+        output.push(' ');
+    }
+    let _ = writeln!(output, "\u{2026} {hidden} hidden");
+    *hidden = 0;
+}
+
 impl Snapshot {
     pub fn build(id: SnapshotId, raw: RawSnapshot, budget: ObservationBudget) -> Self {
         let total = raw.elements.len();
@@ -140,7 +151,12 @@ impl Snapshot {
     }
 
     pub fn render_into(&self, output: &mut String) {
-        let _ = writeln!(
+        self.render_selected_into(output, None);
+    }
+
+    pub fn render_selected_into(&self, output: &mut String, shown: Option<&[bool]>) {
+        let visible = shown.map(|mask| mask.iter().filter(|shown| **shown).count());
+        let _ = write!(
             output,
             "snapshot {} app {} elements {} dropped {}",
             self.id,
@@ -148,7 +164,23 @@ impl Snapshot {
             self.elements.len(),
             self.dropped
         );
-        for element in &self.elements {
+        match visible {
+            Some(count) => {
+                let _ = writeln!(output, " shown {count}");
+            }
+            None => output.push('\n'),
+        }
+        let mut hidden = 0usize;
+        let mut hidden_depth = 0u16;
+        for (index, element) in self.elements.iter().enumerate() {
+            if shown.is_some_and(|mask| !mask.get(index).copied().unwrap_or(true)) {
+                if hidden == 0 {
+                    hidden_depth = element.raw.depth;
+                }
+                hidden += 1;
+                continue;
+            }
+            flush_hidden(output, &mut hidden, hidden_depth);
             let raw = &element.raw;
             for _ in 0..raw.depth.min(32) {
                 output.push(' ');
@@ -205,6 +237,7 @@ impl Snapshot {
             }
             output.push('\n');
         }
+        flush_hidden(output, &mut hidden, hidden_depth);
     }
 
     pub fn render(&self) -> String {

@@ -7,6 +7,7 @@ mod plan;
 mod policy;
 mod request;
 mod schema;
+mod select;
 mod tools;
 mod trace;
 
@@ -27,8 +28,9 @@ pub use plan::{
 pub use policy::{Policy, Risk, derive_risk};
 pub use request::{
     PLANNER_CONTRACT, PLANNER_CONTRACT_WITH_TOOLS, PlannerReply, PlannerRequest, TokenUsage,
-    build_request, build_request_with_tools,
+    build_request, build_request_selected, build_request_with_tools,
 };
 pub use schema::plan_schema;
+pub use select::{SelectionPolicy, select};
 pub use tools::{MAX_TOOL_RESULT_CHARS, MAX_TOOLS_IN_CATALOG, ToolCheck, ToolHost, ToolSpec};
 pub use trace::{ActionOutcome, ActionTrace, HistoryEntry, PlanTrace, StepTimings, StepTrace};

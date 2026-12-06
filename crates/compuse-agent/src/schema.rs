@@ -61,7 +61,7 @@ pub fn plan_schema() -> Value {
         "type": "object",
         "properties": {
             "snapshot": {"type": "string"},
-            "status": {"type": "string", "enum": ["continue", "done", "give_up"]},
+            "status": {"type": "string", "enum": ["continue", "done", "give_up", "more"]},
             "actions": {"type": "array", "items": {"anyOf": [targeted, set_value, scroll, key, navigate, tool]}},
         },
         "required": ["snapshot", "status", "actions"],

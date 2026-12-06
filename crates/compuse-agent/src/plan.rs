@@ -78,6 +78,7 @@ pub enum PlanStatus {
     Continue,
     Done,
     GiveUp,
+    More,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -115,7 +116,7 @@ impl PlanRejection {
             Self::Malformed => "reply was not one JSON object matching the contract".to_owned(),
             Self::WrongSnapshot => "reply did not name the current snapshot".to_owned(),
             Self::ActionCount => {
-                "continue needs 1 to 3 actions; done and give_up need none".to_owned()
+                "continue needs 1 to 3 actions; done, give_up and more need none".to_owned()
             }
             Self::UnknownRef { index } => format!("action {index} names a ref not in the snapshot"),
             Self::MissingRef { index } => format!("action {index} needs a ref"),
@@ -169,6 +170,7 @@ enum ReplyStatus {
     Continue,
     Done,
     GiveUp,
+    More,
 }
 
 #[derive(Deserialize)]
@@ -219,10 +221,11 @@ pub fn parse_plan(
         ReplyStatus::Continue => PlanStatus::Continue,
         ReplyStatus::Done => PlanStatus::Done,
         ReplyStatus::GiveUp => PlanStatus::GiveUp,
+        ReplyStatus::More => PlanStatus::More,
     };
     let count_ok = match status {
         PlanStatus::Continue => (1..=policy.max_actions_per_plan).contains(&reply.actions.len()),
-        PlanStatus::Done | PlanStatus::GiveUp => reply.actions.is_empty(),
+        PlanStatus::Done | PlanStatus::GiveUp | PlanStatus::More => reply.actions.is_empty(),
     };
     if !count_ok {
         return Err(PlanRejection::ActionCount);
