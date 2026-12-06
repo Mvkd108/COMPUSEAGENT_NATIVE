@@ -14,6 +14,7 @@ pub struct AttentionPolicy {
     pub quiet_from_hour: u64,
     pub quiet_until_hour: u64,
     pub max_reminders_per_item: usize,
+    pub undated_request_idle_ms: u64,
 }
 
 impl Default for AttentionPolicy {
@@ -26,6 +27,7 @@ impl Default for AttentionPolicy {
             quiet_from_hour: 20,
             quiet_until_hour: 8,
             max_reminders_per_item: 2,
+            undated_request_idle_ms: DAY_MS,
         }
     }
 }
@@ -87,6 +89,11 @@ fn who(item: &Item) -> String {
     item.counterpart.clone().unwrap_or_else(|| item.app.clone())
 }
 
+fn followed_up(item: &Item) -> bool {
+    item.follow_up_ms
+        .is_some_and(|at| item.last_surfaced_ms.is_none_or(|surfaced| surfaced < at))
+}
+
 fn priority(item: &Item) -> (ItemKind, u64) {
     (item.kind, item.due_ms.unwrap_or(u64::MAX))
 }
@@ -114,10 +121,28 @@ impl Attention {
 
     fn may_remind(&self, item: &Item, now_ms: u64) -> bool {
         let sent = self.reminders.get(&item.id).copied().unwrap_or(0);
+        let cap = self.policy.max_reminders_per_item + usize::from(followed_up(item));
         let follow_up_allowed = sent == 0
             || item.kind == ItemKind::Question
+            || followed_up(item)
             || item.due_ms.is_some_and(|due| now_ms >= due);
-        !self.quiet(now_ms) && sent < self.policy.max_reminders_per_item && follow_up_allowed
+        !self.quiet(now_ms) && sent < cap && follow_up_allowed
+    }
+
+    fn notice_from(&self, item: &Item, due: u64) -> u64 {
+        let halved = self
+            .policy
+            .reminder_lead_ms
+            .min(due.saturating_sub(item.created_ms) / 2);
+        let by_lead = due.saturating_sub(halved);
+        if item.kind != ItemKind::Deadline {
+            return by_lead;
+        }
+        let mut day = self.clock.local_day_start(due).saturating_sub(DAY_MS);
+        while self.clock.weekday(day) >= 5 {
+            day = day.saturating_sub(DAY_MS);
+        }
+        by_lead.min(day + self.policy.quiet_until_hour * HOUR_MS)
     }
 
     fn budget_left(&mut self, now_ms: u64) -> bool {
@@ -144,13 +169,26 @@ impl Attention {
             ItemKind::Failure if item.last_surfaced_ms.is_none() => {
                 Some(format!("{} reported a failure: {}", item.app, item.summary))
             }
+            ItemKind::Request | ItemKind::Question if followed_up(item) => {
+                Some(format!("{} followed up: {}", who(item), item.summary))
+            }
+            ItemKind::Request if item.due_ms.is_none() => {
+                let since = item.last_progress_ms.unwrap_or(item.created_ms);
+                let waited = now_ms.saturating_sub(since);
+                (item.last_surfaced_ms.is_none_or(|at| at < since)
+                    && waited >= self.policy.undated_request_idle_ms)
+                    .then(|| {
+                        format!(
+                            "{} asked {}h ago, with no due date: {}",
+                            who(item),
+                            now_ms.saturating_sub(item.created_ms) / HOUR_MS,
+                            item.summary
+                        )
+                    })
+            }
             ItemKind::Request | ItemKind::Commitment | ItemKind::Deadline => {
                 let due = item.due_ms?;
-                let lead = self
-                    .policy
-                    .reminder_lead_ms
-                    .min(due.saturating_sub(item.created_ms) / 2);
-                let near = due <= now_ms + lead;
+                let near = now_ms >= self.notice_from(item, due);
                 let idle = item
                     .last_progress_ms
                     .is_none_or(|at| now_ms.saturating_sub(at) >= DAY_MS);
@@ -266,10 +304,16 @@ impl Attention {
                     .due_ms
                     .map(|due| format!(" ({})", relative(due, now_ms)))
                     .unwrap_or_default();
+                let message = match item.kind {
+                    ItemKind::Commitment => {
+                        format!("You promised {}: {}{due}", who(&item), item.summary)
+                    }
+                    _ => format!("Noted from {}: {}{due}", who(&item), item.summary),
+                };
                 out.push(Intervention {
                     item: item.id,
                     kind: InterventionKind::Queue,
-                    message: format!("Noted from {}: {}{due}", who(&item), item.summary),
+                    message,
                     offers: Self::offers(&item),
                 });
             }

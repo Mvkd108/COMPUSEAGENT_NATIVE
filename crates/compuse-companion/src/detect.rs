@@ -1,5 +1,5 @@
 use crate::time::{Clock, due_from_text};
-use crate::world::{Author, ItemKind, Observation, Party, SourceKind, World};
+use crate::world::{Artifact, Author, ItemKind, Observation, Party, SourceKind, World};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Proposal {
@@ -113,6 +113,52 @@ const STANDALONE_COMMITMENTS: [&str; 7] = [
     "i can do that",
     "leave it with me",
 ];
+
+const FOLLOW_UPS: [&str; 14] = [
+    "any chance you",
+    "any update",
+    "any news",
+    "did you get a chance",
+    "did you have a chance",
+    "have you had a chance",
+    "following up",
+    "follow up on",
+    "just checking",
+    "checking in",
+    "gentle reminder",
+    "friendly reminder",
+    "any luck",
+    "bump",
+];
+
+pub(crate) fn is_follow_up(text: &str) -> bool {
+    let words = words(text);
+    any_phrase(&words, &FOLLOW_UPS)
+}
+
+const PARTIAL_DELIVERY: [&str; 12] = [
+    "first",
+    "draft",
+    "rough",
+    "v1",
+    "wip",
+    "preview",
+    "for now",
+    "so far",
+    "partial",
+    "still working",
+    "more to come",
+    "not final",
+];
+
+pub(crate) fn is_partial_delivery(text: &str, artifacts: &[Artifact]) -> bool {
+    let names = artifacts.iter().map(|artifact| match artifact {
+        Artifact::File(name) | Artifact::Link(name) => name.as_str(),
+    });
+    std::iter::once(text)
+        .chain(names)
+        .any(|piece| any_phrase(&words(piece), &PARTIAL_DELIVERY))
+}
 
 const NEGATIONS: [&str; 4] = ["never", "not", "won't", "can't"];
 

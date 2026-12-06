@@ -55,6 +55,14 @@ fn times_of_day_are_understood() {
     assert_eq!(due("by 8am"), Some(monday + DAY + 8 * HOUR));
     assert_eq!(due("tomorrow at 10am"), Some(monday + DAY + 10 * HOUR));
     assert_eq!(due("by Friday at 2pm"), Some(monday + 4 * DAY + 14 * HOUR));
+    assert_eq!(due("by Friday 3pm"), Some(monday + 4 * DAY + 15 * HOUR));
+    assert_eq!(due("before tomorrow noon"), Some(monday + DAY + 12 * HOUR));
+    assert_eq!(due("tomorrow noon works"), Some(monday + DAY + 12 * HOUR));
+    assert_eq!(due("friday 3 works"), Some(monday + 4 * DAY + 15 * HOUR));
+    assert_eq!(due("meet 10am"), Some(monday + 10 * HOUR));
+    assert_eq!(due("change the music at 0:32"), None);
+    assert_eq!(due("cut it to 60 seconds"), None);
+    assert_eq!(due("add 2 more slides"), None);
     assert_eq!(due("at 99"), None);
     assert_eq!(due("by the way"), None);
 }
@@ -314,4 +322,190 @@ fn transcript_diff_reports_only_new_lines() {
             .is_empty()
     );
     assert_eq!(diff.new_lines("Priya", &["ok"]), ["ok"]);
+}
+
+fn me(at: u64, text: &str) -> Observation {
+    chat(at, Author::User, text)
+}
+
+#[test]
+fn a_first_cut_closes_the_promise_but_not_the_request() {
+    let mut companion = companion();
+    companion.observe(&alex(
+        MONDAY_9AM,
+        "Can you cut this to 60 seconds with Spanish captions by Friday 3pm?",
+    ));
+    companion.observe(&me(
+        MONDAY_9AM + 5 * 60_000,
+        "On it, I'll send a first cut on Wednesday",
+    ));
+    companion.observe(
+        &me(
+            MONDAY_9AM + 2 * DAY,
+            "First cut, English captions only for now",
+        )
+        .with_artifact(Artifact::File("cut-v1.mp4".to_owned())),
+    );
+    let items: Vec<_> = companion.world().items().collect();
+    let request = items.iter().find(|i| i.kind == ItemKind::Request).unwrap();
+    let promise = items
+        .iter()
+        .find(|i| i.kind == ItemKind::Commitment)
+        .unwrap();
+    assert!(matches!(promise.status, ItemStatus::Done { .. }));
+    assert!(request.status.is_active(MONDAY_9AM + 2 * DAY));
+    assert_eq!(request.last_progress_ms, Some(MONDAY_9AM + 2 * DAY));
+}
+
+#[test]
+fn a_final_file_closes_the_request() {
+    let mut companion = companion();
+    companion.observe(&alex(
+        MONDAY_9AM,
+        "Can you cut this to 60 seconds by Friday?",
+    ));
+    companion.observe(
+        &me(MONDAY_9AM + DAY, "Here you go!")
+            .with_artifact(Artifact::File("final-60s.mp4".to_owned())),
+    );
+    let request = companion.world().items().next().unwrap();
+    assert!(matches!(request.status, ItemStatus::Done { .. }));
+}
+
+#[test]
+fn a_revision_links_to_the_job_and_inherits_its_due_time() {
+    let mut companion = companion();
+    companion.observe(&alex(
+        MONDAY_9AM,
+        "Can you cut this to 60 seconds by Friday 3pm?",
+    ));
+    companion.observe(&alex(
+        MONDAY_9AM + 2 * DAY,
+        "Looks good! Can you change the music at 0:32 and add the Spanish captions?",
+    ));
+    let items: Vec<_> = companion.world().items().collect();
+    assert_eq!(items.len(), 2);
+    let monday = Clock::default().local_day_start(MONDAY_9AM);
+    assert_eq!(items[1].linked_to, Some(items[0].id));
+    assert_eq!(items[1].due_ms, Some(monday + 4 * DAY + 15 * HOUR));
+}
+
+#[test]
+fn messages_in_one_burst_still_merge_into_one_request() {
+    let mut companion = companion();
+    companion.observe(&alex(MONDAY_9AM, "Can you send the deck by Friday?"));
+    companion.observe(&alex(MONDAY_9AM + 60_000, "Please add the Q3 chart too"));
+    assert_eq!(companion.world().items().count(), 1);
+}
+
+#[test]
+fn a_follow_up_raises_the_existing_item() {
+    let mut companion = companion();
+    let priya = |at, text| {
+        Observation::new(
+            at,
+            SourceKind::Screen,
+            "Slack",
+            "dm-priya",
+            Author::Other("Priya".to_owned()),
+            text,
+        )
+    };
+    companion.observe(&priya(
+        MONDAY_9AM,
+        "Could you review my PR before tomorrow noon?",
+    ));
+    let first = companion.review(MONDAY_9AM + DAY, None);
+    assert!(first.iter().any(|i| i.kind == InterventionKind::Interrupt));
+    let later = MONDAY_9AM + 3 * DAY;
+    assert!(
+        companion
+            .observe(&priya(later, "any chance you looked at the PR?"))
+            .is_empty()
+    );
+    assert_eq!(companion.world().items().count(), 1);
+    let raised = companion.review(later + 60_000, None);
+    assert!(
+        raised
+            .iter()
+            .any(|i| i.kind == InterventionKind::Interrupt && i.message.contains("followed up")),
+        "{raised:?}"
+    );
+}
+
+#[test]
+fn a_request_without_a_due_date_is_reminded_once() {
+    let mut companion = companion();
+    companion.observe(&alex(
+        MONDAY_9AM,
+        "Could you send me the brand font files please?",
+    ));
+    assert!(
+        companion
+            .review(MONDAY_9AM + HOUR, None)
+            .iter()
+            .all(|i| i.kind == InterventionKind::Queue)
+    );
+    let reminded = companion.review(MONDAY_9AM + DAY, None);
+    assert!(
+        reminded
+            .iter()
+            .any(|i| i.kind == InterventionKind::Interrupt && i.message.contains("no due date")),
+        "{reminded:?}"
+    );
+    assert!(companion.review(MONDAY_9AM + 3 * DAY, None).is_empty());
+}
+
+#[test]
+fn a_bill_gets_a_working_day_of_notice() {
+    let mut companion = companion();
+    let thursday_840 = MONDAY_9AM + 3 * DAY - 20 * 60_000;
+    companion.observe(&Observation::new(
+        thursday_840,
+        SourceKind::Mcp,
+        "Mail",
+        "billing",
+        Author::Other("Studio Rental".to_owned()),
+        "Invoice #331 for the camera rental, $240, is due by Friday",
+    ));
+    let now = companion.review(thursday_840 + 5 * 60_000, None);
+    assert!(
+        now.iter().any(|i| i.kind == InterventionKind::Interrupt),
+        "{now:?}"
+    );
+}
+
+#[test]
+fn a_bill_due_monday_is_raised_on_friday() {
+    let mut companion = companion();
+    let monday = Clock::default().local_day_start(MONDAY_9AM);
+    let wednesday = MONDAY_9AM + 2 * DAY;
+    companion.observe(&Observation::new(
+        wednesday,
+        SourceKind::Mcp,
+        "Mail",
+        "billing",
+        Author::Other("Host".to_owned()),
+        "Invoice #9 is due on Monday",
+    ));
+    assert!(
+        companion
+            .review(monday + 4 * DAY + 7 * HOUR, None)
+            .iter()
+            .all(|i| i.kind != InterventionKind::Interrupt)
+    );
+    assert!(
+        companion
+            .review(monday + 4 * DAY + 8 * HOUR, None)
+            .iter()
+            .any(|i| i.kind == InterventionKind::Interrupt)
+    );
+}
+
+#[test]
+fn a_promise_is_queued_in_the_users_voice() {
+    let mut companion = companion();
+    companion.observe(&me(MONDAY_9AM, "I'll send the numbers on Friday"));
+    let queued = companion.review(MONDAY_9AM + 60_000, None);
+    assert!(queued[0].message.starts_with("You promised"), "{queued:?}");
 }
