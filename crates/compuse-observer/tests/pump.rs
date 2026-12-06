@@ -192,3 +192,23 @@ fn the_run_loop_reads_after_quiet_and_stops_on_request() {
     assert_eq!(stats.reads, 1);
     assert_eq!(window.reads.get(), 1);
 }
+
+#[test]
+fn card_fields_are_dropped_like_passwords() {
+    let snapshot = RawSnapshot {
+        application: "Browser".to_owned(),
+        elements: vec![
+            element(1, Role::Edit, "Card number", Some("4242424242424242")),
+            element(1, Role::Edit, "CVC", Some("123")),
+            element(1, Role::Edit, "Message", Some("hello")),
+        ],
+    };
+    let lines = lines_from_snapshot(&snapshot);
+    assert!(
+        lines
+            .iter()
+            .all(|line| !line.text.contains("4242") && line.text != "123")
+    );
+    assert_eq!(lines.iter().filter(|line| line.is_password).count(), 2);
+    assert!(lines.iter().any(|line| line.text == "hello"));
+}

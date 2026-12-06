@@ -22,7 +22,7 @@ pub fn lines_from_snapshot(snapshot: &RawSnapshot) -> Vec<Line> {
     let elements = &snapshot.elements;
     let mut lines: Vec<Line> = Vec::new();
     for (index, element) in elements.iter().enumerate() {
-        if element.is_password {
+        if element.is_sealed() {
             lines.push(Line {
                 text: String::new(),
                 author: None,

@@ -13,10 +13,16 @@ pub use keys::events as key_events;
 pub use mapping::{BrowserNode, document_order, has_sealed_ancestor, node_to_element};
 
 const SCROLL_PIXELS: i32 = 240;
-const SET_VALUE: &str = "function(value) { if (this.type === 'password') { return 'password'; } this.focus(); const proto = Object.getPrototypeOf(this); const setter = Object.getOwnPropertyDescriptor(proto, 'value'); if (setter && setter.set) { setter.set.call(this, value); } else if (this.isContentEditable) { this.textContent = value; } else { this.value = value; } this.dispatchEvent(new Event('input', { bubbles: true })); this.dispatchEvent(new Event('change', { bubbles: true })); return 'ok'; }";
+const SET_VALUE: &str = "function(value) { if (this.type === 'password') { return 'password'; } if (/(^|\\s)cc-(number|csc|exp)/i.test(this.getAttribute('autocomplete') || '')) { return 'password'; } this.focus(); const proto = Object.getPrototypeOf(this); const setter = Object.getOwnPropertyDescriptor(proto, 'value'); if (setter && setter.set) { setter.set.call(this, value); } else if (this.isContentEditable) { this.textContent = value; } else { this.value = value; } this.dispatchEvent(new Event('input', { bubbles: true })); this.dispatchEvent(new Event('change', { bubbles: true })); return 'ok'; }";
 const CLICK: &str = "function() { this.scrollIntoView({ block: 'center', inline: 'center' }); this.click(); return 'ok'; }";
 const SCROLL: &str = "function(dx, dy) { const target = (this === document.documentElement || this === document.body || this.nodeType === 9) ? window : this; target.scrollBy(dx, dy); return 'ok'; }";
-const IS_PASSWORD: &str = "function() { return this.type === 'password'; }";
+const FIELD_KIND: &str = "function() { if (this.type === 'password') { return 'password'; } const tokens = (this.getAttribute('autocomplete') || '').toLowerCase().split(/\\s+/); return tokens.find((token) => /^cc-(number|csc|exp)/.test(token)) || ''; }";
+
+enum FieldKind {
+    Password,
+    Card(String),
+    Plain,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ConnectError {
@@ -160,11 +166,13 @@ impl BrowserBackend {
         Ok(reply["result"]["value"].clone())
     }
 
-    fn is_password(&mut self, backend_id: i64) -> bool {
+    fn field_kind(&mut self, backend_id: i64) -> FieldKind {
         let handle = mapping::handle_for(backend_id);
-        self.call_on(&handle, IS_PASSWORD, vec![])
-            .map(|value| value == json!(true))
-            .unwrap_or(true)
+        match self.call_on(&handle, FIELD_KIND, vec![]) {
+            Ok(Value::String(kind)) if kind.is_empty() => FieldKind::Plain,
+            Ok(Value::String(kind)) if kind.starts_with("cc-") => FieldKind::Card(kind),
+            _ => FieldKind::Password,
+        }
     }
 
     fn send_keys(&mut self, chord: &compuse_agent::KeyChord) -> Result<(), BackendError> {
@@ -216,11 +224,19 @@ impl Backend for BrowserBackend {
                 continue;
             }
             names.insert(&node.id, &node.name);
-            let password = node.editable && node.backend_id.is_some_and(|id| self.is_password(id));
+            let kind = match node.backend_id {
+                Some(id) if node.editable => self.field_kind(id),
+                _ => FieldKind::Plain,
+            };
+            let password = matches!(kind, FieldKind::Password);
             if password || mapping::is_text_field(node) {
                 sealed.insert(&node.id);
             }
-            if let Some(element) = node_to_element(node, depth, password) {
+            if let Some(mut element) = node_to_element(node, depth, password) {
+                if let FieldKind::Card(token) = kind {
+                    element.automation_id = Some(token);
+                    element.value = None;
+                }
                 elements.push(element);
             }
         }

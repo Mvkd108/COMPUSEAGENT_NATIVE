@@ -80,7 +80,7 @@ ADR: `docs/adr/0005-learn-from-open-source.md`.
 
 - Outcomes are exactly `committed`, `refused`, `failed`, and `indeterminate`. `committed` requires an `ExternalSideEffectObservation`. An OS or API success return is never proof.
 - Model output is untrusted data. Validate every proposed action locally before running it. Actions that are destructive, external, financial, credential-related, or irreversible require user confirmation.
-- Never type into or read password fields. Never write commands, typed values, page text, screenshots, or credentials to diagnostics.
+- Never type into or read password fields or payment-card fields (number, security code, expiry; ADR 0033). Never write commands, typed values, page text, screenshots, or credentials to diagnostics.
 - Target platforms are Windows and macOS (`docs/adr/0006-target-windows-and-macos.md`).
 
 ## 7. Verification

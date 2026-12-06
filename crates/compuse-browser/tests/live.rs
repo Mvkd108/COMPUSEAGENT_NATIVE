@@ -16,6 +16,7 @@ const PAGE: &str = r#"<!doctype html><html><head><title>Notes</title></head><bod
 <button id="go" onclick="document.getElementById('out').textContent = 'Results for ' + document.getElementById('q').value">Search</button>
 <label><input id="remember" type="checkbox"> Remember me</label>
 <label>Password <input id="pw" type="password" value="hunter2"></label>
+<label>Pay with <input id="cc" autocomplete="billing cc-number" value="4242424242424242"></label>
 <p id="out">No search yet</p><div contenteditable aria-label="Rich">rich text</div></main></body></html>"#;
 
 struct Browser {
@@ -166,7 +167,8 @@ fn observation_reads_roles_names_states_and_hides_passwords() {
         .lines()
         .filter(|line| line.contains("set_value"))
         .count();
-    assert_eq!(writable, 3, "{text}");
+    assert_eq!(writable, 4, "{text}");
+    assert!(!text.contains("4242"), "{text}");
     reference(&text, "edit", "Rich");
 }
 
@@ -268,6 +270,39 @@ fn backend_refuses_to_write_password_fields_and_keys_type_text() {
             .evaluate("document.getElementById('q').value")
             .unwrap(),
         "rust"
+    );
+}
+
+#[test]
+#[ignore = "launches a local Chrome; run with --ignored (CI sets COMPUSE_CHROME)"]
+fn card_fields_marked_by_autofill_are_never_read_or_written() {
+    let browser = launch();
+    let mut backend = open_page(&browser);
+    let raw = backend.snapshot().unwrap();
+    let card = raw
+        .elements
+        .iter()
+        .find(|element| element.name == "Pay with")
+        .unwrap();
+    assert_eq!(card.automation_id.as_deref(), Some("cc-number"));
+    assert_eq!(card.value, None);
+    assert!(card.is_payment_card());
+    let handle = card.handle.clone();
+    let text = Snapshot::build(SnapshotId(1), raw, ObservationBudget::default()).render();
+    assert!(!text.contains("4242"), "{text}");
+    assert!(
+        backend
+            .perform(
+                Some(&handle),
+                &compuse_agent::Command::SetValue("4111111111111111".to_owned()),
+            )
+            .is_err()
+    );
+    assert_eq!(
+        backend
+            .evaluate("document.getElementById('cc').value")
+            .unwrap(),
+        "4242424242424242"
     );
 }
 

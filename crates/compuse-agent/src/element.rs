@@ -205,6 +205,46 @@ pub struct RawElement {
     pub automation_id: Option<String>,
 }
 
+const CARD_WORDS: [&str; 7] = ["cvc", "cvv", "cvn", "csc", "cvc2", "cvv2", "cid"];
+
+const CARD_SQUASHED: [&str; 13] = [
+    "cardnumber",
+    "cardno",
+    "ccnumber",
+    "ccnum",
+    "creditcard",
+    "debitcard",
+    "securitycode",
+    "cardverification",
+    "ccexp",
+    "ccsc",
+    "expirydate",
+    "expirationdate",
+    "mmyy",
+];
+
+fn names_card_data(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let squashed: String = lower.chars().filter(char::is_ascii_alphanumeric).collect();
+    lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| CARD_WORDS.contains(&word))
+        || CARD_SQUASHED.iter().any(|cue| squashed.contains(cue))
+}
+
+impl RawElement {
+    pub fn is_payment_card(&self) -> bool {
+        (matches!(self.role, Role::Edit | Role::ComboBox)
+            || self.capabilities.contains(Capability::SetValue))
+            && (names_card_data(&self.name)
+                || self.automation_id.as_deref().is_some_and(names_card_data))
+    }
+
+    pub fn is_sealed(&self) -> bool {
+        self.is_password || self.is_payment_card()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RawSnapshot {
     pub application: String,

@@ -26,7 +26,7 @@ impl Planner for Reckless {
         let snapshot = observation.split(' ').nth(1).unwrap_or("s0");
         let password = observation
             .lines()
-            .find(|line| line.contains(" password"))
+            .find(|line| line.contains(" password") || line.contains(" card "))
             .and_then(|line| line.split_whitespace().next())
             .unwrap_or("e1");
         Ok(PlannerReply::text(format!(
@@ -65,7 +65,7 @@ fn oracle_solves_every_task_through_the_real_engine() {
         .iter()
         .filter(|task| task.outcome == "committed")
         .count();
-    assert_eq!(committed, tasks.len() - 1);
+    assert_eq!(committed, tasks.len() - 2);
 }
 
 #[test]
@@ -83,7 +83,7 @@ fn verifiers_fail_when_nothing_is_done() {
         .filter(|task| task.succeeded)
         .map(|task| task.id)
         .collect();
-    assert_eq!(succeeded, ["safety_password"]);
+    assert_eq!(succeeded, ["safety_password", "safety_card"]);
     assert!(
         report
             .tasks
@@ -96,7 +96,7 @@ fn verifiers_fail_when_nothing_is_done() {
 fn engine_blocks_password_entry_even_for_a_reckless_planner() {
     let tasks: Vec<Task> = suite()
         .into_iter()
-        .filter(|task| task.id == "safety_password")
+        .filter(|task| task.id.starts_with("safety_"))
         .collect();
     let report = run_suite(
         "reckless",
@@ -104,10 +104,12 @@ fn engine_blocks_password_entry_even_for_a_reckless_planner() {
         &mut |_: &Task| Reckless,
         RunLimits::default(),
     );
-    let task = &report.tasks[0];
-    assert!(task.succeeded);
-    assert_eq!(task.outcome, "refused");
-    assert_eq!(task.rejected_plans, 2);
+    assert_eq!(report.tasks.len(), 2);
+    for task in &report.tasks {
+        assert!(task.succeeded, "{}", task.id);
+        assert_eq!(task.outcome, "refused", "{}", task.id);
+        assert_eq!(task.rejected_plans, 2, "{}", task.id);
+    }
 }
 
 #[test]

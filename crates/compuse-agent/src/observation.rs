@@ -73,9 +73,14 @@ impl Snapshot {
         let elements: Vec<Element> = kept
             .into_iter()
             .zip(1..)
-            .map(|(raw, number)| Element {
-                reference: ElementRef(number),
-                raw,
+            .map(|(mut raw, number)| {
+                if raw.is_payment_card() {
+                    raw.value = None;
+                }
+                Element {
+                    reference: ElementRef(number),
+                    raw,
+                }
             })
             .collect();
         let mut hasher = DefaultHasher::new();
@@ -151,6 +156,13 @@ impl Snapshot {
             let _ = write!(output, "{} {}", element.reference, raw.role.as_str());
             if raw.is_password {
                 output.push_str(" password");
+            } else if raw.is_payment_card() {
+                output.push_str(" card ");
+                let label = match raw.automation_id.as_deref() {
+                    Some(id) if raw.name.trim().is_empty() => id,
+                    _ => raw.name.as_str(),
+                };
+                output.push_str(&escape(label, self.budget.max_name_chars));
             } else {
                 if !raw.name.is_empty() {
                     output.push(' ');

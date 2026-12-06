@@ -3,7 +3,7 @@ use std::fmt;
 use serde::Deserialize;
 
 use crate::element::{Capability, ElementHandle};
-use crate::keys::KeyChord;
+use crate::keys::{Key, KeyChord};
 use crate::observation::{ElementRef, Snapshot, SnapshotId};
 use crate::policy::{Policy, Risk, derive_risk};
 
@@ -98,6 +98,8 @@ pub enum PlanRejection {
     Unsupported { index: usize },
     Disabled { index: usize },
     PasswordTarget { index: usize },
+    PaymentCardTarget { index: usize },
+    TypingIntoSealedField { index: usize },
     InvalidText { index: usize },
     InvalidKeys { index: usize },
     InvalidUrl { index: usize },
@@ -121,6 +123,12 @@ impl PlanRejection {
             Self::Unsupported { index } => format!("action {index} is not offered by its target"),
             Self::Disabled { index } => format!("action {index} targets a disabled element"),
             Self::PasswordTarget { index } => format!("action {index} targets a password field"),
+            Self::PaymentCardTarget { index } => format!(
+                "action {index} would type into a payment card field; ask the user to type card details themselves"
+            ),
+            Self::TypingIntoSealedField { index } => format!(
+                "action {index} would type characters into a focused password or payment card field"
+            ),
             Self::InvalidText { index } => {
                 format!("action {index} text is empty, too long, or has control characters")
             }
@@ -319,6 +327,16 @@ fn validate_action(
             }
         }
     };
+    if let Command::Key(chord) = &command
+        && !chord.has_command_modifier()
+        && matches!(chord.key, Key::Letter(_) | Key::Digit(_))
+        && snapshot
+            .elements()
+            .iter()
+            .any(|element| element.raw.states.focused && element.raw.is_sealed())
+    {
+        return Err(PlanRejection::TypingIntoSealedField { index });
+    }
     let Some(capability) = command.required_capability() else {
         let risk = derive_risk(&command, None);
         return Ok(ValidatedAction {
@@ -336,6 +354,9 @@ fn validate_action(
     let raw = &element.raw;
     if raw.is_password && command != Command::Focus {
         return Err(PlanRejection::PasswordTarget { index });
+    }
+    if raw.is_payment_card() && matches!(command, Command::SetValue(_)) {
+        return Err(PlanRejection::PaymentCardTarget { index });
     }
     if !raw.capabilities.contains(capability) {
         return Err(PlanRejection::Unsupported { index });
