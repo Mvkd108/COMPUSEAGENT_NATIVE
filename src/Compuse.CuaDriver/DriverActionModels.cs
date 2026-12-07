@@ -337,7 +337,8 @@ public sealed record ClickRequest
         int? y = null,
         DriverDeliveryMode deliveryMode = DriverDeliveryMode.Background,
         string? button = "left",
-        int count = 1)
+        int count = 1,
+        ulong windowId = 0)
     {
         if (elementTarget is null && (x is null || y is null))
         {
@@ -352,6 +353,16 @@ public sealed record ClickRequest
         if (elementTarget is not null && pid is null)
         {
             throw new ArgumentException("An element-targeted click requires a pid.", nameof(pid));
+        }
+
+        if (elementTarget is null && windowId == 0 && pid is null)
+        {
+            throw new ArgumentException("A coordinate click requires a pid (and a window id to stay window-bound).", nameof(pid));
+        }
+
+        if (elementTarget is null && windowId != 0 && pid is null)
+        {
+            throw new ArgumentException("A window-bound coordinate click requires a pid.", nameof(pid));
         }
 
         if (deliveryMode == default || !Enum.IsDefined(deliveryMode) || deliveryMode == DriverDeliveryMode.Unknown)
@@ -379,6 +390,7 @@ public sealed record ClickRequest
         DeliveryMode = deliveryMode;
         Button = button;
         Count = count;
+        WindowId = windowId;
     }
 
     public uint? Pid { get; }
@@ -395,6 +407,13 @@ public sealed record ClickRequest
 
     public int Count { get; }
 
+    /// <summary>
+    /// Optional window binding for coordinate clicks. When set, the click is
+    /// scoped to the named window at the driver and the coordinates are treated
+    /// as window-local pixels inside the captured window bounds.
+    /// </summary>
+    public ulong WindowId { get; }
+
     internal ulong RequiredWindowId
     {
         get
@@ -404,7 +423,7 @@ public sealed record ClickRequest
                 return ElementTarget.WindowId;
             }
 
-            return 0;
+            return WindowId;
         }
     }
 }

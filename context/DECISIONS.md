@@ -353,3 +353,119 @@ already-running Notepad process and opens the file in an existing window,
 replacing that window's document. The qualification test therefore refuses to
 run while any Notepad window is open. The user's `maisha cheklist.txt` file is
 intact on disk; its open Notepad window was closed during qualification.
+
+## 2026-09-11 — Verify-after-action is the first Compuse-specific feature
+
+`Compuse.VerifyAfterAction` executes one Windows action and commits only when a
+product-owned read-back proves the requested application-owned state
+(`ExternalSideEffectObservation`), never on the action tool's success return.
+The handler owns the capture→act→verify turn and resolves targets and
+postconditions by stable selectors (role/label) to fresh element tokens from
+its own snapshot — pre-captured tokens are invalidated by a new snapshot, so
+callers never hold one. Background refusals never escalate to foreground and
+possibly-mutating actions are never auto-retried. `verify_after_action`
+validation failures are invalid requests, never operation results.
+
+## 2026-09-13 — Deterministic element resolution, never silent selection
+
+Selector resolution is three-way and deterministic: zero matches →
+`target_not_found`/`postcondition_target_missing`, exactly one match →
+proceed, multiple matches → `ambiguous_target` with no dispatch. `ElementReference`
+may narrow by exact label (`LabelEquals`) or an explicit element `Index` that
+must also satisfy the other constraints. No selector ambiguity can ever result
+in dispatch, and no arbitrary match is selected silently. A truncated UIA
+snapshot (detected from `TotalElementCount`, count/depth caps, or
+`capture_coverage`) never produces a definitive not-found; the finding is
+`snapshot_incomplete`, refused pre-dispatch and `indeterminate` during
+verification.
+
+## 2026-09-13 — Strong window identity and window-bound coordinates (superseded below)
+
+PID+HWND alone is never identity. The handler captures a window fingerprint
+(pid, window id, app name, title, bounds), revalidates it on every observation,
+validates an optional caller `WindowIdentityHint` at the first capture, and
+cross-checks `list_windows(pid)` before dispatch; stale or substituted windows
+refuse (`stale_identity`) before dispatch and are `indeterminate` after.
+Coordinate clicks are declared window-local physical pixels, validated inside
+the captured window bounds, and dispatched with `window_id` so a window-scoped
+request can never silently click another window or the desktop surface.
+
+## 2026-09-13 — Honest delivery modes and bounded verification
+
+Foreground delivery is accepted only for element/coordinate clicks (and
+observe-only); every other action kind is background-only and a foreground
+request is rejected at construction, so `--foreground` is never honored as a
+background-only operation. Post-action verification is a bounded settle loop
+(configurable polling interval and settle window, operation deadline as the
+hard limit): re-observation may repeat, the mutating action is dispatched at
+most once and never retried, and committed requires the requested state proven
+by an independent observation within the window. Element appearance/disappearance,
+target-window disappearance, and process-scoped window-title appearance/
+disappearance are expressible postconditions. Every observation and terminal
+finding carries its own `context.Clock.UtcNow` timestamp.
+
+## 2026-09-13 — Bounded driver permissions are the CLI default
+
+`verify-after-action` defaults to the bounded capability-manifest driver mode
+and fails closed without `--manifest`; the broader standard permission set
+requires the explicit `--standard` option and is never implied. Ambient
+`CUA_DRIVER_*` permission variables never change the effective policy, and the
+effective mode is shown in diagnostics without exposing secrets.
+
+## 2026-09-13 — Element indices are narrowing-only
+
+A snapshot element index is not a stable selector by itself; a stale index in a
+refreshed snapshot could silently name a different element. `ElementReference`
+rejects index-only references and requires an index to accompany a stable
+constraint (role, exact label, label substring, or automation id). The CLI
+requires a stable selector flag alongside `--target-index`/`--post-index`. Exact
+label and automation id are preferred over substring matching.
+
+## 2026-09-13 — Window identity is only as strong as Windows evidence
+
+PID+HWND+app-name is explicitly not described as "strong" identity. A narrow
+`IWindowIdentityProbe` seam reads Windows directly — HWND→PID ownership,
+process creation time (PID reuse), canonical executable path, and the top-level
+UI Automation runtime id (window-generation identity) — and revalidates before
+dispatch and during each observation. When Windows exposes no strong marker the
+limitation is recorded, never overclaimed; a previously observable identity that
+becomes unobservable, or a probe fault, fails closed. Title and bounds changes
+never look like replacement. Mutating CLI requests require `--app-name` or
+`--app-title` so a window is never addressed by raw PID and HWND alone.
+
+## 2026-09-13 — Coordinates live in the driver screenshot space
+
+Coordinate clicks are window-local pixels in the `get_window_state` screenshot
+space, validated against the captured screenshot width/height, cross-checked for
+consistency with the captured window bounds, and dispatched with `window_id`.
+Missing or inconsistent screenshot dimensions refuse with
+`coordinates_unavailable`; scale factors are computed independently per axis and
+recorded (a scale factor of one is never assumed). The serialized coordinate
+payload is pinned by adapter contract fixtures; live confirmation against the
+pinned 0.27.0 `click` tool schema is pending qualification, never claimed.
+
+## 2026-09-13 — Appearance/disappearance require a proven baseline transition
+
+Desired states (`present`/`absent`) and transitions (`element_appears`,
+`element_disappears`, `window_absent`, `window_title_appears`,
+`window_title_disappears`) are distinct and never overloaded. A transition
+requires a pre-action baseline that contradicts it; an already-satisfied
+condition refuses `transition_baseline_violated` before dispatch, and a
+truncated or ambiguous baseline fails closed. The transitioned state must be
+observed on a configurable number of consecutive complete observations
+(`TransitionConfirmationCount`, default 2), so an oscillating state is never
+reported as changed. `window_title_*` transitions require a baseline
+`list_windows(pid)` match state so a same-title window replaced by a different
+window is not reported as appearing or disappearing.
+
+## 2026-09-13 — Repeatable Windows qualification harness
+
+`eng/verify-windows.ps1` is the checked-in, repeatable qualification entry point:
+SDK pin check against `global.json`, locked restore, zero-warning Release build,
+the full suite with per-project totals, format verification, and `git diff
+--check`. The real-driver lane is reported distinctly — SKIPPED when
+`COMPUSE_CUA_DRIVER_EXE` is unavailable, never as passed — and the harness never
+downloads or updates the driver, never launches Notepad, never touches user
+documents, and never accesses a signed-in browser profile. Hosted CI
+(`.github/workflows/ci.yml`) runs only the deterministic unit/contract gate; real
+GUI qualification remains an interactive/manual lane.

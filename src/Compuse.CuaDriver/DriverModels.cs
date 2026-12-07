@@ -100,7 +100,8 @@ public sealed record AccessibilityElementInfo
         WindowBounds? frame,
         int? parentIndex,
         int depth,
-        string? elementToken = null)
+        string? elementToken = null,
+        string? automationId = null)
     {
         ElementIndex = elementIndex;
         Role = role;
@@ -113,6 +114,7 @@ public sealed record AccessibilityElementInfo
         ParentIndex = parentIndex;
         Depth = depth;
         ElementToken = elementToken;
+        AutomationId = automationId;
     }
 
     public int ElementIndex { get; }
@@ -136,6 +138,13 @@ public sealed record AccessibilityElementInfo
     public int Depth { get; }
 
     public string? ElementToken { get; }
+
+    /// <summary>
+    /// The driver-reported UIA automation id when the pinned driver exposes one.
+    /// Whether the pinned 0.27.0 driver emits <c>automation_id</c> is pending
+    /// qualification against the real binary; the adapter tolerates its absence.
+    /// </summary>
+    public string? AutomationId { get; }
 }
 
 public sealed record ScreenCaptureInfo

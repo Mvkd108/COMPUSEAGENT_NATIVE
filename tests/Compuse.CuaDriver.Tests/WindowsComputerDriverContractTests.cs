@@ -480,6 +480,68 @@ public sealed class WindowsComputerDriverContractTests
         Assert.IsFalse(result.DispatchMayHaveOccurred);
     }
 
+    // ---------------------------------------------------------------- coordinate click payload
+    //
+    // The serialized payload is the authoritative contract for the pinned
+    // driver. The 0.27.0 click tool's accepted fields (legacy pid/window_id vs
+    // an exact tagged target) are PENDING qualification against the real binary;
+    // these fixture tests pin exactly what this adapter sends and keep the
+    // coordinate click bound to its window.
+
+    [TestMethod]
+    public async Task WindowBoundCoordinateClickSerializesTheExactPayload()
+    {
+        FakeMcpTransport transport = ScriptedDriver(request =>
+            McpTestScript.RespondTo(request, """{"structuredContent":{"delivery":{"mode":"background"},"route":"pixel","effect":"unverifiable"}}"""));
+        await using WindowsComputerDriver driver = CreateDriver(transport);
+        _ = await driver.InitializeAsync(CancellationToken.None);
+
+        _ = await driver.ClickAsync(
+            new ClickRequest(pid: 42, x: 10, y: 20, deliveryMode: DriverDeliveryMode.Background, windowId: 100),
+            CancellationToken.None);
+
+        AssertToolCalled(transport, "click", out JsonElement arguments);
+        Assert.AreEqual(42u, arguments.GetProperty("pid").GetUInt32(), "The coordinate click carries the requested pid.");
+        Assert.AreEqual(10, arguments.GetProperty("x").GetInt32(), "x must be the window-local screenshot pixel.");
+        Assert.AreEqual(20, arguments.GetProperty("y").GetInt32(), "y must be the window-local screenshot pixel.");
+        Assert.AreEqual(100UL, arguments.GetProperty("window_id").GetUInt64(), "A window-bound coordinate click must stay scoped to the window at the driver.");
+        Assert.AreEqual("background", arguments.GetProperty("delivery_mode").GetString());
+        Assert.AreEqual("left", arguments.GetProperty("button").GetString());
+        Assert.AreEqual(1, arguments.GetProperty("count").GetInt32());
+    }
+
+    [TestMethod]
+    public async Task ForegroundCoordinateClickSerializesForegroundDelivery()
+    {
+        FakeMcpTransport transport = ScriptedDriver(request =>
+            McpTestScript.RespondTo(request, """{"structuredContent":{"delivery":{"mode":"foreground"},"route":"pixel","effect":"unverifiable"}}"""));
+        await using WindowsComputerDriver driver = CreateDriver(transport);
+        _ = await driver.InitializeAsync(CancellationToken.None);
+
+        _ = await driver.ClickAsync(
+            new ClickRequest(pid: 42, x: 5, y: 5, deliveryMode: DriverDeliveryMode.Foreground, windowId: 100),
+            CancellationToken.None);
+
+        AssertToolCalled(transport, "click", out JsonElement arguments);
+        Assert.AreEqual("foreground", arguments.GetProperty("delivery_mode").GetString());
+        Assert.AreEqual(100UL, arguments.GetProperty("window_id").GetUInt64());
+    }
+
+    [TestMethod]
+    public async Task CoordinateClickWithoutWindowBindingOmitsTheWindowIdField()
+    {
+        FakeMcpTransport transport = ScriptedDriver(request =>
+            McpTestScript.RespondTo(request, """{"structuredContent":{"delivery":{"mode":"background"},"route":"pixel","effect":"unverifiable"}}"""));
+        await using WindowsComputerDriver driver = CreateDriver(transport);
+        _ = await driver.InitializeAsync(CancellationToken.None);
+
+        _ = await driver.ClickAsync(new ClickRequest(pid: 42, x: 1, y: 1), CancellationToken.None);
+
+        AssertToolCalled(transport, "click", out JsonElement arguments);
+        Assert.IsFalse(arguments.TryGetProperty("window_id", out _), "An unbound coordinate click must not fabricate a window binding.");
+        Assert.IsTrue(arguments.TryGetProperty("x", out _) && arguments.TryGetProperty("y", out _));
+    }
+
     // ---------------------------------------------------------------- capability configuration
 
     [TestMethod]

@@ -1,10 +1,21 @@
 # VERIFY-AFTER-ACTION — decision-complete implementation prompt
 
-Status: PREPARED — decision-complete but **not yet implemented**. This is the
-first unique Compuse feature to build on the hardened Windows foundation
-(filesystem `IFileOperation` + allowlisted Notepad UI Automation recipe + the
-schema-exact TryCua Cua Driver adapter). Work is uncommitted on
-`cursor/track-a-filesystem-prototype`.
+Status: IMPLEMENTED AND VERIFIED. `Compuse.VerifyAfterAction` now executes one
+Windows action through `Compuse.CuaDriver`, independently observes the
+application-owned state afterward, and returns `committed` only when the
+requested state is proven by an `ExternalSideEffectObservation`. The `compuse
+verify-after-action` CLI command is wired with the product exit-code
+convention. See `context/sessions/2026-09-11-verify-after-action.md` and the
+`## Verify-after-action` section of `README.md` for the implementation record.
+The design below is preserved as the authoritative contract the implementation
+followed.
+
+This is the first unique Compuse feature to build on the hardened Windows
+foundation (filesystem `IFileOperation` + allowlisted Notepad UI Automation
+recipe + the schema-exact TryCua Cua Driver adapter). Work is uncommitted on
+`cursor/track-a-filesystem-prototype` (the foundation checkpoint is committed
+at `5ee2c34`; the feature itself is uncommitted pending an explicit
+commit/merge instruction).
 
 ## Outcome: one decision complete feature
 

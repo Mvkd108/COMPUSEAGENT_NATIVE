@@ -1,0 +1,53 @@
+name: CI
+
+# Deterministic unit and contract verification only. Real GUI qualification
+# requires an interactive desktop session and the pinned Cua Driver; a hosted
+# non-interactive runner cannot provide that, so the real-driver lane is never
+# claimed here. Run eng\verify-windows.ps1 locally (or in an interactive
+# Windows session) with COMPUSE_CUA_DRIVER_EXE set for the real-driver lane.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-unit-contract:
+    name: Unit and contract tests (no real driver)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install pinned .NET SDK from global.json
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: ./global.json
+
+      - name: Confirm SDK and toolchain
+        shell: pwsh
+        run: |
+          $dotnet = Join-Path $env:LOCALAPPDATA "Microsoft\dotnet\dotnet.exe"
+          if (-not (Test-Path -LiteralPath $dotnet)) {
+            $dotnetCommand = Get-Command dotnet -ErrorAction SilentlyContinue
+            if ($null -eq $dotnetCommand -or [string]::IsNullOrWhiteSpace($dotnetCommand.Source)) {
+              Write-Error "dotnet.exe was not found under %LOCALAPPDATA%\Microsoft\dotnet or on PATH"
+              exit 1
+            }
+            $dotnet = $dotnetCommand.Source
+          }
+          & $dotnet --version
+
+      - name: Qualification harness (locked restore, build, tests, format, diff)
+        shell: pwsh
+        run: ./eng/verify-windows.ps1
+
+      - name: Report real-driver lane as not exercised
+        shell: pwsh
+        if: always()
+        run: |
+          Write-Host "Real GUI qualification is an interactive/manual lane; this hosted run does not exercise it." -ForegroundColor Yellow
+          Write-Host "Run: COMPUSE_CUA_DRIVER_EXE=<path-to-cua-driver.exe> .\eng\verify-windows.ps1" -ForegroundColor Yellow

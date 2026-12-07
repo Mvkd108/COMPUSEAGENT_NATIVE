@@ -9,9 +9,14 @@
     <ItemGroup>
         <PackageReference Include="Google.Protobuf" />
         <ProjectReference Include="..\Compuse.ApplicationSurface\Compuse.ApplicationSurface.csproj" />
+        <ProjectReference Include="..\Compuse.CuaDriver\Compuse.CuaDriver.csproj" />
         <ProjectReference Include="..\Compuse.DropFiles\Compuse.DropFiles.csproj" />
         <ProjectReference Include="..\Compuse.Protocol\Compuse.Protocol.csproj" />
         <ProjectReference Include="..\Compuse.Routing\Compuse.Routing.csproj" />
         <ProjectReference Include="..\Compuse.Runtime\Compuse.Runtime.csproj" />
+        <ProjectReference Include="..\Compuse.VerifyAfterAction\Compuse.VerifyAfterAction.csproj" />
+    </ItemGroup>
+    <ItemGroup>
+        <InternalsVisibleTo Include="Compuse.Cli.Tests" />
     </ItemGroup>
 </Project>

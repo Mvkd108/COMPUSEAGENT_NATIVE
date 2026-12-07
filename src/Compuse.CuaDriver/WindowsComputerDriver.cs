@@ -953,6 +953,14 @@ public sealed class WindowsComputerDriver : IWindowsComputerDriver
                 arguments["x"] = request.X;
                 arguments["y"] = request.Y;
             }
+
+            // A coordinate click bound to a window stays window-scoped at the
+            // driver; without window_id the click could land on another window
+            // or the desktop surface.
+            if (request.WindowId != 0)
+            {
+                arguments["window_id"] = request.WindowId;
+            }
         }
 
         if (includeButtonAndCount)
@@ -1241,7 +1249,8 @@ public sealed class WindowsComputerDriver : IWindowsComputerDriver
             DriverJson.GetBounds(element, "frame"),
             DriverJson.GetInt(element, "parent_index"),
             DriverJson.GetInt(element, "depth") ?? 0,
-            DriverJson.GetString(element, "element_token"));
+            DriverJson.GetString(element, "element_token"),
+            DriverJson.GetString(element, "automation_id"));
     }
 
     private static ScreenCaptureInfo? TryParseScreenshot(JsonElement structured, IReadOnlyList<string> textContent)

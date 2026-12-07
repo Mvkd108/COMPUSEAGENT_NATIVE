@@ -253,6 +253,119 @@ discovery, bounded-mode denial, disposable-profile browser flow, and
 recording start/query/stop. See `THIRD-PARTY-NOTICES.md` for the reuse matrix,
 license, pin, and update procedure.
 
+## Verify-after-action
+
+`Compuse.VerifyAfterAction` is the first Compuse-specific feature on the
+foundation: execute one Windows action through `Compuse.CuaDriver`, then
+independently observe the application-owned state afterward and return exactly
+one of the four outcomes. A `committed` result requires an
+`ExternalSideEffectObservation` of the requested state, proven by a product-
+owned read-back — never by the action tool's success return.
+
+- A `VerifyAfterActionRequest` names exactly one action (element click,
+  coordinate click, `set_value`, `type_text`, `press_key`, `hotkey`, scroll,
+  or observe-only), one window, an explicit delivery mode (`background`
+  default, `foreground` explicit), and one application-owned postcondition
+  (state `value_equals` / `label_contains` / `enabled` / `selected`; desired
+  state `present` / `absent`; or transitions `element_appears` /
+  `element_disappears` / `window_absent` / `window_title_appears` /
+  `window_title_disappears`).
+- The handler owns the capture→act→verify turn: it takes a fresh
+  `get_window_state`, resolves the action target and the postcondition element
+  deterministically to fresh element tokens, dispatches at most once, then
+  verifies through a bounded settle loop. A pre-captured token would be
+  invalidated by a fresh snapshot, so callers never hold one.
+- **Deterministic resolution.** Selector resolution is three-way: zero matches
+  → `target_not_found`/`postcondition_target_missing`; one match → proceed;
+  multiple matches → `ambiguous_target` with no dispatch. Selectors are stable
+  constraints — role, exact label (`--target-label`/`--post-label`), label
+  substring, or automation id — and an explicit element index
+  (`--target-index`/`--post-index`) is narrowing-only: it must accompany a
+  stable constraint and can never silently select a different element. Truncated
+  snapshots never produce a definitive not-found: the finding is
+  `snapshot_incomplete`.
+- **Window identity (honest).** PID+HWND+app-name alone is not "strong"
+  identity. A `WindowsWindowIdentityProbe` reads Windows directly — HWND→PID
+  ownership, process creation time (PID-reuse detection), the canonical
+  executable path, and the top-level UI Automation runtime id (window-generation
+  identity). It runs at capture, immediately before dispatch, and during each
+  post-action observation; a changed identity refuses `stale_identity` before
+  dispatch and is `indeterminate` after a possible dispatch. When Windows
+  exposes no strong marker the limitation is recorded, never overclaimed, and a
+  previously observable identity that becomes unobservable fails closed. Title
+  and bounds changes never look like replacement. Caller constraints
+  (`--app-name`, `--app-title`) pin the first capture, and mutating CLI requests
+  require one so a window is never addressed by raw PID and HWND alone.
+- **Coordinates (driver screenshot space).** Coordinate clicks are window-local
+  pixels in the `get_window_state` screenshot space: validated against the
+  captured screenshot width/height, cross-checked for consistency with the
+  captured window bounds, dispatched with `window_id` so they can never silently
+  land on another window or the desktop surface, and recorded with the
+  independently calculated X and Y scale factors (a scale factor of one is never
+  assumed). Missing or inconsistent screenshot dimensions refuse with
+  `coordinates_unavailable`; out-of-range coordinates refuse with
+  `coordinates_out_of_bounds`. The exact serialized coordinate payload (legacy
+  `pid`/`window_id` + `x`/`y`) is pinned by adapter contract fixtures and is
+  pending live qualification against the pinned 0.27.0 driver binary.
+- **Delivery modes.** `foreground` is accepted only for element/coordinate
+  clicks (and observe-only); other actions are background-only and a foreground
+  request is rejected at construction. Requested and actual delivery mode and
+  route are recorded in evidence. Background refusal never falls back to
+  foreground.
+- **Eventual verification.** The settle loop re-observes with a configurable
+  polling interval inside a configurable settle window (operation deadline as
+  the hard limit); the mutating action is never retried. It supports an element
+  reaching a state, a desired state (`present`/`absent`), and proven
+  transitions: an element appears or disappears, the target window disappears,
+  or a process-scoped window title appears or disappears. A transition requires
+  a pre-action baseline that contradicts it (an already-satisfied condition is
+  refused with `transition_baseline_violated` before dispatch) and the
+  transitioned state must be observed on `TransitionConfirmationCount`
+  (default 2) consecutive complete observations, so an oscillating state is
+  never reported as changed. Proven postcondition → `committed`; contradiction
+  after the settle window → `indeterminate` (`verification_failed`);
+  incomplete/truncated/unavailable observation after a possible dispatch →
+  `indeterminate` (`verification_unavailable`); pre-dispatch inability to
+  identify a unique safe target → `refused`.
+- **Evidence timing.** Every observation and terminal finding captures its own
+  `context.Clock.UtcNow`; verification-attempt count, snapshot id, the identity
+  markers that were available, and the coordinate scale factors are recorded
+  without storing sensitive UI content. A driver success remains `OsApiReturn`
+  diagnostic evidence only.
+- CLI: `compuse verify-after-action --pid <pid> --window <hwnd> --app-name
+  <name>|--app-title <substring> --action <kind> --postcondition <kind>
+  [options]`, reading the driver from `--driver` or `COMPUSE_CUA_DRIVER_EXE`.
+  Mutating actions require `--app-name` or `--app-title`; an element index is
+  narrowing-only. The safe bounded capability-manifest mode is the default and
+  fails closed without `--manifest`; the broader standard permission set
+  requires the explicit `--standard` option. `permission_mode=<effective>` is
+  shown in diagnostics; ambient `CUA_DRIVER_*` variables never change the
+  policy. Exit codes: `0` committed, `1` invalid request, `2` refused,
+  `3` failed, `4` indeterminate.
+- Tests: 67 unit tests (outcome-mapping table, deterministic resolution,
+  truncated snapshots, identity-probe replacement/PID-reuse/inaccessible/race
+  cases, window-bound screenshot-space coordinates, delivery-mode rejection,
+  settle-loop commitment and timeout, transition baseline + stability negatives,
+  evidence timing) and four real-driver integration tests (Calculator click
+  round trip with pointer/foreground measurement, Calculator delayed settle
+  commit, disposable Notepad `set_value` round trip, unobservable target
+  refusal). Real-driver tests run only when `COMPUSE_CUA_DRIVER_EXE` is set.
+
+## Windows qualification harness
+
+`eng\verify-windows.ps1` reproduces the complete local verification sequence:
+it resolves `%LOCALAPPDATA%\Microsoft\dotnet\dotnet.exe`, confirms the pinned
+SDK from `global.json`, performs a locked restore, builds Release with zero
+warnings, runs the full suite with per-project totals, runs format verification
+and `git diff --check`, and reports a distinct REAL-DRIVER lane: when
+`COMPUSE_CUA_DRIVER_EXE` points at an existing `cua-driver.exe` the driver-gated
+tests run as part of the suite; otherwise the lane is reported as SKIPPED, never
+as passed. The harness never downloads or updates the driver, never launches
+Notepad, never touches user documents, and never accesses a signed-in browser
+profile. `.github/workflows/ci.yml` runs the deterministic unit/contract gate on
+a hosted Windows runner without the real driver; real GUI qualification is an
+explicitly interactive/manual lane.
+
 ## Verification
 
 Run every command from the repository root. Restore lock files once after changing package versions, then use locked mode.
@@ -281,10 +394,12 @@ Expected results:
 6. Release build succeeds with 0 warnings and 0 errors.
 7. Format check reports no required changes.
 8. Runtime tests pass 51 cases with 0 failed and 0 skipped.
-9. Full solution tests pass 374 cases with 0 failed and 0 skipped when
+9. Full solution tests pass 470 cases with 0 failed and 0 skipped when
    `COMPUSE_CUA_DRIVER_EXE` points at the pinned `cua-driver.exe`; without the
-   driver the twelve real-driver integration tests are skipped
-   (362 passed + 12 skipped, 0 failed).
+   driver the sixteen real-driver integration tests are skipped
+   (454 passed + 16 skipped, 0 failed).
 10. `bin\probe.dll` is ignored (exit `0`). Runtime `packages.lock.json` is not ignored (exit `1`).
 
-If SDK `10.0.302` is unavailable, verification is blocked. Do not roll forward to another SDK.
+The same sequence is reproduced by `eng\verify-windows.ps1` (see the
+qualification-harness section above). If SDK `10.0.302` is unavailable,
+verification is blocked. Do not roll forward to another SDK.

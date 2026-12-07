@@ -35,6 +35,11 @@ public static class CliApplication
         ArgumentNullException.ThrowIfNull(stdout);
         ArgumentNullException.ThrowIfNull(stderr);
 
+        if (args.Count > 0 && string.Equals(args[0], "verify-after-action", StringComparison.OrdinalIgnoreCase))
+        {
+            return await VerifyAfterActionCli.RunAsync(args, stdout, stderr, cancellationToken).ConfigureAwait(false);
+        }
+
         byte[]? protoPayload = null;
         bool mayNeedProto = false;
         for (int index = 0; index < args.Count; index++)
@@ -113,9 +118,12 @@ public static class CliApplication
           compuse drop-files --copy|--move --to <dir> [--plan] [--timeout <seconds>] [--correlation <guid>] <file>...
           compuse drop-files --copy|--move --app <process-image-name> [--window-class <class>] [--window-title <title>] [--pid <pid>] [--hwnd <hwnd>] [--plan] [--timeout <seconds>] [--correlation <guid>] <file>...
           compuse drop-files --proto [--plan] [--timeout <seconds>]
+          compuse verify-after-action --pid <pid> --window <hwnd> --action <kind> --postcondition <kind> [options]
 
         Source and destination paths may be relative; they are resolved against the current directory.
         --app imports the source file into a matching window of the named application using UI Automation.
+        verify-after-action executes one Windows action, then reads back the application-owned state and
+        returns committed only when the requested state is proven by an independent observation.
         Outcomes are written to stdout as key=value lines, including evidence after execute.
         Diagnostics are written to stderr.
         """ + Environment.NewLine;
