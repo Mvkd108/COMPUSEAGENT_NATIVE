@@ -224,6 +224,7 @@
           "Compuse.ApplicationSurface": "[1.0.0, )",
           "Compuse.CuaDriver": "[1.0.0, )",
           "Compuse.DropFiles": "[1.0.0, )",
+          "Compuse.Observer": "[1.0.0, )",
           "Compuse.Protocol": "[1.0.0, )",
           "Compuse.Routing": "[1.0.0, )",
           "Compuse.Runtime": "[1.0.0, )",
@@ -271,6 +272,12 @@
         "dependencies": {
           "Compuse.Discovery": "[1.0.0, )",
           "Compuse.Routing": "[1.0.0, )"
+        }
+      },
+      "compuse.observer": {
+        "type": "Project",
+        "dependencies": {
+          "Interop.UIAutomationClient": "[10.19041.0, )"
         }
       },
       "compuse.protocol": {

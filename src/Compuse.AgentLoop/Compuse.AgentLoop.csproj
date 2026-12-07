@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net10.0-windows</TargetFramework>
+        <RootNamespace>Compuse.AgentLoop</RootNamespace>
+        <AssemblyName>Compuse.AgentLoop</AssemblyName>
+        <OutputType>Library</OutputType>
+    </PropertyGroup>
+    <ItemGroup>
+        <ProjectReference Include="..\Compuse.Contracts\Compuse.Contracts.csproj" />
+        <ProjectReference Include="..\Compuse.Runtime\Compuse.Runtime.csproj" />
+        <ProjectReference Include="..\Compuse.VerifyAfterAction\Compuse.VerifyAfterAction.csproj" />
+    </ItemGroup>
+</Project>

@@ -116,6 +116,12 @@
           "Compuse.Routing": "[1.0.0, )"
         }
       },
+      "compuse.observer": {
+        "type": "Project",
+        "dependencies": {
+          "Interop.UIAutomationClient": "[10.19041.0, )"
+        }
+      },
       "compuse.protocol": {
         "type": "Project",
         "dependencies": {

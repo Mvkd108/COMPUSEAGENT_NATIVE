@@ -1,64 +1,39 @@
 # Product context
 
+North star: `docs/product/owner-vision-prompt.md`.
+
 ## Thesis
 
-COMPUSEAGENT_NATIVE is independent Windows semantic-automation software. It is
-not a fork of TryCua Cua Driver, Microsoft Computer-Use-Agent, or any other
-agent framework, and it does not copy or vendor their source. It reuses
-maintained open-source Windows components behind narrow product-owned seams:
-FlaUI for UI Automation in the retained Notepad recipe, and TryCua Cua Driver
-as the out-of-process generic computer-control backend (MCP over stdio).
+COMPUSEAGENT_NATIVE is a **second brain with hands** on Windows:
 
-CompuseAgent's differentiators are its own: semantic Windows operations,
-independent observation of requested results, evidence-backed outcomes, safe
-cancellation and retry behavior, application-specific verification, and
-explicit routing between native APIs, accessibility actions, and visual
-interaction. The first product capability is a reliable `drop_files` semantic
-operation with the correct Windows mechanisms instead of treating every file
-transfer as a mouse gesture.
+1. **Best-in-market computer-use agent (Layer 1 — Hands):** A very capable, independent Windows agent that observes, plans, acts, and verifies across real apps, browsers, and external MCP tool servers — without hijacking focus/cursor in background mode, without lying about success, and with explicit confirmation gates before external actions.
+2. **Active companion layer on top (Layers 2–5 — Eyes, Memory, Judgment, Personal Models):** An opt-in, private, local-first assistant that reads structured accessibility text (never screenshots), scrubs secrets before storage, encrypts its timeline at rest with Windows DPAPI, tracks parallel agent sessions (Session Switchboard) and commitments, offers to put an agent on work at the right moment, and learns repeatable routines from verified traces.
+
+It is not a fork of TryCua Cua Driver, Microsoft Computer-Use-Agent, or any other agent framework, and it does not copy or vendor their source. It reuses maintained open-source Windows components behind narrow product-owned seams: FlaUI for UI Automation in the retained Notepad recipe, and TryCua Cua Driver as the out-of-process generic computer-control backend (MCP over stdio).
 
 ## Settled stack
 
-- C# / .NET 10 for contracts, runtime, routing, policy, CLI, diagnostics,
-  managed tests, and the Cua Driver MCP adapter.
-- Windows-only. `Compuse.Contracts`, `Compuse.Requests`, `Compuse.Protocol`,
-  and `Compuse.Runtime` are platform-neutral `net10.0`; every other project
-  targets `net10.0-windows`. No macOS/Linux backends, cross-platform product
-  abstractions, cloud sandboxes, VM orchestration, training infrastructure, or
-  unrelated agent frameworks.
-- Protobuf binary package `compuse.v1` is the canonical external result
-  contract.
-- Filesystem copy/move uses Shell `IFileOperation`; application import uses
-  UI Automation (FlaUI) behind an allowlisted recipe catalog.
-- Generic computer control (windows, capture, accessibility state, background
-  input, browser tools) is delegated to TryCua Cua Driver 0.27.0 (MIT) through
-  a supervised `cua-driver mcp` child process, isolated behind
-  `IWindowsComputerDriver`.
-- A later narrow C++/WinRT component only where native COM/OLE/Shell is
-  justified. OLE application drop remains gated.
+- C# / .NET 10 for contracts, runtime, routing, policy, agent loop, observer/switchboard, CLI, diagnostics, managed tests, and the Cua Driver MCP adapter.
+- Windows-first native implementation (`Compuse.Contracts`, `Compuse.Requests`, `Compuse.Protocol`, `Compuse.Runtime`, and `Compuse.AgentLoop` core contracts on `net10.0` where platform-neutral; Windows modules on `net10.0-windows`).
+- Protobuf binary package `compuse.v1` is the canonical external result contract.
+- Filesystem copy/move uses Shell `IFileOperation`; application import uses UI Automation (FlaUI) behind an allowlisted recipe catalog.
+- Generic computer control (windows, capture, accessibility state, background input, browser tools) is delegated to TryCua Cua Driver 0.27.0 (MIT) through a supervised `cua-driver mcp` child process, isolated behind `IWindowsComputerDriver`.
+- Multi-step execution (`Compuse.AgentLoop`) coordinates verified steps across UI actions, semantic backends, and external MCP tool servers (`IMcpToolClient`) behind an explicit external-action confirmation gate (`IExternalActionGate`) and records verified traces for replay and personal models.
+- Active helper foundation (`Compuse.Observer`) provides opt-in/pausable accessibility observation policy, pre-storage secret/password redaction, Windows DPAPI-encrypted local timeline storage with recall search, and the Session Switchboard.
 
 ## Outcome vocabulary
 
 Exactly `committed`, `refused`, `failed`, and `indeterminate`.
 
-An OS or API success return is diagnostic evidence only. A `committed` result
-requires at least one `ExternalSideEffectObservation`.
+An OS or API success return is diagnostic evidence only. A `committed` result requires at least one `ExternalSideEffectObservation`.
 
-## Background and foreground
+## Background, foreground, and safety non-negotiables
 
-Background delivery is attempted first. The pointer is never moved by
-background operations. Foreground interaction (`SetForegroundWindow`,
-`SendInput`, the system input queue) is a separately authorized mode and is
-recorded when used; it is never a silent fallback.
+- Background delivery is attempted first. The pointer is never moved by background operations. Foreground interaction is a separately authorized mode and is recorded when used; never a silent fallback.
+- External actions (sending messages, posting, emailing, publishing, deleting external state) require explicit confirmation via `IExternalActionGate` and fail closed when denied or unconfigured.
+- Observation is off by default, pausable, structured (accessibility text, never screenshots), redacted before storage, encrypted at rest with Windows DPAPI, and always tagged as untrusted data.
 
-## Out of scope until separately prepared
+## Out of scope
 
-- Hyper-V, GUI, cloud platform, networking, installers. Browser tooling is
-  reused from Cua Driver only through the typed adapter surface; existing
-  signed-in profiles require the explicit `GrantExistingBrowserProfile`
-  capability and are never a default. No Playwright, Selenium, or other
-  browser runtime is added unless a demonstrated Cua gap requires it.
-- CUA/UFO vendoring or source copying; Cua Driver optional vision components
-  (OmniParser, Ultralytics), model weights, cloud Fleets, Lume VMs, and
-  training infrastructure
-- The superseded C++/Go/Hyper-V platform plan from 2026-08-15
+- CUA/UFO vendoring or source copying; Cua Driver optional vision components (OmniParser, Ultralytics), cloud Fleets, Lume VMs, and remote data upload without explicit user opt-in.
+- The superseded C++/Go/Hyper-V platform plan from 2026-08-15.

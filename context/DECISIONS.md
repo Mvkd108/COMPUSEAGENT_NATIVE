@@ -469,3 +469,15 @@ downloads or updates the driver, never launches Notepad, never touches user
 documents, and never accesses a signed-in browser profile. Hosted CI
 (`.github/workflows/ci.yml`) runs only the deterministic unit/contract gate; real
 GUI qualification remains an interactive/manual lane.
+
+## 2026-12-07 — Owner vision: best-in-market Hands plus Active Companion layer
+
+Saved the owner's north star in `docs/product/owner-vision-prompt.md` and
+realigned `context/PRODUCT.md` and `context/NEXT.md`. Both halves are first-class:
+(1) a very capable multi-step computer-use agent (`Compuse.AgentLoop` with
+`IExternalActionGate` external-action confirmation, `IMcpToolClient` external
+MCP tool seam, and verified trace recording), and (2) an active helper layer on
+top (`Compuse.Observer`: opt-in/pausable accessibility policy, pre-storage
+secret/password redaction, Windows DPAPI-encrypted local timeline with recall,
+and the `SessionSwitchboard` surfaced via `compuse switchboard`). M001–M004
+contracts and runtime remain unmodified.

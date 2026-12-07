@@ -9,6 +9,8 @@
     <Project Path="src/Compuse.ApplicationSurface/Compuse.ApplicationSurface.csproj" />
     <Project Path="src/Compuse.CuaDriver/Compuse.CuaDriver.csproj" />
     <Project Path="src/Compuse.VerifyAfterAction/Compuse.VerifyAfterAction.csproj" />
+    <Project Path="src/Compuse.AgentLoop/Compuse.AgentLoop.csproj" />
+    <Project Path="src/Compuse.Observer/Compuse.Observer.csproj" />
     <Project Path="src/Compuse.DropFiles/Compuse.DropFiles.csproj" />
     <Project Path="src/Compuse.Cli/Compuse.Cli.csproj" />
     <Project Path="tests/Compuse.Contracts.Tests/Compuse.Contracts.Tests.csproj" />
@@ -21,6 +23,8 @@
     <Project Path="tests/Compuse.ApplicationSurface.Tests/Compuse.ApplicationSurface.Tests.csproj" />
     <Project Path="tests/Compuse.CuaDriver.Tests/Compuse.CuaDriver.Tests.csproj" />
     <Project Path="tests/Compuse.VerifyAfterAction.Tests/Compuse.VerifyAfterAction.Tests.csproj" />
+    <Project Path="tests/Compuse.AgentLoop.Tests/Compuse.AgentLoop.Tests.csproj" />
+    <Project Path="tests/Compuse.Observer.Tests/Compuse.Observer.Tests.csproj" />
     <Project Path="tests/Compuse.DropFiles.Tests/Compuse.DropFiles.Tests.csproj" />
     <Project Path="tests/Compuse.Cli.Tests/Compuse.Cli.Tests.csproj" />
 </Solution>

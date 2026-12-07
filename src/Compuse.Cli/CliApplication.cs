@@ -40,6 +40,11 @@ public static class CliApplication
             return await VerifyAfterActionCli.RunAsync(args, stdout, stderr, cancellationToken).ConfigureAwait(false);
         }
 
+        if (args.Count > 0 && string.Equals(args[0], "switchboard", StringComparison.OrdinalIgnoreCase))
+        {
+            return await SwitchboardCli.RunAsync(args, stdout, stderr, cancellationToken).ConfigureAwait(false);
+        }
+
         byte[]? protoPayload = null;
         bool mayNeedProto = false;
         for (int index = 0; index < args.Count; index++)
