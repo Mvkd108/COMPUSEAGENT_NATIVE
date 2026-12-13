@@ -16,6 +16,7 @@ internal static class SwitchboardCli
         bool enable = false;
         bool paused = false;
         string? timelinePath = null;
+        string? hooksPath = null;
         List<string> allow = [];
         List<string> exclude = [];
 
@@ -61,6 +62,15 @@ internal static class SwitchboardCli
 
                     timelinePath = args[++index];
                     break;
+                case "--hooks":
+                    if (index + 1 >= args.Count)
+                    {
+                        stderr.WriteLine("--hooks requires a file path.");
+                        return CliApplication.ExitInvalid;
+                    }
+
+                    hooksPath = args[++index];
+                    break;
                 default:
                     stderr.WriteLine($"Unknown switchboard option: {token}");
                     stderr.Write(HelpText());
@@ -90,8 +100,11 @@ internal static class SwitchboardCli
         ITimelineStore? store = string.IsNullOrWhiteSpace(timelinePath)
             ? null
             : new DpapiTimelineStore(timelinePath);
+        IAgentHookStore? hookStore = string.IsNullOrWhiteSpace(hooksPath)
+            ? null
+            : new DpapiAgentHookStore(hooksPath);
 
-        SessionSwitchboard switchboard = new(WindowsAccessibilityWindowTextSource.Instance, store);
+        SessionSwitchboard switchboard = new(WindowsAccessibilityWindowTextSource.Instance, store, hookStore);
         IReadOnlyList<SessionQueueItem> queue = await switchboard.PollQueueAsync(policy, cancellationToken).ConfigureAwait(false);
 
         using StreamWriter writer = new(stdout, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), leaveOpen: true);
@@ -111,7 +124,7 @@ internal static class SwitchboardCli
     {
         return string.Join(
             "\n",
-            "Usage: compuse switchboard --enable [--pause] [--allow <process>]... [--exclude <process>]... [--timeline <path>]",
+            "Usage: compuse switchboard --enable [--pause] [--allow <process>]... [--exclude <process>]... [--timeline <path>] [--hooks <path>]",
             "  Inspects allowed developer/agent windows via accessibility text (never screenshots),",
             "  redacts secrets/passwords, and prints a prioritized attention queue.",
             "");

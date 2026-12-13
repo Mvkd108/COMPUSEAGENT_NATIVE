@@ -146,12 +146,17 @@ public sealed class SessionSwitchboard
 {
     private readonly IWindowTextSource _windowTextSource;
     private readonly ITimelineStore? _timelineStore;
+    private readonly IAgentHookStore? _hookStore;
 
-    public SessionSwitchboard(IWindowTextSource windowTextSource, ITimelineStore? timelineStore = null)
+    public SessionSwitchboard(
+        IWindowTextSource windowTextSource,
+        ITimelineStore? timelineStore = null,
+        IAgentHookStore? hookStore = null)
     {
         ArgumentNullException.ThrowIfNull(windowTextSource);
         _windowTextSource = windowTextSource;
         _timelineStore = timelineStore;
+        _hookStore = hookStore;
     }
 
     public async Task<IReadOnlyList<SessionQueueItem>> PollQueueAsync(
@@ -200,11 +205,43 @@ public sealed class SessionSwitchboard
                 window.ObservedAtUtc));
         }
 
+        if (_hookStore is not null)
+        {
+            IReadOnlyList<AgentHookEvent> hooks = _hookStore.GetLatestPerSession();
+            foreach (AgentHookEvent hook in hooks)
+            {
+                string safeTitle = TextRedactor.Redact(hook.Title).RedactedText;
+                string safeReason = TextRedactor.Redact(hook.Reason).RedactedText;
+                int priority = PriorityForState(hook.State);
+
+                queue.Add(new SessionQueueItem(
+                    hook.Pid,
+                    WindowId: 0,
+                    $"hook:{hook.Source}",
+                    safeTitle,
+                    hook.State,
+                    priority,
+                    $"[hook:{hook.SessionId}] {safeReason}",
+                    hook.RecordedAtUtc));
+            }
+        }
+
         return queue
             .OrderByDescending(static item => item.Priority)
             .ThenByDescending(static item => item.ObservedAtUtc)
             .ToArray();
     }
+
+    private static int PriorityForState(SessionAttentionState state) =>
+        state switch
+        {
+            SessionAttentionState.WaitingForApproval => 100,
+            SessionAttentionState.WaitingForInput => 90,
+            SessionAttentionState.Failed => 80,
+            SessionAttentionState.Finished => 50,
+            SessionAttentionState.Running => 20,
+            _ => 10
+        };
 }
 
 public sealed class WindowsAccessibilityWindowTextSource : IWindowTextSource

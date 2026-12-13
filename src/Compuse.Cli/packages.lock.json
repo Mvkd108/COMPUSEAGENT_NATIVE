@@ -74,6 +74,14 @@
         "resolved": "8.0.0",
         "contentHash": "Obg3a90MkOw9mYKxrardLpY2u0axDMrSmy4JCdq2cYbelM2cUwmUir5Bomvd1yxmPL9h5LVHU1tuKBZpUjfASg=="
       },
+      "compuse.agentloop": {
+        "type": "Project",
+        "dependencies": {
+          "Compuse.Contracts": "[1.0.0, )",
+          "Compuse.Runtime": "[1.0.0, )",
+          "Compuse.VerifyAfterAction": "[1.0.0, )"
+        }
+      },
       "compuse.applicationsurface": {
         "type": "Project",
         "dependencies": {

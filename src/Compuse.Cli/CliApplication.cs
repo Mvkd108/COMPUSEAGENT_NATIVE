@@ -45,6 +45,56 @@ public static class CliApplication
             return await SwitchboardCli.RunAsync(args, stdout, stderr, cancellationToken).ConfigureAwait(false);
         }
 
+        if (args.Count > 0 && string.Equals(args[0], "hook", StringComparison.OrdinalIgnoreCase))
+        {
+            return CompanionCli.RunHook(args, stdout, stderr);
+        }
+
+        if (args.Count > 0 && string.Equals(args[0], "resume", StringComparison.OrdinalIgnoreCase))
+        {
+            return CompanionCli.RunResume(args, stdout, stderr);
+        }
+
+        if (args.Count > 0 && string.Equals(args[0], "recall", StringComparison.OrdinalIgnoreCase))
+        {
+            return CompanionCli.RunRecall(args, stdout, stderr);
+        }
+
+        if (args.Count > 0 && string.Equals(args[0], "commitments", StringComparison.OrdinalIgnoreCase))
+        {
+            return CompanionCli.RunCommitments(args, stdout, stderr);
+        }
+
+        if (args.Count > 0 && string.Equals(args[0], "digest", StringComparison.OrdinalIgnoreCase))
+        {
+            return CompanionCli.RunDigest(args, stdout, stderr);
+        }
+
+        if (args.Count > 0 && string.Equals(args[0], "warnings", StringComparison.OrdinalIgnoreCase))
+        {
+            return CompanionCli.RunWarnings(args, stdout, stderr);
+        }
+
+        if (args.Count > 0 && string.Equals(args[0], "discover-routines", StringComparison.OrdinalIgnoreCase))
+        {
+            return CompanionCli.RunDiscoverRoutines(args, stdout, stderr);
+        }
+
+        if (args.Count > 0 && string.Equals(args[0], "launch", StringComparison.OrdinalIgnoreCase))
+        {
+            return await WindowsTrayCompanion.RunAsync(args, stdout, stderr, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (args.Count > 0 && string.Equals(args[0], "config", StringComparison.OrdinalIgnoreCase))
+        {
+            return CompuseConfig.RunCli(args, stdout, stderr);
+        }
+
+        if (args.Count > 0 && string.Equals(args[0], "integrate", StringComparison.OrdinalIgnoreCase))
+        {
+            return HookIntegrator.RunCli(args, stdout, stderr);
+        }
+
         byte[]? protoPayload = null;
         bool mayNeedProto = false;
         for (int index = 0; index < args.Count; index++)
@@ -124,6 +174,17 @@ public static class CliApplication
           compuse drop-files --copy|--move --app <process-image-name> [--window-class <class>] [--window-title <title>] [--pid <pid>] [--hwnd <hwnd>] [--plan] [--timeout <seconds>] [--correlation <guid>] <file>...
           compuse drop-files --proto [--plan] [--timeout <seconds>]
           compuse verify-after-action --pid <pid> --window <hwnd> --action <kind> --postcondition <kind> [options]
+          compuse switchboard --enable [--pause] [--allow <process>]... [--exclude <process>]... [--timeline <path>] [--hooks <path>]
+          compuse hook --file <path> --session <id> --source <name> --state <state> [options]
+          compuse resume --timeline <path> --query <project> [--max <n>]
+          compuse recall --timeline <path> [--query <text>] [--process <name>] [--max <n>]
+          compuse commitments --store <path> [--scan-timeline <path>] [--all]
+          compuse digest --timeline <path> --commitments <path> [--hours <n>]
+          compuse warnings --timeline <path> [--min-repeats <n>]
+          compuse discover-routines --dataset <jsonl-path> [--min-occurrences <n>]
+          compuse launch --enable [--pause] [--data-dir <dir>] [--pipe <name>] [--allow <process>]... [--exclude <process>]...
+          compuse config <init|show|verify-driver> [--file <path>]
+          compuse integrate <claude-code|pwsh|codex> [--settings <path>] [--hooks-file <path>]
 
         Source and destination paths may be relative; they are resolved against the current directory.
         --app imports the source file into a matching window of the named application using UI Automation.

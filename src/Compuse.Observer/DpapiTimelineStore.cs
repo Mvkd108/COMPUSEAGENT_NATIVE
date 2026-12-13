@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 
@@ -26,8 +25,6 @@ public interface ITimelineStore
 
 public sealed class DpapiTimelineStore : ITimelineStore
 {
-    private const uint CryptProtectUiForbidden = 0x1;
-
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
@@ -61,7 +58,7 @@ public sealed class DpapiTimelineStore : ITimelineStore
         };
 
         byte[] plaintext = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(safeEntry, SerializerOptions));
-        byte[] ciphertext = Protect(plaintext);
+        byte[] ciphertext = DpapiCrypto.Protect(plaintext);
         string line = Convert.ToBase64String(ciphertext);
 
         lock (_gate)
@@ -108,7 +105,7 @@ public sealed class DpapiTimelineStore : ITimelineStore
             }
 
             byte[] ciphertext = Convert.FromBase64String(line);
-            byte[] plaintext = Unprotect(ciphertext);
+            byte[] plaintext = DpapiCrypto.Unprotect(ciphertext);
             TimelineEntry? entry = JsonSerializer.Deserialize<TimelineEntry>(plaintext, SerializerOptions);
             if (entry is null)
             {
@@ -143,104 +140,4 @@ public sealed class DpapiTimelineStore : ITimelineStore
 
         return matches;
     }
-
-    private static byte[] Protect(byte[] plaintext)
-    {
-        nint inputPtr = Marshal.AllocHGlobal(plaintext.Length);
-        try
-        {
-            Marshal.Copy(plaintext, 0, inputPtr, plaintext.Length);
-            DataBlob input = new() { Size = plaintext.Length, Data = inputPtr };
-            DataBlob output = default;
-
-            if (!CryptProtectData(ref input, null, nint.Zero, nint.Zero, nint.Zero, CryptProtectUiForbidden, out output))
-            {
-                throw new InvalidOperationException($"DPAPI CryptProtectData failed with Win32 error {Marshal.GetLastWin32Error()}.");
-            }
-
-            try
-            {
-                byte[] encrypted = new byte[output.Size];
-                Marshal.Copy(output.Data, encrypted, 0, output.Size);
-                return encrypted;
-            }
-            finally
-            {
-                if (output.Data != nint.Zero)
-                {
-                    _ = LocalFree(output.Data);
-                }
-            }
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(inputPtr);
-        }
-    }
-
-    private static byte[] Unprotect(byte[] ciphertext)
-    {
-        nint inputPtr = Marshal.AllocHGlobal(ciphertext.Length);
-        try
-        {
-            Marshal.Copy(ciphertext, 0, inputPtr, ciphertext.Length);
-            DataBlob input = new() { Size = ciphertext.Length, Data = inputPtr };
-            DataBlob output = default;
-
-            if (!CryptUnprotectData(ref input, nint.Zero, nint.Zero, nint.Zero, nint.Zero, CryptProtectUiForbidden, out output))
-            {
-                throw new InvalidOperationException($"DPAPI CryptUnprotectData failed with Win32 error {Marshal.GetLastWin32Error()}.");
-            }
-
-            try
-            {
-                byte[] decrypted = new byte[output.Size];
-                Marshal.Copy(output.Data, decrypted, 0, output.Size);
-                return decrypted;
-            }
-            finally
-            {
-                if (output.Data != nint.Zero)
-                {
-                    _ = LocalFree(output.Data);
-                }
-            }
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(inputPtr);
-        }
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct DataBlob
-    {
-        public int Size;
-        public nint Data;
-    }
-
-    [DllImport("crypt32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool CryptProtectData(
-        ref DataBlob pDataIn,
-        string? szDataDescr,
-        nint pOptionalEntropy,
-        nint pvReserved,
-        nint pPromptStruct,
-        uint dwFlags,
-        out DataBlob pDataOut);
-
-    [DllImport("crypt32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool CryptUnprotectData(
-        ref DataBlob pDataIn,
-        nint ppszDataDescr,
-        nint pOptionalEntropy,
-        nint pvReserved,
-        nint pPromptStruct,
-        uint dwFlags,
-        out DataBlob pDataOut);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern nint LocalFree(nint hMem);
 }

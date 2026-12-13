@@ -8,6 +8,7 @@
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="Google.Protobuf" />
+        <ProjectReference Include="..\Compuse.AgentLoop\Compuse.AgentLoop.csproj" />
         <ProjectReference Include="..\Compuse.ApplicationSurface\Compuse.ApplicationSurface.csproj" />
         <ProjectReference Include="..\Compuse.CuaDriver\Compuse.CuaDriver.csproj" />
         <ProjectReference Include="..\Compuse.DropFiles\Compuse.DropFiles.csproj" />

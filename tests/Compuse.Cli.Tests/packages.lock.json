@@ -221,6 +221,7 @@
       "compuse": {
         "type": "Project",
         "dependencies": {
+          "Compuse.AgentLoop": "[1.0.0, )",
           "Compuse.ApplicationSurface": "[1.0.0, )",
           "Compuse.CuaDriver": "[1.0.0, )",
           "Compuse.DropFiles": "[1.0.0, )",
@@ -230,6 +231,14 @@
           "Compuse.Runtime": "[1.0.0, )",
           "Compuse.VerifyAfterAction": "[1.0.0, )",
           "Google.Protobuf": "[3.35.1, )"
+        }
+      },
+      "compuse.agentloop": {
+        "type": "Project",
+        "dependencies": {
+          "Compuse.Contracts": "[1.0.0, )",
+          "Compuse.Runtime": "[1.0.0, )",
+          "Compuse.VerifyAfterAction": "[1.0.0, )"
         }
       },
       "compuse.applicationsurface": {
