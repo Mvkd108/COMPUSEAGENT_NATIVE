@@ -430,6 +430,7 @@ internal static class CompanionCli
         TextWriter stderr)
     {
         string? timelinePath = null;
+        string? repoPath = null;
         int minRepeats = 3;
 
         for (int index = 1; index < args.Count; index++)
@@ -439,10 +440,17 @@ internal static class CompanionCli
             {
                 case "-h":
                 case "--help":
-                    stderr.WriteLine("Usage: compuse warnings --timeline <path> [--min-repeats <n>]");
+                    stderr.WriteLine("Usage: compuse warnings [--timeline <path>] [--repo <path>] [--min-repeats <n>]");
                     return CliApplication.ExitOk;
                 case "--timeline":
                     if (!TryReadNext(args, ref index, out timelinePath, stderr, "--timeline"))
+                    {
+                        return CliApplication.ExitInvalid;
+                    }
+
+                    break;
+                case "--repo":
+                    if (!TryReadNext(args, ref index, out repoPath, stderr, "--repo"))
                     {
                         return CliApplication.ExitInvalid;
                     }
@@ -464,16 +472,26 @@ internal static class CompanionCli
             }
         }
 
-        if (string.IsNullOrWhiteSpace(timelinePath))
+        if (string.IsNullOrWhiteSpace(timelinePath) && string.IsNullOrWhiteSpace(repoPath))
         {
-            stderr.WriteLine("--timeline is required.");
+            stderr.WriteLine("At least one of --timeline or --repo is required.");
             return CliApplication.ExitInvalid;
         }
 
-        DpapiTimelineStore timelineStore = new(timelinePath);
-        IReadOnlyList<CompanionWarning> warnings = StuckSessionDetector.DetectRepeatedFailures(
-            timelineStore,
-            minimumRepeats: minRepeats);
+        List<CompanionWarning> warnings = [];
+        if (!string.IsNullOrWhiteSpace(timelinePath))
+        {
+            DpapiTimelineStore timelineStore = new(timelinePath);
+            warnings.AddRange(StuckSessionDetector.DetectRepeatedFailures(
+                timelineStore,
+                minimumRepeats: minRepeats));
+        }
+
+        if (!string.IsNullOrWhiteSpace(repoPath))
+        {
+            IReadOnlyList<GitWorktreeState> worktrees = GitCollisionDetector.InspectRepositoryWorktrees(repoPath);
+            warnings.AddRange(GitCollisionDetector.DetectFileOverlaps(worktrees, DateTimeOffset.UtcNow));
+        }
 
         using StreamWriter writer = CreateWriter(stdout);
         writer.WriteLine($"warnings={warnings.Count.ToString(CultureInfo.InvariantCulture)}");

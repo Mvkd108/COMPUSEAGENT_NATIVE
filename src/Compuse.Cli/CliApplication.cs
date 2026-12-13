@@ -95,6 +95,16 @@ public static class CliApplication
             return HookIntegrator.RunCli(args, stdout, stderr);
         }
 
+        if (args.Count > 0 && string.Equals(args[0], "mcp", StringComparison.OrdinalIgnoreCase))
+        {
+            return await CompuseMcpServer.RunAsync(args, stdin, stdout, stderr, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (args.Count > 0 && string.Equals(args[0], "run-goal", StringComparison.OrdinalIgnoreCase))
+        {
+            return await GoalRunnerCli.RunAsync(args, stdout, stderr, cancellationToken).ConfigureAwait(false);
+        }
+
         byte[]? protoPayload = null;
         bool mayNeedProto = false;
         for (int index = 0; index < args.Count; index++)
@@ -185,6 +195,8 @@ public static class CliApplication
           compuse launch --enable [--pause] [--data-dir <dir>] [--pipe <name>] [--allow <process>]... [--exclude <process>]...
           compuse config <init|show|verify-driver> [--file <path>]
           compuse integrate <claude-code|pwsh|codex> [--settings <path>] [--hooks-file <path>]
+          compuse mcp [--data-dir <dir>]
+          compuse run-goal --goal <text> [--config <path>] [--endpoint <url>] [--model <name>] [--interactive-approval] [--dataset <jsonl>]
 
         Source and destination paths may be relative; they are resolved against the current directory.
         --app imports the source file into a matching window of the named application using UI Automation.
