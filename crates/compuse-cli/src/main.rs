@@ -56,7 +56,7 @@ MEMORY:
       Nothing is written to disk; password fields are never read.
   compuse delegate [--to claude|codex] --goal \"...\" [--from NAME] [--file F] [--link URL]
                    [--context TEXT] [--folder DIR] [--allow-tool T] [--budget USD] [--model M]
-                   [--timeout-minutes N] [--dry-run]
+                   [--timeout-minutes N] [--prepare] [--dry-run]
       Hand a task to your own Claude Code or Codex, headless, in a private job folder.
       It drafts only: anything that would need permission is denied. Asks before starting.
   compuse mcp tools [--trust] -- SERVER COMMAND...

@@ -4,7 +4,9 @@ use std::process::Command;
 use std::time::Duration;
 
 use compuse_companion::{Artifact, AttentionPolicy, Brief, DayScript, run_day};
-use compuse_delegate::{ClaudeCode, Codex, Executor, Job, JobStatus};
+use compuse_delegate::{
+    ClaudeCode, Codex, Executor, Job, JobStatus, LocalFilePreparer, run_chained,
+};
 use compuse_mcp::{Client, Gate, Implementation, McpToolHost, Stdio, Tool, ToolPolicy, Verdict};
 
 use crate::args::Arguments;
@@ -168,17 +170,20 @@ pub fn delegate(arguments: &Arguments) -> Result<(), String> {
     };
     let minutes = arguments.number("timeout-minutes")?.unwrap_or(30);
     let dry_run = arguments.value("dry-run").is_some();
+    let prepare = arguments.value("prepare").is_some();
     let folder = if dry_run {
         PathBuf::from(arguments.value("folder").unwrap_or("<new job folder>"))
     } else {
         job_folder(arguments)?
     };
-    let job = Job::from_brief(&brief, folder, Duration::from_secs(minutes * 60));
+    let timeout = Duration::from_secs(minutes * 60);
+    let job = Job::from_brief(&brief, folder.clone(), timeout);
     println!(
-        "Executor: {} {}\nJob folder: {}\nPrompt (sent on stdin):\n{}",
+        "Executor: {} {}\nJob folder: {}\nPrepare local files: {}\nPrompt (sent on stdin):\n{}",
         executor.program().display(),
         executor.arguments().join(" "),
         job.workspace.display(),
+        if prepare { "yes" } else { "no" },
         job.prompt
     );
     if dry_run {
@@ -190,7 +195,12 @@ pub fn delegate(arguments: &Arguments) -> Result<(), String> {
     )) {
         return Err("not started".to_owned());
     }
-    let report = executor.run(&job);
+    let report = if prepare {
+        let mut preparer = LocalFilePreparer;
+        run_chained(&mut preparer, executor.as_ref(), &brief, folder, timeout)
+    } else {
+        executor.run(&job)
+    };
     match &report.status {
         JobStatus::Drafted => println!("Draft ready in {}", report.workspace.display()),
         JobStatus::Failed(reason) => println!("Failed: {}", printable(reason)),

@@ -125,7 +125,7 @@ fn build_one(
                 environment("FIREWORKS_API_KEY").ok_or_else(|| missing("FIREWORKS_API_KEY"))?;
             let mut config = OpenAiCompatibleConfig::fireworks(
                 key,
-                model.unwrap_or_else(|| "accounts/fireworks/models/kimi-k2p5".to_owned()),
+                model.unwrap_or_else(|| "accounts/fireworks/models/deepseek-v4p1-flash".to_owned()),
             );
             if let Some(url) = base_url {
                 config.base_url = url;
