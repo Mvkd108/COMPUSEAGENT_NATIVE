@@ -82,6 +82,18 @@ impl OpenAiCompatibleConfig {
         }
     }
 
+    pub fn fireworks(api_key: String, model: impl Into<String>) -> Self {
+        Self {
+            output: OutputMode::JsonObject,
+            token_field: TokenField::MaxTokens,
+            ..Self::new(
+                "https://api.fireworks.ai/inference/v1",
+                Some(api_key),
+                model,
+            )
+        }
+    }
+
     pub fn vllm(base_url: impl Into<String>, model: impl Into<String>) -> Self {
         Self {
             token_field: TokenField::MaxTokens,

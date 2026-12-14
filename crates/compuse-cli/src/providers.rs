@@ -4,7 +4,14 @@ use compuse_openai::{OpenAiCompatibleConfig, OpenAiCompatiblePlanner};
 
 use crate::args::Arguments;
 
-pub const PROVIDERS: [&str; 5] = ["anthropic", "openai", "deepseek", "ollama", "vllm"];
+pub const PROVIDERS: [&str; 6] = [
+    "anthropic",
+    "openai",
+    "deepseek",
+    "fireworks",
+    "ollama",
+    "vllm",
+];
 
 fn environment(name: &str) -> Option<String> {
     std::env::var(name)
@@ -112,6 +119,18 @@ fn build_one(
                 key,
                 model.unwrap_or_else(|| "deepseek-flash".to_owned()),
             )))
+        }
+        "fireworks" => {
+            let key =
+                environment("FIREWORKS_API_KEY").ok_or_else(|| missing("FIREWORKS_API_KEY"))?;
+            let mut config = OpenAiCompatibleConfig::fireworks(
+                key,
+                model.unwrap_or_else(|| "accounts/fireworks/models/kimi-k2p5".to_owned()),
+            );
+            if let Some(url) = base_url {
+                config.base_url = url;
+            }
+            Ok(openai(config))
         }
         "ollama" => {
             let model =

@@ -73,9 +73,10 @@ BACKEND OPTIONS:
            --url URL          navigate the first page there before starting
 
 PROVIDER OPTIONS:
-  --provider anthropic|openai|deepseek|ollama|vllm|oracle   (default anthropic)
+  --provider anthropic|openai|deepseek|fireworks|ollama|vllm|oracle   (default anthropic)
   --model NAME   --effort low|medium|high|xhigh|max   --base-url URL
-  Credentials: ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN, OPENAI_API_KEY, DEEPSEEK_API_KEY, VLLM_API_KEY.
+  --fallback-provider PROVIDER   --fallback-model NAME   (escalate from cheap primary to frontier fallback)
+  Credentials: ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN, OPENAI_API_KEY, DEEPSEEK_API_KEY, FIREWORKS_API_KEY, VLLM_API_KEY.
 ";
 
 struct TerminalConfirmer {
