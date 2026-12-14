@@ -57,6 +57,109 @@ pub fn normalize_task(task: &str) -> String {
         .to_lowercase()
 }
 
+fn find_whole_phrase(haystack: &str, needle: &str) -> Option<usize> {
+    let bytes = haystack.as_bytes();
+    let mut offset = 0;
+    while let Some(rel) = haystack[offset..].find(needle) {
+        let start = offset + rel;
+        let end = start + needle.len();
+        let left_ok = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
+        let right_ok = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+        if left_ok && right_ok {
+            return Some(start);
+        }
+        offset = start + 1;
+    }
+    None
+}
+
+fn adapt_recipe(recipe: &Recipe, new_task: &str) -> Option<Recipe> {
+    let mut slot_values: Vec<(usize, String)> = Vec::new();
+    for step in &recipe.steps {
+        if let StoredAction::SetValue { text } = &step.action {
+            let needle = normalize_task(text);
+            if needle.len() >= 3
+                && let Some(pos) = find_whole_phrase(&recipe.task, &needle)
+                && !slot_values.iter().any(|(_, existing)| existing == &needle)
+            {
+                slot_values.push((pos, needle));
+            }
+        }
+    }
+    if slot_values.is_empty() {
+        return None;
+    }
+    slot_values.sort_by_key(|(pos, _)| *pos);
+
+    let mut literals: Vec<&str> = Vec::new();
+    let mut cursor = 0usize;
+    for (pos, value) in &slot_values {
+        if *pos < cursor {
+            return None;
+        }
+        literals.push(&recipe.task[cursor..*pos]);
+        cursor = *pos + value.len();
+    }
+    literals.push(&recipe.task[cursor..]);
+    let fixed_len: usize = literals.iter().map(|part| part.trim().len()).sum();
+    if fixed_len < 8 {
+        return None;
+    }
+
+    let mut replacements: Vec<(String, String)> = Vec::new();
+    let mut rest = new_task;
+    if !rest.starts_with(literals[0]) {
+        return None;
+    }
+    rest = &rest[literals[0].len()..];
+    for (index, (_, old_val)) in slot_values.iter().enumerate() {
+        let next_literal = literals[index + 1];
+        let captured = if next_literal.is_empty() {
+            let value = rest;
+            rest = "";
+            value
+        } else {
+            let end = rest.find(next_literal)?;
+            let value = &rest[..end];
+            rest = &rest[end + next_literal.len()..];
+            value
+        };
+        if captured.is_empty() {
+            return None;
+        }
+        replacements.push((old_val.clone(), captured.to_owned()));
+    }
+    if !rest.is_empty() {
+        return None;
+    }
+
+    let adapted_steps: Vec<RecipeStep> = recipe
+        .steps
+        .iter()
+        .map(|step| match &step.action {
+            StoredAction::SetValue { text } => {
+                let norm = normalize_task(text);
+                let replaced = replacements
+                    .iter()
+                    .find(|(old, _)| *old == norm)
+                    .map_or_else(|| text.clone(), |(_, new_val)| new_val.clone());
+                RecipeStep {
+                    action: StoredAction::SetValue { text: replaced },
+                    target: step.target.clone(),
+                }
+            }
+            _ => step.clone(),
+        })
+        .collect();
+
+    Some(Recipe {
+        task: new_task.to_owned(),
+        application: recipe.application.clone(),
+        steps: adapted_steps,
+        successes: recipe.successes,
+    })
+}
+
 impl RecipeBook {
     pub fn load(path: &Path) -> std::io::Result<Self> {
         match std::fs::read_to_string(path) {
@@ -90,6 +193,23 @@ impl RecipeBook {
         self.recipes
             .iter()
             .find(|recipe| recipe.task == task && recipe.application == application)
+    }
+
+    pub fn match_recipe(&self, task: &str, application: &str) -> Option<Recipe> {
+        if let Some(exact) = self.find(task, application) {
+            return Some(exact.clone());
+        }
+        let target_norm = normalize_task(task);
+        let app_lower = application.to_lowercase();
+        for recipe in &self.recipes {
+            if recipe.application != app_lower {
+                continue;
+            }
+            if let Some(adapted) = adapt_recipe(recipe, &target_norm) {
+                return Some(adapted);
+            }
+        }
+        None
     }
 
     pub fn record(&mut self, task: &str, application: &str, steps: Vec<RecipeStep>) {

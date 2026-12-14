@@ -136,3 +136,12 @@ fn failed_runs_are_not_remembered_and_books_persist() {
     let _ = std::fs::remove_file(&path);
     assert_eq!(RecipeBook::load(&path).unwrap(), RecipeBook::default());
 }
+
+#[test]
+fn parameterized_recipe_replays_new_slot_value_without_calling_the_model() {
+    let memory = learned_search();
+    let mut engine = build(FakeApp::new(), &[], false, memory);
+    let report = engine.run("Search my notes for python");
+    assert_eq!(report.result.outcome(), OperationOutcome::Committed);
+    assert!(report.steps.iter().all(|step| step.from_memory));
+}

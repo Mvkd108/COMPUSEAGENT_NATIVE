@@ -1,4 +1,4 @@
-use compuse_agent::Planner;
+use compuse_agent::{EscalatingPlanner, EscalationPolicy, Planner};
 use compuse_anthropic::{AnthropicConfig, AnthropicPlanner, Effort};
 use compuse_openai::{OpenAiCompatibleConfig, OpenAiCompatiblePlanner};
 
@@ -35,9 +35,42 @@ impl ProviderChoice {
 }
 
 pub fn choose(arguments: &Arguments) -> Result<ProviderChoice, String> {
-    let provider = arguments.value("provider").unwrap_or("anthropic");
-    let model = arguments.value("model").map(str::to_owned);
-    let base_url = arguments.value("base-url").map(str::to_owned);
+    let primary = build_one(
+        arguments.value("provider").unwrap_or("anthropic"),
+        arguments.value("model").map(str::to_owned),
+        arguments.value("base-url").map(str::to_owned),
+        arguments.value("effort"),
+    )?;
+    let Some(fallback_provider) = arguments.value("fallback-provider") else {
+        return Ok(primary);
+    };
+    let fallback = build_one(
+        fallback_provider,
+        arguments.value("fallback-model").map(str::to_owned),
+        arguments.value("fallback-base-url").map(str::to_owned),
+        arguments.value("fallback-effort"),
+    )?;
+    let label = format!("{}->{}", primary.label, fallback.label);
+    let build_primary = primary.build;
+    let build_fallback = fallback.build;
+    Ok(ProviderChoice {
+        label,
+        build: Box::new(move || {
+            Box::new(EscalatingPlanner::new(
+                build_primary(),
+                build_fallback(),
+                EscalationPolicy::default(),
+            ))
+        }),
+    })
+}
+
+fn build_one(
+    provider: &str,
+    model: Option<String>,
+    base_url: Option<String>,
+    effort_value: Option<&str>,
+) -> Result<ProviderChoice, String> {
     let missing = |variable: &str| format!("set {variable} to use --provider {provider}");
     let openai = |config: OpenAiCompatibleConfig| -> ProviderChoice {
         let label = format!("{provider}:{}", config.model);
@@ -55,7 +88,7 @@ pub fn choose(arguments: &Arguments) -> Result<ProviderChoice, String> {
             if let Some(url) = base_url {
                 config.base_url = url;
             }
-            if let Some(value) = arguments.value("effort") {
+            if let Some(value) = effort_value {
                 config.effort = effort(value)?;
             }
             let label = format!("anthropic:{}:{}", config.model, config.effort.as_str());

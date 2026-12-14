@@ -251,8 +251,8 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
         run.replay = self
             .memory
             .as_ref()
-            .and_then(|memory| memory.find(run.task, snapshot.application()))
-            .map(Replay::new);
+            .and_then(|memory| memory.match_recipe(run.task, snapshot.application()))
+            .map(|recipe| Replay::new(&recipe));
         let mut consecutive_rejections = 0;
         for step in 1..=self.limits.max_steps {
             if self.cancelled.load(Ordering::SeqCst) {
