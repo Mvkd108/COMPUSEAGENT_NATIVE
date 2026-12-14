@@ -1,14 +1,17 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use compuse_companion::{AttentionPolicy, Clock, Companion, Intervention, InterventionKind};
+use compuse_companion::{
+    AttentionPolicy, Clock, Companion, Intervention, InterventionKind, WorldStore,
+};
 use compuse_observer::{Consent, Observation, PumpStats};
 
 use crate::args::Arguments;
 use crate::companion::{ask, printable};
-use crate::sessions::now_ms;
+use crate::sessions::{data_directory, now_ms};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FollowStats {
@@ -145,7 +148,22 @@ pub fn watch(arguments: &Arguments) -> Result<(), String> {
     eprintln!("Watching for {minutes} min; press Ctrl+C to stop.");
     let until = Instant::now() + Duration::from_secs(minutes * 60);
     let keep_going = || !stopped.load(Ordering::SeqCst) && Instant::now() < until;
-    let mut companion = Companion::new(clock, AttentionPolicy::default());
+    let store = if let Some(path) = arguments.value("world") {
+        Some(WorldStore::new(PathBuf::from(path)))
+    } else if arguments.value("persist").is_some() {
+        let base = data_directory()
+            .ok_or_else(|| "cannot find a data directory; pass --world FILE".to_owned())?;
+        Some(WorldStore::new(base.join("world.json")))
+    } else {
+        None
+    };
+    let initial_world = match &store {
+        Some(store) => store
+            .load()
+            .map_err(|error| format!("could not load {}: {error}", store.path().display()))?,
+        None => compuse_companion::World::default(),
+    };
+    let mut companion = Companion::with_world(clock, AttentionPolicy::default(), initial_world);
     let stats = follow(
         &observations,
         &mut companion,
@@ -153,6 +171,11 @@ pub fn watch(arguments: &Arguments) -> Result<(), String> {
         &now_ms,
         &mut |intervention| println!("{}", render(intervention)),
     );
+    if let Some(store) = &store {
+        store
+            .save(companion.world())
+            .map_err(|error| format!("could not save {}: {error}", store.path().display()))?;
+    }
     let capture = stopper();
     eprintln!(
         "Stopped. {} new line(s), {} item(s), {} nudge(s); {} read(s), {} refused, {} password field(s) skipped.",

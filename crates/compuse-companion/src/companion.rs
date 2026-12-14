@@ -12,8 +12,12 @@ pub struct Companion {
 
 impl Companion {
     pub fn new(clock: Clock, policy: AttentionPolicy) -> Self {
+        Self::with_world(clock, policy, World::default())
+    }
+
+    pub fn with_world(clock: Clock, policy: AttentionPolicy, world: World) -> Self {
         Self {
-            world: World::default(),
+            world,
             detectors: default_detectors(),
             attention: Attention::new(policy, clock),
             clock,

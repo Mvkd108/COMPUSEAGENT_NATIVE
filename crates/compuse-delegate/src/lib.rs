@@ -1,5 +1,6 @@
 mod claude;
 mod codex;
+mod prepare;
 mod process;
 
 use std::path::PathBuf;
@@ -9,6 +10,7 @@ use compuse_companion::Brief;
 
 pub use claude::ClaudeCode;
 pub use codex::Codex;
+pub use prepare::{LocalFilePreparer, PrepareResult, PreparedArtifact, Preparer};
 pub use process::{MAX_OUTPUT_BYTES, Output, run};
 
 pub const DRAFT_RULES: &str = "You are working on a task delegated by the user's assistant.
@@ -92,4 +94,37 @@ pub trait Executor {
             },
         }
     }
+}
+
+pub fn run_chained(
+    preparer: &mut dyn Preparer,
+    executor: &dyn Executor,
+    brief: &Brief,
+    workspace: PathBuf,
+    timeout: Duration,
+) -> JobReport {
+    let prepared = match preparer.prepare(brief, &workspace) {
+        PrepareResult::Ready(artifacts) => artifacts,
+        PrepareResult::Failed(reason) => {
+            return JobReport {
+                executor: executor.name().to_owned(),
+                status: JobStatus::NotStarted(format!("prepare failed: {reason}")),
+                summary: None,
+                session: None,
+                cost_usd: None,
+                workspace,
+            };
+        }
+    };
+    let mut enriched = brief.clone();
+    for item in prepared {
+        enriched.context.push(format!(
+            "Prepared in workspace: {} ({} bytes, from {})",
+            item.local_path.display(),
+            item.byte_len,
+            item.source
+        ));
+    }
+    let job = Job::from_brief(&enriched, workspace, timeout);
+    executor.run(&job)
 }
