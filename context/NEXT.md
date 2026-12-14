@@ -16,10 +16,18 @@
       MCP tools in the agent done (ADR 0026); observer pipeline done (ADR 0027,
       `compuse-observer`); Windows UIA watcher done (ADR 0028, untested live); macOS AX
       watcher done (ADR 0029, untested live); `compuse companion watch` done
-      (ADR 0030). Goal set: 80–90% on OSWorld-Verified with a cheap model (ADR 0031,
-      proposed). Next, in that ADR's order: benchmark path (WAA, OSWorld via AT-SPI),
-      then the element selector, then cheap executor with escalation; Electron
-      enablement, OS notifications and MCP connectors after.
+      (ADR 0030); `client-week.json` companion fixes + payment-card never-type
+      invariant done and promoted into `days/`. Consolidated launch pathway in
+      `docs/product/vision.md`:
+      - **v0.1 (Developer Switchboard & Safe Hands):** live Windows/macOS runs,
+        `compuse mcp serve` for Claude Code/Codex, encrypted local persistence
+        (DPAPI/Keychain), element selector (`model_bytes_per_step < 8 KB`).
+      - **v0.2 (Client-Week Companion):** Electron accessibility enablement,
+        chained `prepare → delegate → confirm → observe-close`, OS notifications
+        + one-hotkey pause.
+      - **v1.0 (Learned Routines & Cheap Execution):** parameterized muscle
+        memory (ADR 0019), cheap executor + frontier escalation (ADR 0031),
+        eval-gated local distillation.
 1. (Historical, C#) Independently review the M003 working tree against the actual diff and
    rerun verification. Do not treat the implementer report as approval.
 2. After `APPROVED`, commit M003 as a clean follow-up to

@@ -152,3 +152,26 @@ fn focusing_a_password_field_is_allowed() {
             .unwrap();
     assert_eq!(plan.actions[0].command, Command::Focus);
 }
+
+#[test]
+fn payment_card_fields_reject_writes_but_allow_focus() {
+    let mut raw = FakeApp::new().snapshot().unwrap();
+    raw.elements[1].name = "Card Number".to_owned();
+    let snap = Snapshot::build(SnapshotId(1), raw, ObservationBudget::default());
+    let policy = Policy::new(["notes.exe"]);
+    let write = parse_plan(
+        r#"{"snapshot":"s1","status":"continue","actions":[{"do":"set_value","ref":"e2","text":"4111"}]}"#,
+        &snap,
+        &policy,
+    );
+    assert_eq!(
+        write.unwrap_err(),
+        PlanRejection::PaymentCardTarget { index: 0 }
+    );
+    let focus = parse_plan(
+        r#"{"snapshot":"s1","status":"continue","actions":[{"do":"focus","ref":"e2"}]}"#,
+        &snap,
+        &policy,
+    );
+    assert_eq!(focus.unwrap().actions[0].command, Command::Focus);
+}

@@ -147,9 +147,36 @@ pub struct World {
 }
 
 const ARTIFACT_WINDOW_MS: u64 = 10 * crate::time::MINUTE_MS;
+const PARTIAL_DELIVERY_CUES: [&str; 7] = [
+    "first cut",
+    "draft",
+    "wip",
+    "work in progress",
+    "only for now",
+    "for now",
+    "partial",
+];
+const FOLLOW_UP_CUES: [&str; 6] = [
+    "any chance",
+    "did you get a chance",
+    "following up",
+    "checking in",
+    "any update",
+    "have you looked",
+];
 
 fn same_place(item: &Item, observation: &Observation) -> bool {
     item.app == observation.app && item.container == observation.container
+}
+
+fn is_partial_delivery(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    PARTIAL_DELIVERY_CUES.iter().any(|cue| lower.contains(cue))
+}
+
+fn is_follow_up(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    FOLLOW_UP_CUES.iter().any(|cue| lower.contains(cue))
 }
 
 impl World {
@@ -220,11 +247,21 @@ impl World {
                         at_ms: observation.at_ms,
                     };
                 }
-                ItemKind::Request | ItemKind::Commitment if !observation.artifacts.is_empty() => {
+                ItemKind::Commitment if !observation.artifacts.is_empty() => {
                     item.status = ItemStatus::Done {
                         evidence: "you sent a file or link in the same conversation".to_owned(),
                         at_ms: observation.at_ms,
                     };
+                }
+                ItemKind::Request if !observation.artifacts.is_empty() => {
+                    if is_partial_delivery(&observation.text) {
+                        item.last_progress_ms = Some(observation.at_ms);
+                    } else {
+                        item.status = ItemStatus::Done {
+                            evidence: "you sent a file or link in the same conversation".to_owned(),
+                            at_ms: observation.at_ms,
+                        };
+                    }
                 }
                 ItemKind::Request | ItemKind::Commitment => {
                     item.last_progress_ms = Some(observation.at_ms);
@@ -234,17 +271,30 @@ impl World {
         }
     }
 
-    pub fn propose(&mut self, proposal: Proposal, observation: &Observation) -> Option<u64> {
-        let conversational = matches!(
-            proposal.kind,
-            ItemKind::Request | ItemKind::Commitment | ItemKind::Question
-        );
+    pub fn propose(&mut self, mut proposal: Proposal, observation: &Observation) -> Option<u64> {
+        if proposal.kind == ItemKind::Question && is_follow_up(&observation.text) {
+            let existing = self.items.values_mut().find(|item| {
+                matches!(item.kind, ItemKind::Request | ItemKind::Commitment)
+                    && same_place(item, observation)
+                    && item.status.is_active(observation.at_ms)
+            });
+            if let Some(item) = existing {
+                item.evidence.push(proposal.evidence);
+                item.last_surfaced_ms = None;
+                return None;
+            }
+        }
+        let same_burst =
+            |item: &Item| observation.at_ms.saturating_sub(item.created_ms) < ARTIFACT_WINDOW_MS;
+        let conversational = matches!(proposal.kind, ItemKind::Commitment | ItemKind::Question);
         let duplicate = self.items.values_mut().find(|item| {
             item.kind == proposal.kind
                 && same_place(item, observation)
                 && item.status.is_active(observation.at_ms)
                 && item.owner == proposal.owner
-                && (conversational || item.summary == proposal.summary)
+                && (conversational
+                    || item.summary == proposal.summary
+                    || (proposal.kind == ItemKind::Request && same_burst(item)))
         });
         if let Some(item) = duplicate {
             item.evidence.push(proposal.evidence);
@@ -253,6 +303,19 @@ impl World {
                 item.due_ms = proposal.due_ms;
             }
             return None;
+        }
+        if proposal.kind == ItemKind::Request && proposal.due_ms.is_none() {
+            proposal.due_ms = self
+                .items
+                .values()
+                .rev()
+                .find(|item| {
+                    item.kind == ItemKind::Request
+                        && same_place(item, observation)
+                        && item.status.is_active(observation.at_ms)
+                        && item.due_ms.is_some()
+                })
+                .and_then(|item| item.due_ms);
         }
         let mut artifacts = observation.artifacts.clone();
         if let Some(thread) = self.threads.get(&observation.thread_key())

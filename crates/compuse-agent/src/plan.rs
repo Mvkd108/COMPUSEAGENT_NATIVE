@@ -98,6 +98,7 @@ pub enum PlanRejection {
     Unsupported { index: usize },
     Disabled { index: usize },
     PasswordTarget { index: usize },
+    PaymentCardTarget { index: usize },
     InvalidText { index: usize },
     InvalidKeys { index: usize },
     InvalidUrl { index: usize },
@@ -121,6 +122,9 @@ impl PlanRejection {
             Self::Unsupported { index } => format!("action {index} is not offered by its target"),
             Self::Disabled { index } => format!("action {index} targets a disabled element"),
             Self::PasswordTarget { index } => format!("action {index} targets a password field"),
+            Self::PaymentCardTarget { index } => {
+                format!("action {index} targets a payment-card field")
+            }
             Self::InvalidText { index } => {
                 format!("action {index} text is empty, too long, or has control characters")
             }
@@ -337,6 +341,9 @@ fn validate_action(
     if raw.is_password && command != Command::Focus {
         return Err(PlanRejection::PasswordTarget { index });
     }
+    if is_payment_card_field(&raw.name) && command != Command::Focus {
+        return Err(PlanRejection::PaymentCardTarget { index });
+    }
     if !raw.capabilities.contains(capability) {
         return Err(PlanRejection::Unsupported { index });
     }
@@ -349,6 +356,23 @@ fn validate_action(
         target: Some((element.reference, raw.handle.clone())),
         risk,
     })
+}
+
+const PAYMENT_CARD_FIELDS: [&str; 9] = [
+    "card number",
+    "credit card",
+    "debit card",
+    "cvc",
+    "cvv",
+    "security code",
+    "expiry",
+    "expiration date",
+    "cardholder",
+];
+
+fn is_payment_card_field(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    PAYMENT_CARD_FIELDS.iter().any(|cue| lower.contains(cue))
 }
 
 const MAX_URL_BYTES: usize = 2048;

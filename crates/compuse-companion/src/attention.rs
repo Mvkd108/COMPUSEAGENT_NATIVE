@@ -145,11 +145,26 @@ impl Attention {
                 Some(format!("{} reported a failure: {}", item.app, item.summary))
             }
             ItemKind::Request | ItemKind::Commitment | ItemKind::Deadline => {
-                let due = item.due_ms?;
-                let lead = self
-                    .policy
-                    .reminder_lead_ms
-                    .min(due.saturating_sub(item.created_ms) / 2);
+                let Some(due) = item.due_ms else {
+                    if item.kind == ItemKind::Request
+                        && item.last_progress_ms.is_none()
+                        && now_ms.saturating_sub(item.created_ms) >= DAY_MS
+                    {
+                        return Some(format!(
+                            "{} asked: {}. Nothing has happened on it yet.",
+                            who(item),
+                            item.summary
+                        ));
+                    }
+                    return None;
+                };
+                let lead = if item.kind == ItemKind::Deadline {
+                    self.policy.reminder_lead_ms
+                } else {
+                    self.policy
+                        .reminder_lead_ms
+                        .min(due.saturating_sub(item.created_ms) / 2)
+                };
                 let near = due <= now_ms + lead;
                 let idle = item
                     .last_progress_ms
@@ -266,10 +281,16 @@ impl Attention {
                     .due_ms
                     .map(|due| format!(" ({})", relative(due, now_ms)))
                     .unwrap_or_default();
+                let message = match item.kind {
+                    ItemKind::Commitment => {
+                        format!("You promised {}: {}{due}", who(&item), item.summary)
+                    }
+                    _ => format!("Noted from {}: {}{due}", who(&item), item.summary),
+                };
                 out.push(Intervention {
                     item: item.id,
                     kind: InterventionKind::Queue,
-                    message: format!("Noted from {}: {}{due}", who(&item), item.summary),
+                    message,
                     offers: Self::offers(&item),
                 });
             }

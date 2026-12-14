@@ -85,4 +85,4 @@ Observer sees the sent message with the file → ExternalSideEffectObservation �
 9. **Payment-card fields:** treat card number, CVC and expiry as never-type fields, like passwords.
 10. **Electron accessibility enablement and live tests,** without which none of this sees WhatsApp.
 
-`days-open/client-week.json` is the regression target. It moves into `days/` once it passes; until then the test suite does not load it.
+`days/client-week.json` now passes all 6 expectations (`found 6/6`, `useful surfacings 10/10`, `closures 3/3`) and is part of the `compuse-companion` regression test suite. Payment-card fields (`PlanRejection::PaymentCardTarget`) are now rejected in `compuse-agent`. Remaining live items are #8 (chained prepare → delegate) and #10 (Electron accessibility enablement and live Windows/macOS runs).

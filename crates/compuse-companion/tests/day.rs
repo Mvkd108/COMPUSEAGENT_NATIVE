@@ -55,6 +55,8 @@ fn times_of_day_are_understood() {
     assert_eq!(due("by 8am"), Some(monday + DAY + 8 * HOUR));
     assert_eq!(due("tomorrow at 10am"), Some(monday + DAY + 10 * HOUR));
     assert_eq!(due("by Friday at 2pm"), Some(monday + 4 * DAY + 14 * HOUR));
+    assert_eq!(due("by Friday 3pm"), Some(monday + 4 * DAY + 15 * HOUR));
+    assert_eq!(due("before tomorrow noon"), Some(monday + DAY + 12 * HOUR));
     assert_eq!(due("at 99"), None);
     assert_eq!(due("by the way"), None);
 }

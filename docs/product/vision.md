@@ -4,17 +4,17 @@ Written 2026-12-03 from the owner's direction. This document is the product nort
 
 ## The idea in one line
 
-**A second brain with hands.**
+**A local Chief of Staff for your computer.**
 
-- **It watches** closely, with your consent. From what it sees, it infers what is going on without being told.
-- **It remembers** what you were asked and what you promised, even when you forget.
-- **It reminds you** at the right moment, and offers to do the work: "want me to put an agent on it?"
-- **It acts** through real computer use (any app, keyboard and mouse) and through tools exposed by MCP servers.
-- **It learns your routines**, so the next time the same kind of work arrives, it is nearly one click.
+- **It watches** closely, with your consent. From structured accessibility events (never screenshots), it infers what is going on without being told.
+- **It remembers** what you were asked and what you promised, organized into jobs and threads rather than flat alerts.
+- **It reminds you** at the right moment—respecting quiet hours, attention budgets, and item kind—and offers to do the work: "want me to put an agent on it?"
+- **It delegates and acts** by preparing inputs, briefing your own specialist agents (Claude Code, Codex, MCP servers) in a private job folder, and using verified computer use where no API exists.
+- **It verifies and learns:** nothing is marked done without observed external evidence, external/financial actions require your confirmation, and repeated jobs become one-click routines through muscle memory.
 
-A computer-use agent that can do anything a human can do is the **foundation, not the product**. Others will build that too. The product is what the foundation makes possible: an assistant that knows your work, keeps track of everything in flight, learns your routines, and eventually runs models trained on *your* work.
+A computer-use agent that can do anything a human can do is the **foundation, not the product**. Frontier labs will keep improving raw GUI models; Compuse rides the best of them and wins on the wrapper: local consented observation, job-centric commitment tracking, delegation to the user's own agents, and evidence-backed execution (`docs/research/market-audit.md`).
 
-Thirty scenarios, and the base layer they share, are in `docs/product/scenarios.md`.
+Thirty scenarios, and the base layer they share, are in `docs/product/scenarios.md`. The end-to-end stress test is `docs/product/hardest-task.md`.
 
 ## Worked example: the video someone sent you
 
@@ -43,11 +43,11 @@ That single loop runs through every layer: eyes (1), memory (3), judgment (4), h
 
 | Layer | What it is | Status |
 | --- | --- | --- |
-| 1. **Hands** | Capable agent: observe, plan, act, and verify across apps. It also calls tools from MCP servers. | Built: engine, Windows, macOS, browser, planners, muscle memory. MCP tools are not started. |
-| 2. **Eyes** | Always-on, low-cost observation of what you are doing: structured accessibility events, not screen recording, and agent hooks. Interpreters turn raw text into meaning: requests, commitments, artifacts, and people. | Started: agent hooks (ADR 0021). The screen observer is next. |
-| 3. **Memory** | A private, local, searchable timeline of your work, organized into workstreams (projects, sessions, tasks). | Not started |
-| 4. **Judgment** | Notices what needs you, what changed, what you repeat, and offers help at the right moment. | Not started |
-| 5. **Personal models** | Models fine-tuned or distilled on your own verified work traces, so routine work gets faster, cheaper, and local. | Research |
+| 1. **Hands** | Capable agent: observe, plan, act, and verify across Windows, macOS, Chrome (CDP), and MCP tool servers, plus delegation to the user's own Claude Code / Codex (`compuse-delegate`). | Built in Rust (ADRs 0009–0020, 0023–0024, 0026). Needs live Windows/macOS runs, element selector (<8 KB/step), and MCP server exposure (`compuse mcp serve`). |
+| 2. **Eyes** | Always-on, low-cost, consented observation: event-driven UIA (Windows) and AX (macOS) watchers (`compuse-observer`, `compuse-windows`, `compuse-macos`) plus agent hooks (`compuse-switchboard`). | Built in Rust (ADRs 0021, 0027–0030). Needs Electron accessibility enablement and live CPU/RSS measurement. |
+| 3. **Memory** | A private, local, encrypted, job-centric timeline of your work (linking requests, sub-commitments, revisions, follow-ups, and artifacts). | In-memory world model built (`compuse-companion`, ADR 0022). Needs encrypted persistence (DPAPI / Keychain) and recall index. |
+| 4. **Judgment** | Attention engine with interruption budgets, quiet hours, lead times by item kind, and observed loop closure (`compuse-companion`, ADR 0025). | Built and scored on scripted days. Needs `client-week.json` passing 100% and OS notifications. |
+| 5. **Personal models** | Cheap executor with frontier escalation and local distillation on verified traces (`docs/adr/0031-cheap-model-frontier-plan.md`). | Planned after live trajectories and eval baseline exist. |
 
 ## First user: the developer running many sessions at once
 
@@ -106,7 +106,7 @@ An assistant that watches your screen is only acceptable if it is trustworthy by
 - **Opt-in, visible, pausable.** Observation is off by default. It shows a persistent indicator, and one hotkey pauses it. Each app can be allowed or excluded.
 - **Local-first.** The timeline, the index, and personal models live on the device, encrypted at rest with the OS key store (DPAPI on Windows, Keychain on macOS). Nothing is uploaded without an explicit action.
 - **Structured, not pixels.** Accessibility text and events instead of screenshots: orders of magnitude smaller, searchable, and redactable before anything is stored.
-- **Redaction before storage.** Password fields are never read (§6). Secrets that look like API keys, tokens, card numbers, or private keys are scrubbed before indexing. Excluded apps are never observed.
+- **Redaction before storage and never-type sensitive fields.** Password fields and payment-card fields (card number, CVC, expiry) are never typed into or read (§6). Secrets that look like API keys, tokens, card numbers, or private keys are scrubbed before indexing. Excluded apps are never observed.
 - **Memory is untrusted input.** Text recorded from screens can carry prompt injection. It is quoted as data, and never followed as instructions (`docs/research/agent-engine.md`).
 - **Near-zero idle cost.** Event-driven observation, never polling, held to the `idle_cpu_pct ≈ 0` and `rss_mb` budgets (`docs/performance.md`).
 - **Other people's data.** Screens show colleagues' and customers' information. Retention limits, exclusions, and workplace-policy compliance are product features, not afterthoughts.
@@ -117,15 +117,14 @@ An assistant that watches your screen is only acceptable if it is trustworthy by
 - **Screen-memory tools** record pixels and can only search. This one records structure, can act on what it remembers, and verifies its actions.
 - **Developer tools** see one session. This one sees all of them, across every app.
 
-## Sequencing
+## Launch pathway (release gates)
 
-1. Finish the hands (layer 1): CLI, evaluation harness, browser (Chrome DevTools Protocol) backend, open-model planner, macOS.
-2. Eyes and memory for one scenario: the **session switchboard**. The hook-based core is done (ADR 0021).
-3. **The screen observer and timeline.** Event-driven accessibility capture per allowed app (UIA events on Windows, AX notifications on macOS, CDP in the browser). Text is redacted, stored locally and encrypted, and organized into conversations, documents, and workstreams. Its yardstick is the worked example above.
-4. **Interpreters on the timeline:** requests and commitments first, then artifacts (files and links) and people.
-5. **Delegation:** "put an agent on it" hands a commitment to the agent, with the context it needs. MCP tools join the agent's action space under the same validation and confirmation rules.
-6. Context resume and recall on the same timeline.
-7. Routine discovery, wired to muscle memory.
-8. Personal-model research on accumulated verified traces, including commitment feedback.
+Every release is gated by live measurements on Windows and macOS, not type-checks alone (`docs/research/market-audit.md` §5).
+
+| Release | Product promise | Hard exit criteria |
+| --- | --- | --- |
+| **v0.1 — Developer Switchboard & Safe Hands** | Never miss a blocked Claude Code / Codex session; give your agents safe, evidence-backed desktop hands via MCP. | Live Windows + macOS runs; `compuse mcp serve` adopted by Claude Code / Codex; encrypted local persistence (DPAPI / Keychain); `model_bytes_per_step < 8 KB` via element selector; `idle_cpu_pct ≈ 0`. |
+| **v0.2 — The Client-Week Companion** | The worked client job (`docs/product/hardest-task.md`) runs end to end without the user saying anything. | `days-open/client-week.json` passes 100% and moves into `days/`; payment-card never-type invariant enforced; Electron accessibility enabled (WhatsApp / Slack live); chained `prepare → delegate → confirm → observe-close`; OS notifications + one-hotkey pause. |
+| **v1.0 — Learned Routines & Cheap Execution** | Repeat work becomes "do the usual?" at a fraction of frontier cost. | Parameterized muscle memory (ADR 0019); cheap executor + frontier escalation proven on WindowsAgentArena (ADR 0031); eval-gated local distillation on verified traces. |
 
 Each step gets research (§1), an ADR, innovation candidates (§8), and measured success criteria before it is built.

@@ -100,10 +100,26 @@ fn explicit_day(words: &[&str], at_ms: u64, clock: Clock) -> Option<u64> {
 }
 
 const TIME_CUES: [&str; 5] = ["by", "before", "at", "until", "till"];
+const DAY_TIME_CUES: [&str; 14] = [
+    "today",
+    "tomorrow",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+    "mon",
+    "tue",
+    "wed",
+    "thu",
+    "fri",
+];
 
 fn time_of_day(words: &[&str]) -> Option<u64> {
     words.iter().enumerate().find_map(|(index, word)| {
-        if !TIME_CUES.contains(word) {
+        if !TIME_CUES.contains(word) && !DAY_TIME_CUES.contains(word) {
             return None;
         }
         let token = *words.get(index + 1)?;
