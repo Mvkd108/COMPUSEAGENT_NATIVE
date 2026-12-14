@@ -1,5 +1,6 @@
 mod args;
 mod companion;
+mod mcp_server;
 mod providers;
 mod report;
 mod sessions;
@@ -61,6 +62,8 @@ MEMORY:
       List an MCP server's tools and the risk compuse assigns each.
   compuse mcp call --tool NAME [--args JSON] [--trust] [--read-only TOOL] [--deny TOOL] -- SERVER COMMAND...
       Call one tool. Anything but a read-only tool asks for confirmation first.
+  compuse mcp serve [--world FILE]
+      Expose compuse's local switchboard and companion memory as a stdio MCP server for Claude Code and Codex.
 
 BACKEND OPTIONS:
   --backend windows|macos|browser   (default: the current desktop; browser on Linux)

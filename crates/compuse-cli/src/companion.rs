@@ -262,7 +262,8 @@ pub fn mcp(arguments: &Arguments) -> Result<(), String> {
     match arguments.positional.first().map(String::as_str) {
         Some("tools") => mcp_tools(arguments),
         Some("call") => mcp_call(arguments),
-        _ => Err("usage: compuse mcp tools|call [options] -- SERVER COMMAND".to_owned()),
+        Some("serve") => crate::mcp_server::serve(arguments),
+        _ => Err("usage: compuse mcp tools|call|serve [options]".to_owned()),
     }
 }
 

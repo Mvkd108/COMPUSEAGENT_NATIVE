@@ -2,56 +2,56 @@
   "harness": "crates/compuse-bench",
   "machine": {
     "arch": "x86_64",
-    "logical_cpus": 4,
+    "logical_cpus": 16,
     "note": "Each metric is the median over rounds; compare only against runs on the same machine, and treat differences within p50_spread_between_rounds as noise.",
-    "os": "linux"
+    "os": "windows"
   },
   "metrics": {
     "engine_run_two_steps_with_zero_latency_backend_and_planner": {
       "iterations_per_round": 2000,
-      "p50": 193.25,
-      "p50_spread_between_rounds": 1.02,
-      "p95": 222.01,
-      "p99": 254.76,
+      "p50": 288.1,
+      "p50_spread_between_rounds": 1.06,
+      "p95": 609.3,
+      "p99": 878.4,
       "rounds": 5,
       "unit": "microseconds"
     },
     "engine_steps_per_run": 2,
-    "model_bytes_per_step": 14864,
+    "model_bytes_per_step": 7518,
     "observation_bytes": 13760,
     "plan_parse_three_actions": {
       "iterations_per_round": 2000,
-      "p50": 4.3,
-      "p50_spread_between_rounds": 1.01,
-      "p95": 4.39,
-      "p99": 6.23,
+      "p50": 7.7,
+      "p50_spread_between_rounds": 1.73,
+      "p95": 9.4,
+      "p99": 11.6,
       "rounds": 5,
       "unit": "microseconds"
     },
     "raw_snapshot_clone_included_in_snapshot_build": {
       "iterations_per_round": 2000,
-      "p50": 15.38,
-      "p50_spread_between_rounds": 1.0,
-      "p95": 17.89,
-      "p99": 32.3,
+      "p50": 25.0,
+      "p50_spread_between_rounds": 1.25,
+      "p95": 31.3,
+      "p99": 41.4,
       "rounds": 5,
       "unit": "microseconds"
     },
     "request_build": {
       "iterations_per_round": 2000,
-      "p50": 37.73,
-      "p50_spread_between_rounds": 1.0,
-      "p95": 53.29,
-      "p99": 61.16,
+      "p50": 55.1,
+      "p50_spread_between_rounds": 1.7,
+      "p95": 123.4,
+      "p99": 179.4,
       "rounds": 5,
       "unit": "microseconds"
     },
     "snapshot_build": {
       "iterations_per_round": 2000,
-      "p50": 32.14,
-      "p50_spread_between_rounds": 1.54,
-      "p95": 45.0,
-      "p99": 54.83,
+      "p50": 46.6,
+      "p50_spread_between_rounds": 1.96,
+      "p95": 94.8,
+      "p99": 135.7,
       "rounds": 5,
       "unit": "microseconds"
     }

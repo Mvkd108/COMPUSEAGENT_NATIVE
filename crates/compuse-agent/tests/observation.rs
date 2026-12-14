@@ -167,3 +167,26 @@ fn contract_is_sent_once_in_the_system_field() {
         request.system.len() + request.text.len()
     );
 }
+
+#[test]
+fn element_selector_keeps_query_matches_with_original_refs_and_collapses_rest() {
+    let mut elements: Vec<RawElement> = (0..150)
+        .map(|id| element(id, &format!("Noise item {id}"), &[Capability::Invoke]))
+        .collect();
+    elements[120] = element(999, "Export Video Draft", &[Capability::Invoke]);
+    let snapshot = Snapshot::build(
+        SnapshotId(1),
+        RawSnapshot {
+            application: "editor.exe".to_owned(),
+            elements,
+        },
+        ObservationBudget::default(),
+    );
+    let mut selected = String::new();
+    snapshot.render_selected_into("Click Export Video Draft", 20, &mut selected);
+    assert!(selected.contains("shown 20"));
+    assert!(selected.contains("e121 "));
+    assert!(selected.contains("Export Video Draft"));
+    assert!(selected.contains("elements omitted)"));
+    assert!(selected.len() < snapshot.render().len() / 3);
+}

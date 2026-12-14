@@ -383,4 +383,27 @@ impl World {
             item.last_surfaced_ms = Some(at_ms);
         }
     }
+
+    pub fn redacted_clone(&self) -> Self {
+        let mut items = BTreeMap::new();
+        for (&id, item) in &self.items {
+            items.insert(
+                id,
+                Item {
+                    summary: compuse_switchboard::redact(&item.summary),
+                    evidence: item
+                        .evidence
+                        .iter()
+                        .map(|line| compuse_switchboard::redact(line))
+                        .collect(),
+                    ..item.clone()
+                },
+            );
+        }
+        Self {
+            items,
+            threads: self.threads.clone(),
+            next_id: self.next_id,
+        }
+    }
 }

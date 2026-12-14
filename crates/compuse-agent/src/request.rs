@@ -75,15 +75,16 @@ pub fn build_request(task: &str, history: &[HistoryEntry], snapshot: &Snapshot) 
     build_request_with_tools(task, history, snapshot, &[])
 }
 
+const DEFAULT_SELECTED_ELEMENTS: usize = 80;
+
 pub fn build_request_with_tools(
     task: &str,
     history: &[HistoryEntry],
     snapshot: &Snapshot,
     tools: &[ToolSpec],
 ) -> PlannerRequest {
-    let mut text = String::with_capacity(
-        task.len() + 96 * history.len() + 48 * snapshot.elements().len() + 128,
-    );
+    let estimated = snapshot.elements().len().min(DEFAULT_SELECTED_ELEMENTS);
+    let mut text = String::with_capacity(task.len() + 96 * history.len() + 48 * estimated + 128);
     text.push_str("task: ");
     text.push_str(&escape(task, 4096));
     if !tools.is_empty() {
@@ -107,7 +108,7 @@ pub fn build_request_with_tools(
         let _ = writeln!(text, "- {entry}");
     }
     text.push_str("observation:\n");
-    snapshot.render_into(&mut text);
+    snapshot.render_selected_into(task, DEFAULT_SELECTED_ELEMENTS, &mut text);
     PlannerRequest {
         system: if tools.is_empty() {
             PLANNER_CONTRACT
