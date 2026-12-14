@@ -8,6 +8,7 @@ use compuse_agent::Backend;
 use compuse_observer::{
     Consent, FrameSource, Header, Line, Observation, Pump, PumpStats, Signal, lines_from_snapshot,
 };
+use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::Com::SAFEARRAY;
 use windows::Win32::UI::Accessibility::{
     CoalesceEventsOptions_Enabled, IUIAutomation6, IUIAutomationCacheRequest, IUIAutomationElement,
@@ -18,7 +19,8 @@ use windows::Win32::UI::Accessibility::{
     UIA_LiveRegionChangedEventId, UIA_Text_TextChangedEventId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowDisplayAffinity, GetWindowTextW, WDA_EXCLUDEFROMCAPTURE,
+    GetWindowDisplayAffinity, GetWindowTextW, OBJID_CLIENT, SMTO_ABORTIFHUNG, SendMessageTimeoutW,
+    WDA_EXCLUDEFROMCAPTURE, WM_GETOBJECT,
 };
 use windows::core::{BSTR, Interface, Ref, implement};
 
@@ -180,6 +182,21 @@ fn now_ms() -> u64 {
         })
 }
 
+fn nudge_electron_accessibility(target: &WindowTarget) {
+    let mut result = 0usize;
+    let _ = unsafe {
+        SendMessageTimeoutW(
+            target.window(),
+            WM_GETOBJECT,
+            WPARAM(0),
+            LPARAM(OBJID_CLIENT.0 as isize),
+            SMTO_ABORTIFHUNG,
+            250,
+            Some(&mut result),
+        )
+    };
+}
+
 fn watch(
     raw_handle: isize,
     consent: Consent,
@@ -189,7 +206,10 @@ fn watch(
     out: Sender<Observation>,
     ready: Sender<Result<(), AttachError>>,
 ) -> PumpStats {
-    let attached = WindowTarget::from_raw_handle(raw_handle).and_then(WindowsBackend::attach);
+    let attached = WindowTarget::from_raw_handle(raw_handle).and_then(|target| {
+        nudge_electron_accessibility(&target);
+        WindowsBackend::attach(target)
+    });
     let backend = match attached {
         Ok(backend) => backend,
         Err(error) => {

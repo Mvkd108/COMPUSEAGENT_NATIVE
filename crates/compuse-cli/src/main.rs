@@ -1,6 +1,7 @@
 mod args;
 mod companion;
 mod mcp_server;
+mod notify;
 mod providers;
 mod report;
 mod sessions;

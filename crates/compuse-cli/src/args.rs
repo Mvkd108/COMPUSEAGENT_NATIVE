@@ -7,7 +7,7 @@ pub struct Arguments {
     pub positional: Vec<String>,
 }
 
-const FLAGS: [&str; 4] = ["help", "dry-run", "trust", "persist"];
+const FLAGS: [&str; 5] = ["help", "dry-run", "trust", "persist", "notify"];
 
 impl Arguments {
     pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Self, String> {

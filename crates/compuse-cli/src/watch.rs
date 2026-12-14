@@ -163,13 +163,19 @@ pub fn watch(arguments: &Arguments) -> Result<(), String> {
             .map_err(|error| format!("could not load {}: {error}", store.path().display()))?,
         None => compuse_companion::World::default(),
     };
+    let notify = arguments.value("notify").is_some();
     let mut companion = Companion::with_world(clock, AttentionPolicy::default(), initial_world);
     let stats = follow(
         &observations,
         &mut companion,
         &keep_going,
         &now_ms,
-        &mut |intervention| println!("{}", render(intervention)),
+        &mut |intervention| {
+            println!("{}", render(intervention));
+            if notify && intervention.kind == InterventionKind::Interrupt {
+                let _ = crate::notify::send_notification("Compuse", &intervention.message);
+            }
+        },
     );
     if let Some(store) = &store {
         store

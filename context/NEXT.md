@@ -19,15 +19,19 @@
       (ADR 0030); `client-week.json` companion fixes + payment-card never-type
       invariant done and promoted into `days/`. Consolidated launch pathway in
       `docs/product/vision.md`:
-      - **v0.1 (Developer Switchboard & Safe Hands):** live Windows/macOS runs,
-        `compuse mcp serve` for Claude Code/Codex, encrypted local persistence
-        (DPAPI/Keychain), element selector (`model_bytes_per_step < 8 KB`).
-      - **v0.2 (Client-Week Companion):** Electron accessibility enablement,
-        chained `prepare → delegate → confirm → observe-close`, OS notifications
-        + one-hotkey pause.
-      - **v1.0 (Learned Routines & Cheap Execution):** parameterized muscle
-        memory (ADR 0019), cheap executor + frontier escalation (ADR 0031),
-        eval-gated local distillation.
+      - **v0.1 (Developer Switchboard & Safe Hands):** `compuse mcp serve` done,
+        element selector done (`model_bytes_per_step`: 14,994 → 7,518 bytes),
+        `WorldStore` redacted private persistence done, live Windows UIA test
+        passing. Remaining: live macOS run, OS-keychain/DPAPI encryption at rest.
+      - **v0.2 (Client-Week Companion):** `client-week.json` promoted to `days/`,
+        payment-card never-type invariant done, chained `prepare → delegate` done,
+        `--persist` + `--notify` OS notifications done, Windows Electron
+        `WM_GETOBJECT` accessibility warm-up done. Remaining: live WhatsApp/Slack
+        watcher qualification and one-hotkey pause.
+      - **v1.0 (Learned Routines & Cheap Execution):** `EscalatingPlanner`
+        (cheap executor + frontier escalation) done. Remaining: parameterized
+        muscle memory (ADR 0019), live model `compuse eval` / WindowsAgentArena
+        benchmarking, eval-gated local distillation.
 1. (Historical, C#) Independently review the M003 working tree against the actual diff and
    rerun verification. Do not treat the implementer report as approval.
 2. After `APPROVED`, commit M003 as a clean follow-up to

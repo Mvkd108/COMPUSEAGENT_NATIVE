@@ -1,5 +1,6 @@
 mod element;
 mod engine;
+mod escalate;
 mod keys;
 mod memory;
 mod observation;
@@ -17,6 +18,7 @@ pub use engine::{
     Backend, BackendError, ConfirmationRequest, Confirmer, Engine, Planner, PlannerError,
     RunLimits, RunReport,
 };
+pub use escalate::{EscalatingPlanner, EscalationPolicy, EscalationStats};
 pub use keys::{Key, KeyChord, KeyChordError, Modifiers};
 pub use memory::{Recipe, RecipeBook, RecipeStep, StoredAction, TargetSignature, normalize_task};
 pub use observation::{Element, ElementRef, ObservationBudget, Snapshot, SnapshotId};
