@@ -38,6 +38,7 @@ pub fn render(intervention: &Intervention) -> String {
     )
 }
 
+#[cfg(test)]
 pub fn follow(
     observations: &Receiver<Observation>,
     companion: &mut Companion,
@@ -45,19 +46,47 @@ pub fn follow(
     now_ms: &dyn Fn() -> u64,
     show: &mut dyn FnMut(&Intervention),
 ) -> FollowStats {
+    follow_with_hooks(
+        observations,
+        companion,
+        keep_going,
+        &|| false,
+        now_ms,
+        &mut |_| {},
+        show,
+    )
+}
+
+pub fn follow_with_hooks(
+    observations: &Receiver<Observation>,
+    companion: &mut Companion,
+    keep_going: &dyn Fn() -> bool,
+    is_paused: &dyn Fn() -> bool,
+    now_ms: &dyn Fn() -> u64,
+    on_tick: &mut dyn FnMut(&Companion),
+    show: &mut dyn FnMut(&Intervention),
+) -> FollowStats {
     let mut stats = FollowStats::default();
     while keep_going() {
-        match observations.recv_timeout(Duration::from_secs(1)) {
+        on_tick(companion);
+        if !keep_going() {
+            break;
+        }
+        match observations.recv_timeout(Duration::from_millis(250)) {
             Ok(observation) => {
-                stats.observations += 1;
-                stats.items += companion.observe(&observation).len() as u64;
+                if !is_paused() {
+                    stats.observations += 1;
+                    stats.items += companion.observe(&observation).len() as u64;
+                }
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
-        for intervention in companion.review(now_ms(), None) {
-            stats.interventions += 1;
-            show(&intervention);
+        if !is_paused() {
+            for intervention in companion.review(now_ms(), None) {
+                stats.interventions += 1;
+                show(&intervention);
+            }
         }
     }
     stats
@@ -163,12 +192,68 @@ pub fn watch(arguments: &Arguments) -> Result<(), String> {
         None => compuse_companion::World::default(),
     };
     let notify = arguments.value("notify").is_some();
+    let use_tray = arguments.value("tray").is_some();
+    let paused = Arc::new(AtomicBool::new(false));
+    #[cfg(windows)]
+    let tray = if use_tray {
+        let (handle, rx) =
+            compuse_windows::tray::TrayHandle::start("Compuse — Watching (Ctrl+Alt+P)")
+                .map_err(|error| format!("could not start Windows tray icon: {error}"))?;
+        eprintln!("Tray active: Ctrl+Alt+P to pause/resume, Ctrl+Alt+S for switchboard status.");
+        Some((handle, rx))
+    } else {
+        None
+    };
+    #[cfg(not(windows))]
+    if use_tray {
+        return Err("--tray is currently supported on Windows".to_owned());
+    }
     let mut companion = Companion::with_world(clock, AttentionPolicy::default(), initial_world);
-    let stats = follow(
+    let is_paused = || paused.load(Ordering::SeqCst);
+    let stats = follow_with_hooks(
         &observations,
         &mut companion,
         &keep_going,
+        &is_paused,
         &now_ms,
+        &mut |companion| {
+            #[cfg(windows)]
+            if let Some((handle, rx)) = &tray {
+                while let Ok(event) = rx.try_recv() {
+                    match event {
+                        compuse_windows::tray::TrayEvent::TogglePause => {
+                            let now_paused = !paused.load(Ordering::SeqCst);
+                            paused.store(now_paused, Ordering::SeqCst);
+                            let tip = if now_paused {
+                                "Compuse — Paused (Ctrl+Alt+P)"
+                            } else {
+                                "Compuse — Watching (Ctrl+Alt+P)"
+                            };
+                            handle.set_tooltip(tip);
+                            eprintln!("{tip}");
+                            let _ = crate::notify::send_notification("Compuse", tip);
+                        }
+                        compuse_windows::tray::TrayEvent::ShowStatus => {
+                            let open = companion.world().open_items(now_ms()).count();
+                            let state = if paused.load(Ordering::SeqCst) {
+                                "Paused"
+                            } else {
+                                "Watching"
+                            };
+                            let summary = format!("{state} — {open} open item(s) tracked");
+                            eprintln!("[status] {summary}");
+                            let _ =
+                                crate::notify::send_notification("Compuse Switchboard", &summary);
+                        }
+                        compuse_windows::tray::TrayEvent::Quit => {
+                            stopped.store(true, Ordering::SeqCst);
+                        }
+                    }
+                }
+            }
+            #[cfg(not(windows))]
+            let _ = companion;
+        },
         &mut |intervention| {
             println!("{}", render(intervention));
             if notify && intervention.kind == InterventionKind::Interrupt {
@@ -176,6 +261,10 @@ pub fn watch(arguments: &Arguments) -> Result<(), String> {
             }
         },
     );
+    #[cfg(windows)]
+    if let Some((handle, _)) = tray {
+        handle.stop();
+    }
     if let Some(store) = &store {
         crate::storage::save_world(store, companion.world())
             .map_err(|error| format!("could not save {}: {error}", store.path().display()))?;
@@ -199,7 +288,36 @@ mod tests {
 
     use compuse_companion::{AttentionPolicy, Author, Clock, Companion, Observation, SourceKind};
 
-    use super::{follow, render};
+    use super::{follow, follow_with_hooks, render};
+
+    #[test]
+    fn paused_watch_drops_observations_without_nudging() {
+        let (out, observations) = mpsc::channel();
+        out.send(Observation::new(
+            1_796_029_200_000,
+            SourceKind::Screen,
+            "slack.exe",
+            "dm-priya",
+            Author::Unknown,
+            "Security alert: new sign-in to your account from Lisbon",
+        ))
+        .unwrap();
+        drop(out);
+        let mut companion = Companion::new(Clock::default(), AttentionPolicy::default());
+        let mut shown = Vec::new();
+        let stats = follow_with_hooks(
+            &observations,
+            &mut companion,
+            &|| true,
+            &|| true,
+            &|| 1_796_029_201_000,
+            &mut |_| {},
+            &mut |intervention| shown.push(render(intervention)),
+        );
+        assert_eq!(stats.observations, 0);
+        assert_eq!(stats.items, 0);
+        assert!(shown.is_empty());
+    }
 
     #[test]
     fn followed_observations_become_items_and_nudges() {

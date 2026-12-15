@@ -3,6 +3,8 @@ pub mod mapping;
 #[cfg(windows)]
 pub mod dpapi;
 #[cfg(windows)]
+pub mod tray;
+#[cfg(windows)]
 mod uia;
 #[cfg(windows)]
 mod watch;

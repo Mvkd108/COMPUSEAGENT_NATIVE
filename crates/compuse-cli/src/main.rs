@@ -51,10 +51,11 @@ MEMORY:
 
   compuse companion day FILE...
       Score the companion on scripted days (see crates/compuse-companion/days).
-  compuse companion watch [--minutes N] [--delay S] [--utc-offset MINUTES]
+  compuse companion watch [--minutes N] [--delay S] [--utc-offset MINUTES] [--persist] [--world FILE] [--notify] [--tray]
       Watch the window you focus (Windows) or the app you bring to the front (macOS),
       after you agree, and print what needs you: requests, promises, questions, deadlines.
-      Nothing is written to disk; password fields are never read.
+      Password fields are never read. --persist saves redacted, DPAPI-encrypted state on Windows.
+      --tray adds a Windows taskbar indicator with Ctrl+Alt+P pause/resume and Ctrl+Alt+S status.
   compuse delegate [--to claude|codex] --goal \"...\" [--from NAME] [--file F] [--link URL]
                    [--context TEXT] [--folder DIR] [--allow-tool T] [--budget USD] [--model M]
                    [--timeout-minutes N] [--prepare] [--dry-run]
