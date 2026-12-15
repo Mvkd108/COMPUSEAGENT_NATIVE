@@ -43,6 +43,8 @@ MEMORY:
                   file stays on this machine and is written readable by you only.
   compuse setup
       Verify provider keys, Windows DPAPI encryption, live UIA snapshot, and agent hooks.
+  compuse tray
+      Run the Windows taskbar tray icon with Ctrl+Alt+Space floating command HUD.
   compuse windows
       List open desktop windows (Windows) with app image name, PID, and title.
   compuse tasks
@@ -423,6 +425,7 @@ fn main() {
         "delegate" => companion::delegate(&arguments),
         "mcp" => companion::mcp(&arguments),
         "setup" => setup::run(&arguments),
+        "tray" => watch::run_tray_daemon(),
         "windows" => list_windows(),
         "tasks" => {
             for task in suite() {

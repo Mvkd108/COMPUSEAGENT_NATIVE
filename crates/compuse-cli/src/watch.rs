@@ -340,6 +340,95 @@ pub fn watch(arguments: &Arguments) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(windows)]
+pub fn run_tray_daemon() -> Result<(), String> {
+    let (handle, rx) =
+        compuse_windows::tray::TrayHandle::start("Compuse — Ctrl+Alt+Space to run a task")
+            .map_err(|error| format!("could not start Windows tray icon: {error}"))?;
+    let stopped = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&stopped);
+    let _ = ctrlc::set_handler(move || flag.store(true, Ordering::SeqCst));
+    let _ = crate::notify::send_notification(
+        "Compuse Ready",
+        "Press Ctrl+Alt+Space anywhere to run a task, or Ctrl+Alt+S for switchboard status.",
+    );
+    while !stopped.load(Ordering::SeqCst) {
+        match rx.recv_timeout(Duration::from_millis(250)) {
+            Ok(compuse_windows::tray::TrayEvent::PromptCommand) => {
+                let active_app = compuse_windows::desktop::list_windows()
+                    .into_iter()
+                    .find(|win| win.is_foreground)
+                    .map(|win| win.image_name);
+                if let Ok(Some(raw)) = compuse_windows::hud::prompt_command(
+                    "Compuse — app.exe: task (Enter to run, Esc to cancel)",
+                ) && let Some((explicit_app, task)) = compuse_windows::hud::parse_command(&raw)
+                {
+                    let target_app = explicit_app.or(active_app);
+                    if let Some(app) = target_app {
+                        let _ = crate::notify::send_notification(
+                            "Compuse",
+                            &format!("Running on {app}: {task}"),
+                        );
+                        std::thread::spawn(move || {
+                            let Ok(exe) = std::env::current_exe() else {
+                                return;
+                            };
+                            let mut cmd = std::process::Command::new(exe);
+                            cmd.args(["run", "--app", &app]);
+                            if let Some(dir) = data_directory() {
+                                cmd.arg("--memory").arg(dir.join("memory.json"));
+                            }
+                            cmd.arg(&task);
+                            let outcome = match cmd.output() {
+                                Ok(out) if out.status.success() => format!("Done on {app}: {task}"),
+                                Ok(_) => format!("Stopped on {app}: {task}"),
+                                Err(error) => format!("Failed to start: {error}"),
+                            };
+                            let _ = crate::notify::send_notification("Compuse", &outcome);
+                        });
+                    } else {
+                        let _ = crate::notify::send_notification(
+                            "Compuse",
+                            "Prefix with app.exe: task (no foreground window detected)",
+                        );
+                    }
+                }
+            }
+            Ok(compuse_windows::tray::TrayEvent::ShowStatus) => {
+                let summary = match data_directory() {
+                    Some(dir) => {
+                        let store = WorldStore::new(dir.join("world.json"));
+                        let open = crate::storage::load_world(&store)
+                            .map(|world| world.open_items(now_ms()).count())
+                            .unwrap_or(0);
+                        format!("Ready (Ctrl+Alt+Space) — {open} open item(s)")
+                    }
+                    None => "Ready (Ctrl+Alt+Space)".to_owned(),
+                };
+                let _ = crate::notify::send_notification("Compuse", &summary);
+            }
+            Ok(compuse_windows::tray::TrayEvent::TogglePause) => {
+                let _ = crate::notify::send_notification(
+                    "Compuse",
+                    "Tray launcher active (start `compuse companion watch --tray` to toggle screen watching).",
+                );
+            }
+            Ok(compuse_windows::tray::TrayEvent::Quit) => {
+                stopped.store(true, Ordering::SeqCst);
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    handle.stop();
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn run_tray_daemon() -> Result<(), String> {
+    Err("compuse tray is currently supported on Windows".to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc;
