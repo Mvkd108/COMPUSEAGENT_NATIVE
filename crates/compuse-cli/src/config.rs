@@ -1,0 +1,202 @@
+use std::collections::BTreeMap;
+use std::io::{self, BufRead, Write};
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::args::Arguments;
+use crate::sessions::data_directory;
+
+#[cfg(windows)]
+const CONFIG_ENTROPY: &[u8] = b"compuse.config.v1";
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct UserConfig {
+    #[serde(default)]
+    pub keys: BTreeMap<String, String>,
+    #[serde(default)]
+    pub default_provider: Option<String>,
+    #[serde(default)]
+    pub default_model: Option<String>,
+}
+
+fn config_path() -> Result<PathBuf, String> {
+    data_directory()
+        .map(|dir| dir.join("config.json"))
+        .ok_or_else(|| "cannot find a data directory; set COMPUSE_HOME".to_owned())
+}
+
+pub fn load_config() -> UserConfig {
+    let Ok(path) = config_path() else {
+        return UserConfig::default();
+    };
+    let Ok(raw) = std::fs::read(&path) else {
+        return UserConfig::default();
+    };
+    #[cfg(windows)]
+    let plain = match compuse_windows::dpapi::unseal(&raw, CONFIG_ENTROPY) {
+        Ok(bytes) => bytes,
+        Err(_) => return UserConfig::default(),
+    };
+    #[cfg(not(windows))]
+    let plain = raw;
+    serde_json::from_slice(&plain).unwrap_or_default()
+}
+
+pub fn save_config(config: &UserConfig) -> Result<(), String> {
+    let path = config_path()?;
+    if let Some(parent) = path.parent() {
+        compuse_switchboard::create_private_directory(parent)
+            .map_err(|error| format!("could not create config directory: {error}"))?;
+    }
+    let plain = serde_json::to_vec_pretty(config).map_err(|error| error.to_string())?;
+    #[cfg(windows)]
+    let bytes = compuse_windows::dpapi::seal(&plain, CONFIG_ENTROPY)
+        .map_err(|error| format!("DPAPI seal failed: {error}"))?;
+    #[cfg(not(windows))]
+    let bytes = plain;
+    let staging = path.with_extension("json.tmp");
+    std::fs::write(&staging, &bytes).map_err(|error| error.to_string())?;
+    std::fs::rename(&staging, &path).map_err(|error| error.to_string())
+}
+
+pub fn stored_key(env_name: &str) -> Option<String> {
+    if let Ok(value) = std::env::var(env_name)
+        && !value.trim().is_empty()
+    {
+        return Some(value);
+    }
+    load_config()
+        .keys
+        .get(env_name)
+        .cloned()
+        .filter(|value| !value.trim().is_empty())
+}
+
+fn env_for_provider(provider: &str) -> Result<&'static str, String> {
+    match provider.to_lowercase().as_str() {
+        "fireworks" => Ok("FIREWORKS_API_KEY"),
+        "anthropic" => Ok("ANTHROPIC_API_KEY"),
+        "openai" => Ok("OPENAI_API_KEY"),
+        "deepseek" => Ok("DEEPSEEK_API_KEY"),
+        "vllm" => Ok("VLLM_API_KEY"),
+        other => Err(format!(
+            "unknown provider {other}; use fireworks, anthropic, openai, deepseek, or vllm"
+        )),
+    }
+}
+
+pub fn run(arguments: &Arguments) -> Result<(), String> {
+    match arguments.positional.first().map(String::as_str) {
+        Some("show") | None => show(),
+        Some("set-key") => set_key(arguments),
+        Some("startup") => startup(arguments),
+        Some(other) => Err(format!(
+            "unknown config subcommand {other}; use show, set-key, or startup"
+        )),
+    }
+}
+
+fn show() -> Result<(), String> {
+    let config = load_config();
+    println!("Compuse configuration (DPAPI encrypted on Windows):");
+    for provider in ["fireworks", "anthropic", "openai", "deepseek"] {
+        let env_name = env_for_provider(provider)?;
+        let state = if std::env::var(env_name)
+            .ok()
+            .is_some_and(|v| !v.trim().is_empty())
+        {
+            "set in environment"
+        } else if config.keys.contains_key(env_name) {
+            "saved in encrypted config"
+        } else {
+            "not set"
+        };
+        println!("  {provider:<12} {state}");
+    }
+    if let Some(p) = &config.default_provider {
+        println!("  default provider: {p}");
+    }
+    if let Some(m) = &config.default_model {
+        println!("  default model:    {m}");
+    }
+    Ok(())
+}
+
+fn set_key(arguments: &Arguments) -> Result<(), String> {
+    let provider = arguments
+        .positional
+        .get(1)
+        .map(String::as_str)
+        .ok_or("usage: compuse config set-key fireworks|anthropic|openai|deepseek")?;
+    let env_name = env_for_provider(provider)?;
+    let key = if let Some(val) = arguments.value("value") {
+        val.trim().to_owned()
+    } else {
+        eprint!("Paste {env_name} (saved encrypted via DPAPI): ");
+        let _ = io::stderr().flush();
+        let mut line = String::new();
+        io::stdin()
+            .lock()
+            .read_line(&mut line)
+            .map_err(|error| format!("could not read key: {error}"))?;
+        line.trim().to_owned()
+    };
+    if key.is_empty() {
+        return Err("key cannot be empty".to_owned());
+    }
+    let mut config = load_config();
+    config.keys.insert(env_name.to_owned(), key);
+    save_config(&config)?;
+    println!("Saved {env_name} securely.");
+    Ok(())
+}
+
+#[cfg(windows)]
+fn startup(arguments: &Arguments) -> Result<(), String> {
+    let mode = arguments
+        .positional
+        .get(1)
+        .map(String::as_str)
+        .ok_or("usage: compuse config startup on|off")?;
+    let run_key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+    match mode {
+        "on" => {
+            let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+            let value = format!("\"{}\" tray", exe.display());
+            let status = std::process::Command::new("reg")
+                .args([
+                    "add",
+                    run_key,
+                    "/v",
+                    "CompuseTray",
+                    "/t",
+                    "REG_SZ",
+                    "/d",
+                    &value,
+                    "/f",
+                ])
+                .status()
+                .map_err(|error| format!("failed to run reg.exe: {error}"))?;
+            if status.success() {
+                println!("Enabled Start with Windows: {value}");
+                Ok(())
+            } else {
+                Err("could not register startup entry".to_owned())
+            }
+        }
+        "off" => {
+            let _ = std::process::Command::new("reg")
+                .args(["delete", run_key, "/v", "CompuseTray", "/f"])
+                .status();
+            println!("Disabled Start with Windows.");
+            Ok(())
+        }
+        other => Err(format!("expected on or off, got {other}")),
+    }
+}
+
+#[cfg(not(windows))]
+fn startup(_arguments: &Arguments) -> Result<(), String> {
+    Err("compuse config startup is currently supported on Windows".to_owned())
+}

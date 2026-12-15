@@ -1,10 +1,12 @@
 mod args;
 mod companion;
+mod config;
 mod mcp_server;
 mod mode;
 mod notify;
 mod providers;
 mod report;
+mod routines;
 mod sessions;
 mod setup;
 mod storage;
@@ -50,6 +52,10 @@ MEMORY:
       Capture the active or named window in memory and ask a multimodal model (defaults to Fireworks deepseek-v4p1-flash).
   compuse voice [--seconds N] [--dry-run]
       Record a spoken command via Windows microphone, transcribe with Fireworks Whisper, and route automatically.
+  compuse config show | set-key <provider> | startup on|off
+      Manage DPAPI-encrypted provider keys and Windows startup registration.
+  compuse routines list | discover | export <file> | import <file> [--memory FILE]
+      List learned 0 ms routines, discover recurring workflows, or share redacted recipe packs.
   compuse setup
       Verify provider keys, Windows DPAPI encryption, live UIA snapshot, and agent hooks.
   compuse tray
@@ -511,6 +517,8 @@ fn main() {
         "companion" => companion::companion(&arguments),
         "delegate" => companion::delegate(&arguments),
         "mcp" => companion::mcp(&arguments),
+        "config" => config::run(&arguments),
+        "routines" => routines::run(&arguments),
         "setup" => setup::run(&arguments),
         "point" => vision::point(&arguments),
         "see" => vision::see(&arguments),

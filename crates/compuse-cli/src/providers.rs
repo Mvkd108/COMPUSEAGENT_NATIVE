@@ -14,9 +14,7 @@ pub const PROVIDERS: [&str; 6] = [
 ];
 
 fn environment(name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .filter(|value| !value.trim().is_empty())
+    crate::config::stored_key(name)
 }
 
 fn effort(value: &str) -> Result<Effort, String> {

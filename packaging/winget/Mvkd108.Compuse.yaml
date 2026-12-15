@@ -1,0 +1,18 @@
+PackageIdentifier: Mvkd108.Compuse
+PackageVersion: 0.4.0
+PackageLocale: en-US
+Publisher: CompuseAgent Native
+PackageName: Compuse
+License: Apache-2.0
+ShortDescription: Windows-native, BYOK computer-use agent and desktop companion in Rust
+PackageUrl: https://github.com/Mvkd108/COMPUSEAGENT_NATIVE
+Installers:
+  - Architecture: x64
+    InstallerType: zip
+    NestedInstallerType: portable
+    NestedInstallerFiles:
+      - RelativeFilePath: compuse.exe
+        PortableCommandAlias: compuse
+    InstallerUrl: https://github.com/Mvkd108/COMPUSEAGENT_NATIVE/releases/download/v0.4.0/compuse-windows-x86_64.zip
+ManifestType: singleton
+ManifestVersion: 1.6.0

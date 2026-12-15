@@ -156,6 +156,7 @@ dependencies = [
  "compuse-switchboard",
  "compuse-windows",
  "ctrlc",
+ "serde",
  "serde_json",
  "ureq",
 ]
