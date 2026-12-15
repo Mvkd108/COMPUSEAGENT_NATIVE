@@ -425,6 +425,10 @@ fn run(arguments: &Arguments) -> Result<(), String> {
     let choice = providers::choose(arguments)?;
     let backend = backend(arguments)?;
     let cancelled = Arc::new(AtomicBool::new(false));
+    let primary_app = applications
+        .first()
+        .cloned()
+        .unwrap_or_else(|| "desktop".to_owned());
     let mut engine = Engine::new(
         backend,
         choice.planner(),
@@ -473,6 +477,14 @@ fn run(arguments: &Arguments) -> Result<(), String> {
     if let Some(host) = companion::mcp_host(arguments)? {
         engine = engine.with_tools(Box::new(host));
     }
+    #[cfg(windows)]
+    let _status_pill = if arguments.value("gui-confirm").is_some() {
+        let label = format!("Compuse ({}): {primary_app}", mode.as_str());
+        compuse_windows::pill::StatusPill::show(&label).ok()
+    } else {
+        None
+    };
+
     let clock = Instant::now();
     let report = engine.run(&task);
     run_done.store(true, Ordering::SeqCst);

@@ -3,7 +3,27 @@
 use compuse_windows::capture::{
     downscale_bgra_to_rgb, encode_base64, encode_rgb_png, is_blank_bgra,
 };
-use compuse_windows::voice::encode_pcm_wav;
+use compuse_windows::voice::{VadConfig, VadTracker, encode_pcm_wav, rms_pcm16};
+
+#[test]
+fn vad_stops_after_speech_followed_by_silence() {
+    let loud_sample = 2000i16.to_le_bytes();
+    let loud_chunk: Vec<u8> = loud_sample.into_iter().cycle().take(320).collect();
+    let quiet_chunk = vec![0u8; 320];
+    assert!(rms_pcm16(&loud_chunk) > 1500.0);
+    assert_eq!(rms_pcm16(&quiet_chunk), 0.0);
+
+    let mut vad = VadTracker::new(VadConfig {
+        speech_rms_threshold: 650.0,
+        silence_rms_threshold: 450.0,
+        trailing_silence_ms: 400,
+        min_record_ms: 500,
+    });
+    assert!(!vad.feed(&quiet_chunk, 200));
+    assert!(!vad.feed(&loud_chunk, 200));
+    assert!(!vad.feed(&quiet_chunk, 200));
+    assert!(vad.feed(&quiet_chunk, 200));
+}
 
 #[test]
 fn wav_encoder_writes_valid_riff_header() {

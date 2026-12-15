@@ -68,15 +68,18 @@ pub fn transcribe_wav_fireworks(wav_bytes: &[u8]) -> Result<String, String> {
 
 #[cfg(windows)]
 pub fn run_voice(arguments: &Arguments) -> Result<(), String> {
-    let seconds = arguments.number("seconds")?.unwrap_or(5).clamp(1, 15);
-    eprintln!("Listening for {seconds} s...");
-    let _ = crate::notify::send_notification(
-        "Compuse Listening",
-        &format!("Speak your command ({seconds} s)..."),
-    );
+    let seconds = arguments.number("seconds")?.unwrap_or(8).clamp(1, 15);
+    eprintln!("Listening (auto-stops on silence, max {seconds} s)...");
+    let pill = compuse_windows::pill::StatusPill::show("Compuse: Listening...").ok();
     let wav = compuse_windows::voice::record_wav(seconds * 1000)
         .map_err(|error| format!("microphone capture failed: {error}"))?;
+    if let Some(p) = &pill {
+        p.set_text("Compuse: Transcribing...");
+    }
     let transcript = transcribe_wav_fireworks(&wav)?;
+    if let Some(p) = pill {
+        p.close();
+    }
     println!("Heard: {transcript}");
     if arguments.value("dry-run").is_some() {
         return Ok(());

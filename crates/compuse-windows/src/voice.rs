@@ -2,7 +2,7 @@
 
 use std::io;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Media::Audio::{
     CALLBACK_NULL, HWAVEIN, WAVE_FORMAT_PCM, WAVE_MAPPER, WAVEFORMATEX, WAVEHDR, waveInAddBuffer,
@@ -15,8 +15,77 @@ const SAMPLE_RATE: u32 = 16_000;
 const CHANNELS: u16 = 1;
 const BITS_PER_SAMPLE: u16 = 16;
 
-pub fn record_wav(duration_ms: u64) -> io::Result<Vec<u8>> {
-    let clamped_ms = duration_ms.clamp(500, 15_000);
+#[derive(Clone, Copy, Debug)]
+pub struct VadConfig {
+    pub speech_rms_threshold: f32,
+    pub silence_rms_threshold: f32,
+    pub trailing_silence_ms: u64,
+    pub min_record_ms: u64,
+}
+
+impl Default for VadConfig {
+    fn default() -> Self {
+        Self {
+            speech_rms_threshold: 650.0,
+            silence_rms_threshold: 450.0,
+            trailing_silence_ms: 700,
+            min_record_ms: 1000,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct VadTracker {
+    config: VadConfig,
+    heard_speech: bool,
+    silence_ms: u64,
+    elapsed_ms: u64,
+}
+
+impl VadTracker {
+    pub fn new(config: VadConfig) -> Self {
+        Self {
+            config,
+            heard_speech: false,
+            silence_ms: 0,
+            elapsed_ms: 0,
+        }
+    }
+
+    pub fn feed(&mut self, chunk_pcm16: &[u8], chunk_ms: u64) -> bool {
+        self.elapsed_ms = self.elapsed_ms.saturating_add(chunk_ms);
+        let rms = rms_pcm16(chunk_pcm16);
+        if rms >= self.config.speech_rms_threshold {
+            self.heard_speech = true;
+            self.silence_ms = 0;
+        } else if self.heard_speech && rms < self.config.silence_rms_threshold {
+            self.silence_ms = self.silence_ms.saturating_add(chunk_ms);
+        }
+        self.heard_speech
+            && self.elapsed_ms >= self.config.min_record_ms
+            && self.silence_ms >= self.config.trailing_silence_ms
+    }
+}
+
+pub fn rms_pcm16(pcm: &[u8]) -> f32 {
+    let samples = pcm.len() / 2;
+    if samples == 0 {
+        return 0.0;
+    }
+    let mut sum_sq = 0.0f64;
+    for pair in pcm.chunks_exact(2) {
+        let sample = i16::from_le_bytes([pair[0], pair[1]]) as f64;
+        sum_sq += sample * sample;
+    }
+    (sum_sq / samples as f64).sqrt() as f32
+}
+
+pub fn record_wav(max_duration_ms: u64) -> io::Result<Vec<u8>> {
+    record_wav_vad(max_duration_ms, VadConfig::default())
+}
+
+pub fn record_wav_vad(max_duration_ms: u64, vad_config: VadConfig) -> io::Result<Vec<u8>> {
+    let clamped_ms = max_duration_ms.clamp(1000, 15_000);
     let block_align = CHANNELS * (BITS_PER_SAMPLE / 8);
     let avg_bytes_per_sec = SAMPLE_RATE * u32::from(block_align);
     let format = WAVEFORMATEX {
@@ -86,7 +155,19 @@ pub fn record_wav(duration_ms: u64) -> io::Result<Vec<u8>> {
         )));
     }
 
-    thread::sleep(Duration::from_millis(clamped_ms));
+    let started = Instant::now();
+    let mut tracker = VadTracker::new(vad_config);
+    let mut cursor = 0usize;
+    let tick_ms = 100u64;
+    let bytes_per_tick = ((avg_bytes_per_sec as usize) * (tick_ms as usize)) / 1000;
+    while started.elapsed() < Duration::from_millis(clamped_ms) {
+        thread::sleep(Duration::from_millis(tick_ms));
+        let end = (cursor + bytes_per_tick).min(pcm.len());
+        if end > cursor && tracker.feed(&pcm[cursor..end], tick_ms) {
+            break;
+        }
+        cursor = end;
+    }
 
     unsafe {
         let _ = waveInStop(handle);
