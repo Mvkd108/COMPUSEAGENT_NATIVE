@@ -622,7 +622,7 @@ impl Backend for WindowsBackend {
     }
 
     fn capture_png_data_url(&mut self) -> Option<String> {
-        crate::capture::capture_window_png_with_grid(self.target.raw_handle, Some(768))
+        crate::capture::capture_window_png(self.target.raw_handle, Some(768))
             .ok()
             .map(|frame| frame.to_data_url())
     }

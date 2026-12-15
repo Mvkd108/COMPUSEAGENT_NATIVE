@@ -34,6 +34,7 @@ pub struct OpenAiCompatibleConfig {
     pub max_retries: u32,
     pub max_retry_wait: Duration,
     pub use_environment_proxy: bool,
+    pub reasoning_effort: Option<String>,
 }
 
 impl fmt::Debug for OpenAiCompatibleConfig {
@@ -67,6 +68,7 @@ impl OpenAiCompatibleConfig {
             max_retries: 2,
             max_retry_wait: Duration::from_secs(20),
             use_environment_proxy: true,
+            reasoning_effort: None,
         }
     }
 
@@ -86,6 +88,7 @@ impl OpenAiCompatibleConfig {
         Self {
             output: OutputMode::JsonObject,
             token_field: TokenField::MaxTokens,
+            reasoning_effort: Some("none".to_owned()),
             ..Self::new(
                 "https://api.fireworks.ai/inference/v1",
                 Some(api_key),
@@ -212,6 +215,9 @@ impl OpenAiCompatiblePlanner {
             "response_format": response_format,
         });
         body[token_field] = json!(self.config.max_tokens);
+        if let Some(effort) = &self.config.reasoning_effort {
+            body["reasoning_effort"] = json!(effort);
+        }
         body
     }
 
@@ -234,6 +240,9 @@ impl OpenAiCompatiblePlanner {
             ],
         });
         body[token_field] = json!(self.config.max_tokens.min(2048));
+        if let Some(effort) = &self.config.reasoning_effort {
+            body["reasoning_effort"] = json!(effort);
+        }
         body
     }
 

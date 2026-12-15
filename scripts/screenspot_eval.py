@@ -1,0 +1,565 @@
+#!/usr/bin/env python3
+import argparse
+import base64
+import concurrent.futures
+import hashlib
+import io
+import json
+import os
+import re
+import statistics
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+from PIL import Image, ImageDraw
+
+HF_ROWS_URL = "https://datasets-server.huggingface.co/rows"
+DATASET_NAME = "HongxinLi/ScreenSpot_v2"
+DEFAULT_BASE_URL = "https://api.fireworks.ai/inference/v1"
+DEFAULT_MODEL = "accounts/fireworks/models/deepseek-v4p1-flash"
+
+SYSTEM_PROMPT = (
+    "You are a precision GUI grounding model. "
+    "Locate the requested UI element in the screenshot. "
+    "Coordinates use a 0 to 1000 normalized scale where (0, 0) is the top-left corner "
+    "and (1000, 1000) is the bottom-right corner. "
+    "Reply with ONLY the requested compact JSON object and nothing else."
+)
+
+
+def fetch_hf_rows(
+    source: str,
+    limit: int,
+    offset: int,
+    cache_dir: Path,
+) -> list[dict[str, Any]]:
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    matched: list[dict[str, Any]] = []
+    cursor = offset
+    page_size = 100
+    while len(matched) < limit:
+        cache_file = cache_dir / f"rows_{cursor}_{page_size}.json"
+        if cache_file.exists():
+            payload = json.loads(cache_file.read_text(encoding="utf-8"))
+        else:
+            params = urllib.parse.urlencode(
+                {
+                    "dataset": DATASET_NAME,
+                    "config": "default",
+                    "split": "test",
+                    "offset": cursor,
+                    "length": page_size,
+                }
+            )
+            url = f"{HF_ROWS_URL}?{params}"
+            req = urllib.request.Request(url, headers={"User-Agent": "compuse-eval/1.0"})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            cache_file.write_text(json.dumps(payload), encoding="utf-8")
+        rows = payload.get("rows", [])
+        if not rows:
+            break
+        for entry in rows:
+            row = entry.get("row", {})
+            if source == "all" or row.get("data_source") == source:
+                matched.append(
+                    {
+                        "row_idx": entry.get("row_idx", cursor),
+                        "file_name": row.get("file_name", ""),
+                        "image_url": row["image"]["src"],
+                        "width": int(row["image"]["width"]),
+                        "height": int(row["image"]["height"]),
+                        "bbox": [float(v) for v in row["bbox"]],
+                        "instruction": str(row["instruction"]).strip(),
+                        "data_type": str(row.get("data_type", "unknown")),
+                        "data_source": str(row.get("data_source", "unknown")),
+                    }
+                )
+                if len(matched) >= limit:
+                    break
+        cursor += len(rows)
+        total = int(payload.get("num_rows_total", 0))
+        if total and cursor >= total:
+            break
+    return matched
+
+
+def load_image(url: str, cache_dir: Path) -> Image.Image:
+    img_dir = cache_dir / "images"
+    img_dir.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
+    cached = img_dir / f"{digest}.png"
+    if cached.exists():
+        return Image.open(cached).convert("RGB")
+    req = urllib.request.Request(url, headers={"User-Agent": "compuse-eval/1.0"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        raw = resp.read()
+    img = Image.open(io.BytesIO(raw)).convert("RGB")
+    img.save(cached, format="PNG")
+    return img
+
+
+def overlay_coordinate_grid(image: Image.Image) -> Image.Image:
+    base = image.convert("RGBA")
+    w, h = base.size
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    for step in range(100, 1000, 100):
+        x = int(round(w * step / 1000.0))
+        y = int(round(h * step / 1000.0))
+        draw.line([(x, 0), (x, h)], fill=(0, 210, 255, 105), width=1)
+        draw.line([(0, y), (w, y)], fill=(0, 210, 255, 105), width=1)
+        label = str(step)
+        draw.rectangle([(x + 2, 2), (x + 26, 15)], fill=(0, 0, 0, 185))
+        draw.text((x + 4, 3), label, fill=(255, 255, 0, 255))
+        draw.rectangle([(2, y + 2), (26, y + 15)], fill=(0, 0, 0, 185))
+        draw.text((4, y + 3), label, fill=(255, 255, 0, 255))
+    return Image.alpha_composite(base, overlay).convert("RGB")
+
+
+def image_to_data_url(image: Image.Image) -> str:
+    buf = io.BytesIO()
+    image.save(buf, format="PNG", optimize=True)
+    encoded = base64.b64encode(buf.getvalue()).decode("ascii")
+    return f"data:image/png;base64,{encoded}"
+
+
+def parse_bbox_or_point(text: str) -> tuple[tuple[float, float] | None, tuple[float, float, float, float] | None]:
+    cleaned = text.strip()
+    fenced = re.search(r"\{[^{}]*\}", cleaned, flags=re.DOTALL)
+    candidates = [fenced.group(0)] if fenced else []
+    candidates.append(cleaned)
+    for chunk in candidates:
+        try:
+            obj = json.loads(chunk)
+            if isinstance(obj, dict) and "bbox" in obj and isinstance(obj["bbox"], list) and len(obj["bbox"]) == 4:
+                x1, y1 = normalize_xy(float(obj["bbox"][0]), float(obj["bbox"][1]))
+                x2, y2 = normalize_xy(float(obj["bbox"][2]), float(obj["bbox"][3]))
+                if x2 < x1:
+                    x1, x2 = x2, x1
+                if y2 < y1:
+                    y1, y2 = y2, y1
+                return (((x1 + x2) / 2.0, (y1 + y2) / 2.0), (x1, y1, x2, y2))
+        except (ValueError, TypeError):
+            pass
+    match_box = re.search(
+        r"\[\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*([0-9]+(?:\.[0-9]+)?)\s*\]",
+        cleaned,
+    )
+    if match_box:
+        x1, y1 = normalize_xy(float(match_box.group(1)), float(match_box.group(2)))
+        x2, y2 = normalize_xy(float(match_box.group(3)), float(match_box.group(4)))
+        if x2 < x1:
+            x1, x2 = x2, x1
+        if y2 < y1:
+            y1, y2 = y2, y1
+        return (((x1 + x2) / 2.0, (y1 + y2) / 2.0), (x1, y1, x2, y2))
+    pt = parse_point(cleaned)
+    return (pt, None)
+
+
+def parse_point(text: str) -> tuple[float, float] | None:
+    cleaned = text.strip()
+    fenced = re.search(r"\{[^{}]*\}", cleaned, flags=re.DOTALL)
+    candidates = [fenced.group(0)] if fenced else []
+    candidates.append(cleaned)
+    for chunk in candidates:
+        try:
+            obj = json.loads(chunk)
+            if isinstance(obj, dict) and "x" in obj and "y" in obj:
+                return normalize_xy(float(obj["x"]), float(obj["y"]))
+        except (ValueError, TypeError):
+            pass
+    match_kv = re.search(
+        r'"?x"?\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)\s*[,;]\s*"?y"?\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)',
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    if match_kv:
+        return normalize_xy(float(match_kv.group(1)), float(match_kv.group(2)))
+    match_pair = re.search(
+        r"\(\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*([0-9]+(?:\.[0-9]+)?)\s*\)",
+        cleaned,
+    )
+    if match_pair:
+        return normalize_xy(float(match_pair.group(1)), float(match_pair.group(2)))
+    return None
+
+
+def normalize_xy(x: float, y: float) -> tuple[float, float]:
+    if 0.0 <= x <= 1.0 and 0.0 <= y <= 1.0 and (x % 1.0 != 0.0 or y % 1.0 != 0.0):
+        nx, ny = x, y
+    else:
+        nx, ny = x / 1000.0, y / 1000.0
+    return (max(0.0, min(1.0, nx)), max(0.0, min(1.0, ny)))
+
+
+def compute_crop_box(
+    cx_norm: float,
+    cy_norm: float,
+    width: int,
+    height: int,
+    crop_frac: float,
+) -> tuple[int, int, int, int]:
+    crop_w = max(64, int(round(width * crop_frac)))
+    crop_h = max(64, int(round(height * crop_frac)))
+    cx = int(round(cx_norm * width))
+    cy = int(round(cy_norm * height))
+    x0 = max(0, min(width - crop_w, cx - crop_w // 2))
+    y0 = max(0, min(height - crop_h, cy - crop_h // 2))
+    x1 = min(width, x0 + crop_w)
+    y1 = min(height, y0 + crop_h)
+    return (x0, y0, x1, y1)
+
+
+def map_crop_point(
+    rx_norm: float,
+    ry_norm: float,
+    crop_box: tuple[int, int, int, int],
+    width: int,
+    height: int,
+) -> tuple[float, float]:
+    x0, y0, x1, y1 = crop_box
+    gx = (x0 + rx_norm * (x1 - x0)) / float(width)
+    gy = (y0 + ry_norm * (y1 - y0)) / float(height)
+    return (max(0.0, min(1.0, gx)), max(0.0, min(1.0, gy)))
+
+
+def point_in_bbox(point: tuple[float, float] | None, bbox: list[float]) -> bool:
+    if point is None or len(bbox) != 4:
+        return False
+    px, py = point
+    x1, y1, x2, y2 = bbox
+    return x1 <= px <= x2 and y1 <= py <= y2
+
+
+def call_vision_model(
+    api_key: str,
+    base_url: str,
+    model: str,
+    image: Image.Image,
+    user_prompt: str,
+    reasoning_effort: str = "none",
+    retries: int = 2,
+) -> tuple[str, int, int]:
+    endpoint = f"{base_url.rstrip('/')}/chat/completions"
+    body: dict[str, Any] = {
+        "model": model,
+        "temperature": 0.0,
+        "max_tokens": 2048,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": user_prompt},
+                    {"type": "image_url", "image_url": {"url": image_to_data_url(image)}},
+                ],
+            },
+        ],
+    }
+    if reasoning_effort:
+        body["reasoning_effort"] = reasoning_effort
+    encoded = json.dumps(body).encode("utf-8")
+    last_err: Exception | None = None
+    for attempt in range(retries + 1):
+        req = urllib.request.Request(
+            endpoint,
+            data=encoded,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            msg = data["choices"][0]["message"]["content"]
+            usage = data.get("usage", {})
+            return (
+                str(msg),
+                int(usage.get("prompt_tokens", 0)),
+                int(usage.get("completion_tokens", 0)),
+            )
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, KeyError) as exc:
+            last_err = exc
+            if attempt < retries:
+                time.sleep(1.5 * (attempt + 1))
+    raise RuntimeError(f"vision model call failed: {last_err}")
+
+
+def evaluate_sample(
+    sample: dict[str, Any],
+    mode: str,
+    api_key: str,
+    base_url: str,
+    model: str,
+    crop_frac: float,
+    cache_dir: Path,
+    reasoning_effort: str = "none",
+) -> dict[str, Any]:
+    started = time.perf_counter()
+    image = load_image(sample["image_url"], cache_dir)
+    w, h = image.size
+    prompt_tokens = 0
+    completion_tokens = 0
+    instruction = sample["instruction"]
+    coarse_point: tuple[float, float] | None = None
+
+    if mode == "raw":
+        user_prompt = (
+            f"Target UI element: {instruction}\n"
+            "Return JSON {\"x\": <0..1000>, \"y\": <0..1000>} for its exact center."
+        )
+        reply, pt, ct = call_vision_model(
+            api_key, base_url, model, image, user_prompt, reasoning_effort
+        )
+        prompt_tokens += pt
+        completion_tokens += ct
+        final_point = parse_point(reply)
+    elif mode == "grid":
+        gridded = overlay_coordinate_grid(image)
+        user_prompt = (
+            f"Target UI element: {instruction}\n"
+            "Use the cyan 0..1000 coordinate grid lines and yellow axis labels "
+            "to locate its exact center. Return JSON {\"x\": <0..1000>, \"y\": <0..1000>}."
+        )
+        reply, pt, ct = call_vision_model(
+            api_key, base_url, model, gridded, user_prompt, reasoning_effort
+        )
+        prompt_tokens += pt
+        completion_tokens += ct
+        final_point = parse_point(reply)
+    elif mode == "zoom":
+        gridded = overlay_coordinate_grid(image)
+        stage1_prompt = (
+            f"Target UI element: {instruction}\n"
+            "Use the cyan 0..1000 coordinate grid lines and yellow axis labels "
+            "to locate its center. Return JSON {\"x\": <0..1000>, \"y\": <0..1000>}."
+        )
+        reply1, pt1, ct1 = call_vision_model(
+            api_key, base_url, model, gridded, stage1_prompt, reasoning_effort
+        )
+        prompt_tokens += pt1
+        completion_tokens += ct1
+        coarse_point = parse_point(reply1)
+        final_point = coarse_point
+        if coarse_point is not None:
+            crop_box = compute_crop_box(coarse_point[0], coarse_point[1], w, h, crop_frac)
+            cropped = image.crop(crop_box)
+            cw, ch = cropped.size
+            zoomed = cropped.resize((cw * 2, ch * 2), Image.Resampling.LANCZOS)
+            zoomed_grid = overlay_coordinate_grid(zoomed)
+            stage2_prompt = (
+                f"This is a zoomed-in crop around the target UI element: {instruction}\n"
+                "Use the cyan 0..1000 local coordinate grid on THIS zoomed crop to pinpoint "
+                "the exact center of the target element. "
+                "Return JSON {\"x\": <0..1000>, \"y\": <0..1000>}."
+            )
+            reply2, pt2, ct2 = call_vision_model(
+                api_key, base_url, model, zoomed_grid, stage2_prompt, reasoning_effort
+            )
+            prompt_tokens += pt2
+            completion_tokens += ct2
+            refined = parse_point(reply2)
+            if refined is not None:
+                final_point = map_crop_point(refined[0], refined[1], crop_box, w, h)
+    elif mode == "zoom_raw":
+        stage1_prompt = (
+            f"Target UI element: {instruction}\n"
+            "Return JSON {\"x\": <0..1000>, \"y\": <0..1000>} for its exact center."
+        )
+        reply1, pt1, ct1 = call_vision_model(
+            api_key, base_url, model, image, stage1_prompt, reasoning_effort
+        )
+        prompt_tokens += pt1
+        completion_tokens += ct1
+        coarse_point = parse_point(reply1)
+        final_point = coarse_point
+        if coarse_point is not None:
+            crop_box = compute_crop_box(coarse_point[0], coarse_point[1], w, h, crop_frac)
+            cropped = image.crop(crop_box)
+            cw, ch = cropped.size
+            zoomed = cropped.resize((cw * 2, ch * 2), Image.Resampling.LANCZOS)
+            stage2_prompt = (
+                f"This is a zoomed-in crop around the target UI element: {instruction}\n"
+                "Return JSON {\"x\": <0..1000>, \"y\": <0..1000>} for the exact center "
+                "of the target element inside THIS zoomed crop."
+            )
+            reply2, pt2, ct2 = call_vision_model(
+                api_key, base_url, model, zoomed, stage2_prompt, reasoning_effort
+            )
+            prompt_tokens += pt2
+            completion_tokens += ct2
+            refined = parse_point(reply2)
+            if refined is not None:
+                final_point = map_crop_point(refined[0], refined[1], crop_box, w, h)
+    elif mode == "adaptive_zoom":
+        stage1_prompt = (
+            f"Target UI element: {instruction}\n"
+            "Return ONLY a JSON object with the tight bounding box on a 0..1000 normalized scale: "
+            "{\"bbox\": [x1, y1, x2, y2]}."
+        )
+        reply1, pt1, ct1 = call_vision_model(
+            api_key, base_url, model, image, stage1_prompt, reasoning_effort
+        )
+        prompt_tokens += pt1
+        completion_tokens += ct1
+        coarse_point, coarse_box = parse_bbox_or_point(reply1)
+        final_point = coarse_point
+        is_small = False
+        if coarse_box is not None:
+            bw = coarse_box[2] - coarse_box[0]
+            bh = coarse_box[3] - coarse_box[1]
+            is_small = bw < 0.10 and bh < 0.10
+        if coarse_point is not None and is_small:
+            crop_box = compute_crop_box(coarse_point[0], coarse_point[1], w, h, crop_frac)
+            cropped = image.crop(crop_box)
+            cw, ch = cropped.size
+            zoomed = cropped.resize((cw * 2, ch * 2), Image.Resampling.LANCZOS)
+            stage2_prompt = (
+                f"This is a zoomed-in crop around the target UI element: {instruction}\n"
+                "Return ONLY a JSON object with the tight bounding box inside THIS zoomed crop "
+                "on a 0..1000 normalized scale: {\"bbox\": [x1, y1, x2, y2]}."
+            )
+            reply2, pt2, ct2 = call_vision_model(
+                api_key, base_url, model, zoomed, stage2_prompt, reasoning_effort
+            )
+            prompt_tokens += pt2
+            completion_tokens += ct2
+            refined, _ = parse_bbox_or_point(reply2)
+            if refined is not None:
+                final_point = map_crop_point(refined[0], refined[1], crop_box, w, h)
+    else:
+        raise ValueError(f"unsupported mode: {mode}")
+
+    elapsed_ms = (time.perf_counter() - started) * 1000.0
+    hit = point_in_bbox(final_point, sample["bbox"])
+    coarse_hit = point_in_bbox(coarse_point, sample["bbox"]) if coarse_point is not None else None
+    return {
+        "row_idx": sample["row_idx"],
+        "data_source": sample["data_source"],
+        "data_type": sample["data_type"],
+        "instruction": instruction,
+        "bbox": sample["bbox"],
+        "predicted": list(final_point) if final_point is not None else None,
+        "coarse_hit": coarse_hit,
+        "hit": hit,
+        "latency_ms": round(elapsed_ms, 1),
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+    }
+
+
+def summarize_results(
+    results: list[dict[str, Any]],
+    mode: str,
+    model: str,
+    source: str,
+) -> dict[str, Any]:
+    total = len(results)
+    hits = sum(1 for r in results if r["hit"])
+    parsed = sum(1 for r in results if r.get("predicted") is not None)
+    by_type: dict[str, dict[str, Any]] = {}
+    for dtype in sorted({r["data_type"] for r in results}):
+        subset = [r for r in results if r["data_type"] == dtype]
+        sub_hits = sum(1 for r in subset if r["hit"])
+        by_type[dtype] = {
+            "total": len(subset),
+            "hits": sub_hits,
+            "accuracy_pct": round(100.0 * sub_hits / len(subset), 2) if subset else 0.0,
+        }
+    latencies = [float(r["latency_ms"]) for r in results]
+    total_prompt = sum(int(r["prompt_tokens"]) for r in results)
+    total_completion = sum(int(r["completion_tokens"]) for r in results)
+    return {
+        "benchmark": DATASET_NAME,
+        "source": source,
+        "mode": mode,
+        "model": model,
+        "total": total,
+        "parsed": parsed,
+        "hits": hits,
+        "accuracy_pct": round(100.0 * hits / total, 2) if total else 0.0,
+        "by_type": by_type,
+        "mean_latency_ms": round(statistics.mean(latencies), 1) if latencies else 0.0,
+        "p50_latency_ms": round(statistics.median(latencies), 1) if latencies else 0.0,
+        "total_prompt_tokens": total_prompt,
+        "total_completion_tokens": total_completion,
+        "results": results,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="ScreenSpot-v2 public grounding benchmark")
+    parser.add_argument("--source", default="windows")
+    parser.add_argument("--limit", type=int, default=30)
+    parser.add_argument("--offset", type=int, default=0)
+    parser.add_argument(
+        "--mode",
+        choices=["raw", "grid", "zoom", "zoom_raw", "adaptive_zoom"],
+        default="adaptive_zoom",
+    )
+    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--base-url", default=DEFAULT_BASE_URL)
+    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--crop-frac", type=float, default=0.36)
+    parser.add_argument("--reasoning-effort", default="none")
+    parser.add_argument("--cache-dir", default=".artifacts/screenspot_cache")
+    parser.add_argument("--out", default="")
+    args = parser.parse_args(argv)
+
+    api_key = os.environ.get("FIREWORKS_API_KEY") or os.environ.get("OPENAI_API_KEY")
+    if not api_key:
+        print("error: FIREWORKS_API_KEY or OPENAI_API_KEY must be set", file=sys.stderr)
+        return 2
+
+    cache_dir = Path(args.cache_dir)
+    samples = fetch_hf_rows(args.source, args.limit, args.offset, cache_dir)
+    if not samples:
+        print("error: no samples matched", file=sys.stderr)
+        return 1
+
+    results: list[dict[str, Any]] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
+        futures = {
+            pool.submit(
+                evaluate_sample,
+                sample,
+                args.mode,
+                api_key,
+                args.base_url,
+                args.model,
+                args.crop_frac,
+                cache_dir,
+                args.reasoning_effort,
+            ): sample
+            for sample in samples
+        }
+        for future in concurrent.futures.as_completed(futures):
+            results.append(future.result())
+
+    results.sort(key=lambda r: r["row_idx"])
+    summary = summarize_results(results, args.mode, args.model, args.source)
+    if args.out:
+        out_path = Path(args.out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+
+    print(
+        json.dumps(
+            {k: v for k, v in summary.items() if k != "results"},
+            indent=2,
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

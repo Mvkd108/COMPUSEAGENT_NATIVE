@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+import sys
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import screenspot_eval as sse
+
+
+class ScreenSpotEvalTests(unittest.TestCase):
+    def test_parse_point_json_and_fenced(self) -> None:
+        self.assertEqual(sse.parse_point('{"x": 500, "y": 250}'), (0.5, 0.25))
+        self.assertEqual(
+            sse.parse_point('```json\n{"x": 950, "y": 175}\n```'),
+            (0.95, 0.175),
+        )
+        self.assertEqual(sse.parse_point("x=120, y=880"), (0.12, 0.88))
+        self.assertEqual(sse.parse_point("center at (300, 400)"), (0.3, 0.4))
+        self.assertEqual(sse.parse_point('{"x": 0.42, "y": 0.75}'), (0.42, 0.75))
+        self.assertIsNone(sse.parse_point("no coordinates here"))
+
+    def test_crop_and_remap_preserves_center(self) -> None:
+        crop = sse.compute_crop_box(0.5, 0.5, 1000, 500, 0.4)
+        self.assertEqual(crop, (300, 150, 700, 350))
+        gx, gy = sse.map_crop_point(0.5, 0.5, crop, 1000, 500)
+        self.assertAlmostEqual(gx, 0.5, places=6)
+        self.assertAlmostEqual(gy, 0.5, places=6)
+
+    def test_crop_clamps_near_edge(self) -> None:
+        crop = sse.compute_crop_box(0.98, 0.02, 1000, 500, 0.4)
+        self.assertEqual(crop, (600, 0, 1000, 200))
+        gx, gy = sse.map_crop_point(1.0, 0.0, crop, 1000, 500)
+        self.assertAlmostEqual(gx, 1.0, places=6)
+        self.assertAlmostEqual(gy, 0.0, places=6)
+
+    def test_point_in_bbox(self) -> None:
+        bbox = [0.9, 0.1, 0.99, 0.2]
+        self.assertTrue(sse.point_in_bbox((0.95, 0.15), bbox))
+        self.assertFalse(sse.point_in_bbox((0.89, 0.15), bbox))
+        self.assertFalse(sse.point_in_bbox(None, bbox))
+
+    def test_overlay_coordinate_grid_preserves_size(self) -> None:
+        img = Image.new("RGB", (320, 180), (40, 40, 40))
+        gridded = sse.overlay_coordinate_grid(img)
+        self.assertEqual(gridded.size, (320, 180))
+        self.assertEqual(gridded.mode, "RGB")
+
+    def test_summarize_results(self) -> None:
+        rows = [
+            {
+                "row_idx": 0,
+                "data_source": "windows",
+                "data_type": "icon",
+                "predicted": [0.5, 0.5],
+                "hit": True,
+                "latency_ms": 500.0,
+                "prompt_tokens": 1000,
+                "completion_tokens": 12,
+            },
+            {
+                "row_idx": 1,
+                "data_source": "windows",
+                "data_type": "text",
+                "predicted": None,
+                "hit": False,
+                "latency_ms": 700.0,
+                "prompt_tokens": 1100,
+                "completion_tokens": 14,
+            },
+        ]
+        summary = sse.summarize_results(rows, "zoom", "test-model", "windows")
+        self.assertEqual(summary["accuracy_pct"], 50.0)
+        self.assertEqual(summary["by_type"]["icon"]["accuracy_pct"], 100.0)
+        self.assertEqual(summary["by_type"]["text"]["accuracy_pct"], 0.0)
+        self.assertEqual(summary["mean_latency_ms"], 600.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

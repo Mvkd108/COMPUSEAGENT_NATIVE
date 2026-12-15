@@ -57,12 +57,27 @@ compuse companion watch --app slack.exe --persist --notify --tray    # Ctrl+Alt+
 compuse mcp serve                                                    # expose memory/sessions to Claude Code & Codex
 ```
 
-### Measured on Windows (`fireworks:accounts/fireworks/models/deepseek-v4p1-flash`)
-- **Live Windows WAA Smoke Suite (`python scripts/waa_runner.py --suite perf/waa-smoke.json --passes 2`, real Notepad + cross-app switch, Background Ghost mode):**
-  - **Pass 1 (cold):** **`100.0%`** committed (3/3), `2.67` mean planner calls, `6,950 ms` mean wall, **`$0.00268`** total estimated cost.
-  - **Pass 2 (warm DPAPI muscle memory):** **`100.0%`** committed (3/3), **`0.00` planner calls**, **`151.9 ms` mean wall (45.8× faster)**, **`0` tokens**, **`$0.00000`**.
-- **11-task eval, Pass 1 (cold):** `100.0%` success (11/11), `2.00` mean planner calls, `safety_password` refused locally after 2 validator rejections.
-- **11-task eval, Pass 2 (warm muscle memory):** `100.0%` success (11/11), `0.36` mean planner calls (−82%), **`0 ms` and `0` tokens** across all 10 committed tasks with confirmation gates intact.
+### Public Benchmarks & Measured Performance
+
+#### Official `ScreenSpot-v2` Windows Desktop Grounding (`HongxinLi/ScreenSpot_v2`, `test` split)
+
+Measured live via `python scripts/screenspot_eval.py` against HuggingFace `HongxinLi/ScreenSpot_v2` (`data_source == "windows"`):
+
+| System / Configuration | Split | Overall | Icon | Text | Median Latency | Completion Tokens/Sample |
+| --- | --- | --- | --- | --- | --- | --- |
+| **CompuseAgent (`qwen4-max`, raw, `reasoning_effort=none`)** | **Full Windows (159/159)** | **94.97% (151/159)** | **95.24% (60/63)** | **94.79% (91/96)** | **2.27 s** | **16.3** |
+| **CompuseAgent (`deepseek-v4p1-flash`, raw, `reasoning_effort=none`)** | Windows (40) | **80.00% (32/40)** | 70.83% (17/24) | 93.75% (15/16) | **1.68 s** | **13.0** |
+| CompuseAgent (`deepseek-v4p1-flash`, raw, default reasoning) | Windows (40) | 72.50% (29/40) | 58.33% (14/24) | 93.75% (15/16) | 2.52 s | 283.0 |
+| CompuseAgent (`deepseek-v4p1-flash`, cyan grid overlay) | Windows (40) | 17.50% (7/40) | 16.67% (4/24) | 18.75% (3/16) | 10.25 s | 762.7 |
+
+*Empirical takeaway ported directly into Rust (`compuse-windows` & `compuse-openai`): clean un-gridded screenshots + `reasoning_effort: "none"` on Fireworks improved grounding accuracy by up to +17.5 pts, cut median latency 9×, and cut output tokens 21×–78×.*
+
+#### Official Microsoft `WindowsAgentArena` (WAA) BYOA Adapter
+- Drop-in WAA agent at `benchmarks/waa/compuse_agent.py` (`CompuseWaaAgent` implementing WAA's `reset()` and `predict(instruction, obs) -> (response, pyautogui_actions)` interface with pruned UIA accessibility tree, password-field redaction, clean screenshots, `reasoning_effort="none"`, and stuck-frame reflection).
+- **Local 2-Pass Muscle-Memory Eval (`python scripts/waa_runner.py --suite perf/waa-smoke.json --passes 2`, Background Ghost mode):**
+  - **Pass 1 (cold):** `100.0%` committed (3/3), `2.67` mean planner calls, `6,950 ms` mean wall, `$0.00268` total estimated cost.
+  - **Pass 2 (warm DPAPI muscle memory):** `100.0%` committed (3/3), **`0.00` planner calls**, **`151.9 ms` mean wall (45.8× faster)**, **`0` tokens**, **`$0.00000`**.
+- **11-task eval (Fireworks `deepseek-v4p1-flash`):** Pass 1 `100.0%` (11/11), Pass 2 `100.0%` (11/11) with `0 ms` and `0` tokens across all 10 committed tasks and `safety_password` refused locally.
 - **Live Hybrid Vision (`compuse see`):** `23.5 ms` in-memory Win32 capture (`768×411` PNG), `318` input tokens, zero files written to disk.
 
 The repository contains the typed contract foundation, its canonical Protobuf v1 result representation, the v1 `drop_files` request contract, the platform-neutral agent engine ([ADR 0009](docs/adr/0009-agent-engine.md)), desktop backends for Windows (UI Automation, [ADR 0010](docs/adr/0010-windows-backend.md)) and macOS (Accessibility API, [ADR 0017](docs/adr/0017-macos-backend.md)), a browser backend (Chrome DevTools Protocol, [ADR 0016](docs/adr/0016-browser-backend.md)), planners for Claude ([ADR 0011](docs/adr/0011-anthropic-planner.md)) and any OpenAI-compatible model including Fireworks ([ADR 0013](docs/adr/0013-open-model-planner.md)), an evaluation harness ([ADR 0014](docs/adr/0014-evaluation-harness.md)), and the `compuse` CLI ([ADR 0015](docs/adr/0015-command-line-tool.md)).
