@@ -303,6 +303,9 @@ pub fn watch(arguments: &Arguments) -> Result<(), String> {
                                 }
                             }
                         }
+                        compuse_windows::tray::TrayEvent::VoiceCommand => {
+                            spawn_voice_command();
+                        }
                         compuse_windows::tray::TrayEvent::Quit => {
                             stopped.store(true, Ordering::SeqCst);
                         }
@@ -341,99 +344,129 @@ pub fn watch(arguments: &Arguments) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn dispatch_hud_input(raw: &str, active_app: Option<String>) {
+pub fn dispatch_hud_input(raw: &str, active_app: Option<String>) {
     let trimmed = raw.trim();
-    if let Some(target_desc) = trimmed
-        .strip_prefix("point:")
-        .map(str::trim)
-        .filter(|q| !q.is_empty())
-    {
-        let target_desc = target_desc.to_owned();
-        let target_app = active_app;
-        std::thread::spawn(move || {
-            let Ok(exe) = std::env::current_exe() else {
-                return;
-            };
-            let mut cmd = std::process::Command::new(exe);
-            cmd.arg("point");
-            if let Some(app) = &target_app {
-                cmd.args(["--app", app]);
-            }
-            cmd.arg(&target_desc);
-            let _ = cmd.output();
-        });
+    if trimmed.is_empty() {
         return;
     }
-    if let Some(question) = trimmed
-        .strip_prefix('?')
-        .or_else(|| trimmed.strip_prefix("see:"))
-        .map(str::trim)
-        .filter(|q| !q.is_empty())
-    {
-        let question = question.to_owned();
-        let target_app = active_app;
-        let _ = crate::notify::send_notification("Compuse Vision", &format!("Looking: {question}"));
-        std::thread::spawn(move || {
-            let Ok(exe) = std::env::current_exe() else {
-                return;
-            };
-            let mut cmd = std::process::Command::new(exe);
-            cmd.arg("see");
-            if let Some(app) = &target_app {
-                cmd.args(["--app", app]);
-            }
-            cmd.arg(&question);
-            let message = match cmd.output() {
-                Ok(out) if out.status.success() => {
-                    let answer = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-                    if answer.is_empty() {
-                        "No visual answer returned.".to_owned()
-                    } else {
-                        answer.chars().take(240).collect()
-                    }
-                }
-                Ok(out) => {
-                    let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-                    format!(
-                        "Vision failed: {}",
-                        err.chars().take(180).collect::<String>()
-                    )
-                }
-                Err(error) => format!("Failed to start vision: {error}"),
-            };
-            let _ = crate::notify::send_notification("Compuse Vision", &message);
-        });
+    let Some((explicit_app, body)) = compuse_windows::hud::parse_command(trimmed) else {
         return;
-    }
-    if let Some((explicit_app, task)) = compuse_windows::hud::parse_command(trimmed) {
-        let target_app = explicit_app.or(active_app);
-        if let Some(app) = target_app {
-            let _ =
-                crate::notify::send_notification("Compuse", &format!("Running on {app}: {task}"));
+    };
+    let target_is_fg = match (&explicit_app, &active_app) {
+        (Some(exp), Some(act)) => Some(exp.eq_ignore_ascii_case(act)),
+        (Some(_), None) => Some(false),
+        (None, Some(_)) => Some(true),
+        (None, None) => None,
+    };
+    let mode = crate::mode::select_mode(None, trimmed, target_is_fg)
+        .unwrap_or(crate::mode::ExecutionMode::Foreground);
+
+    match mode {
+        crate::mode::ExecutionMode::Point => {
+            let query = trimmed
+                .strip_prefix("point:")
+                .map(str::trim)
+                .unwrap_or(trimmed)
+                .to_owned();
+            let target_app = explicit_app.or(active_app);
             std::thread::spawn(move || {
                 let Ok(exe) = std::env::current_exe() else {
                     return;
                 };
                 let mut cmd = std::process::Command::new(exe);
-                cmd.args(["run", "--app", &app]);
-                if let Some(dir) = data_directory() {
-                    cmd.arg("--memory").arg(dir.join("memory.json"));
+                cmd.arg("point");
+                if let Some(app) = &target_app {
+                    cmd.args(["--app", app]);
                 }
-                cmd.arg(&task);
-                let outcome = match cmd.output() {
-                    Ok(out) if out.status.success() => format!("Done on {app}: {task}"),
-                    Ok(_) => format!("Stopped on {app}: {task}"),
-                    Err(error) => format!("Failed to start: {error}"),
-                };
-                let _ = crate::notify::send_notification("Compuse", &outcome);
+                cmd.arg(&query);
+                let _ = cmd.output();
             });
-        } else {
-            let _ = crate::notify::send_notification(
-                "Compuse",
-                "Prefix with app.exe: task (no foreground window detected)",
-            );
+        }
+        crate::mode::ExecutionMode::Vision => {
+            let question = trimmed
+                .strip_prefix('?')
+                .or_else(|| trimmed.strip_prefix("see:"))
+                .or_else(|| trimmed.strip_prefix("find:"))
+                .map(str::trim)
+                .unwrap_or(trimmed)
+                .to_owned();
+            let target_app = explicit_app.or(active_app);
+            let _ =
+                crate::notify::send_notification("Compuse Vision", &format!("Looking: {question}"));
+            std::thread::spawn(move || {
+                let Ok(exe) = std::env::current_exe() else {
+                    return;
+                };
+                let mut cmd = std::process::Command::new(exe);
+                cmd.arg("see");
+                if let Some(app) = &target_app {
+                    cmd.args(["--app", app]);
+                }
+                cmd.arg(&question);
+                let message = match cmd.output() {
+                    Ok(out) if out.status.success() => {
+                        let answer = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+                        if answer.is_empty() {
+                            "No visual answer returned.".to_owned()
+                        } else {
+                            answer.chars().take(240).collect()
+                        }
+                    }
+                    Ok(out) => {
+                        let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+                        format!(
+                            "Vision failed: {}",
+                            err.chars().take(180).collect::<String>()
+                        )
+                    }
+                    Err(error) => format!("Failed to start vision: {error}"),
+                };
+                let _ = crate::notify::send_notification("Compuse Vision", &message);
+            });
+        }
+        crate::mode::ExecutionMode::Background | crate::mode::ExecutionMode::Foreground => {
+            let target_app = explicit_app.or(active_app);
+            let mode_arg = mode.as_str().to_owned();
+            if let Some(app) = target_app {
+                let _ = crate::notify::send_notification(
+                    "Compuse",
+                    &format!("Running ({mode_arg}) on {app}: {body}"),
+                );
+                std::thread::spawn(move || {
+                    let Ok(exe) = std::env::current_exe() else {
+                        return;
+                    };
+                    let mut cmd = std::process::Command::new(exe);
+                    cmd.args(["run", "--app", &app, "--mode", &mode_arg, "--gui-confirm"]);
+                    if let Some(dir) = data_directory() {
+                        cmd.arg("--memory").arg(dir.join("memory.json"));
+                    }
+                    cmd.arg(&body);
+                    let outcome = match cmd.output() {
+                        Ok(out) if out.status.success() => format!("Done on {app}: {body}"),
+                        Ok(_) => format!("Stopped on {app}: {body}"),
+                        Err(error) => format!("Failed to start: {error}"),
+                    };
+                    let _ = crate::notify::send_notification("Compuse", &outcome);
+                });
+            } else {
+                let _ = crate::notify::send_notification(
+                    "Compuse",
+                    "Prefix with app.exe: task (no foreground window detected)",
+                );
+            }
         }
     }
+}
+
+#[cfg(windows)]
+fn spawn_voice_command() {
+    std::thread::spawn(|| {
+        let Ok(exe) = std::env::current_exe() else {
+            return;
+        };
+        let _ = std::process::Command::new(exe).arg("voice").output();
+    });
 }
 
 #[cfg(windows)]
@@ -479,6 +512,9 @@ pub fn run_tray_daemon() -> Result<(), String> {
                     "Compuse",
                     "Tray launcher active (start `compuse companion watch --tray` to toggle screen watching).",
                 );
+            }
+            Ok(compuse_windows::tray::TrayEvent::VoiceCommand) => {
+                spawn_voice_command();
             }
             Ok(compuse_windows::tray::TrayEvent::Quit) => {
                 stopped.store(true, Ordering::SeqCst);

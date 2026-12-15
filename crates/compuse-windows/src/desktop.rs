@@ -5,7 +5,7 @@ use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
+use windows::Win32::Foundation::{COLORREF, CloseHandle, HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::System::Threading::{
     AttachThreadInput, GetCurrentThreadId, OpenProcess, PROCESS_NAME_FORMAT,
@@ -15,14 +15,18 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE,
     MOUSEINPUT, SendInput,
 };
+use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetForegroundWindow,
-    GetWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, GetWindowTextLengthW,
-    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, LSFW_LOCK,
-    LSFW_UNLOCK, LockSetForegroundWindow, SW_RESTORE, SetCursorPos, SetForegroundWindow,
-    ShowWindow, WINDOWPLACEMENT, WS_EX_TOOLWINDOW,
+    BringWindowToTop, EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetCursorPos,
+    GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect,
+    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IDYES, IsIconic, IsWindow,
+    IsWindowVisible, LSFW_LOCK, LSFW_UNLOCK, LWA_ALPHA, LockSetForegroundWindow, MB_ICONWARNING,
+    MB_SYSTEMMODAL, MB_TOPMOST, MB_YESNO, MessageBoxW, SW_RESTORE, SW_SHOWMINNOACTIVE,
+    SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SetCursorPos, SetForegroundWindow,
+    SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindow, WINDOWPLACEMENT, WS_EX_LAYERED,
+    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
-use windows::core::{BOOL, PWSTR};
+use windows::core::{BOOL, PCWSTR, PWSTR, w};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DesktopWindow {
@@ -153,6 +157,122 @@ pub fn click_screen_point(x: i32, y: i32) -> bool {
     };
     let sent = unsafe { SendInput(&[down, up], i32::try_from(size_of::<INPUT>()).unwrap_or(0)) };
     sent == 2
+}
+
+pub fn cursor_position() -> Option<(i32, i32)> {
+    let mut pt = POINT::default();
+    unsafe { GetCursorPos(&mut pt) }.ok().map(|()| (pt.x, pt.y))
+}
+
+pub fn mouse_moved_far(origin: (i32, i32), threshold_px: i32) -> bool {
+    let Some((x, y)) = cursor_position() else {
+        return false;
+    };
+    let dx = (x - origin.0).abs();
+    let dy = (y - origin.1).abs();
+    dx > threshold_px || dy > threshold_px
+}
+
+pub fn confirm_dialog(title: &str, message: &str) -> bool {
+    let title_w: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+    let msg_w: Vec<u16> = message.encode_utf16().chain(std::iter::once(0)).collect();
+    let result = unsafe {
+        MessageBoxW(
+            None,
+            PCWSTR(msg_w.as_ptr()),
+            PCWSTR(title_w.as_ptr()),
+            MB_YESNO | MB_ICONWARNING | MB_TOPMOST | MB_SYSTEMMODAL,
+        )
+    };
+    result == IDYES
+}
+
+pub fn open_url_in_default_browser(url: &str) -> bool {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
+        return false;
+    }
+    let url_w: Vec<u16> = trimmed.encode_utf16().chain(std::iter::once(0)).collect();
+    let res = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            PCWSTR(url_w.as_ptr()),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+    (res.0 as isize) > 32
+}
+
+pub struct BackgroundSession {
+    target_hwnd: HWND,
+    prior_foreground: HWND,
+    prior_cursor: Option<(i32, i32)>,
+    was_minimized: bool,
+    ghosted: bool,
+    prior_ex_style: isize,
+}
+
+impl BackgroundSession {
+    pub fn enter(hwnd_raw: isize) -> Self {
+        let target_hwnd = HWND(hwnd_raw as *mut c_void);
+        let prior_foreground = unsafe { GetForegroundWindow() };
+        let prior_cursor = cursor_position();
+        let was_minimized = unsafe { IsIconic(target_hwnd) }.as_bool();
+        let mut ghosted = false;
+        let mut prior_ex_style = 0isize;
+
+        let _ = lock_foreground(true);
+        if was_minimized {
+            prior_ex_style = unsafe { GetWindowLongPtrW(target_hwnd, GWL_EXSTYLE) };
+            let layered_bits = (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) as isize;
+            if (prior_ex_style & (WS_EX_LAYERED.0 as isize)) == 0 {
+                unsafe {
+                    SetWindowLongPtrW(target_hwnd, GWL_EXSTYLE, prior_ex_style | layered_bits);
+                    let _ = SetLayeredWindowAttributes(target_hwnd, COLORREF(0), 0, LWA_ALPHA);
+                    let _ = ShowWindow(target_hwnd, SW_SHOWNOACTIVATE);
+                }
+                ghosted = true;
+                thread::sleep(Duration::from_millis(200));
+            }
+        }
+
+        Self {
+            target_hwnd,
+            prior_foreground,
+            prior_cursor,
+            was_minimized,
+            ghosted,
+            prior_ex_style,
+        }
+    }
+}
+
+impl Drop for BackgroundSession {
+    fn drop(&mut self) {
+        if self.ghosted && unsafe { IsWindow(Some(self.target_hwnd)) }.as_bool() {
+            unsafe {
+                if self.was_minimized && !IsIconic(self.target_hwnd).as_bool() {
+                    let _ = ShowWindow(self.target_hwnd, SW_SHOWMINNOACTIVE);
+                }
+                SetWindowLongPtrW(self.target_hwnd, GWL_EXSTYLE, self.prior_ex_style);
+            }
+        }
+        let _ = lock_foreground(false);
+        if let Some((x, y)) = self.prior_cursor {
+            unsafe {
+                let _ = SetCursorPos(x, y);
+            }
+        }
+        if !self.prior_foreground.0.is_null()
+            && unsafe { IsWindow(Some(self.prior_foreground)) }.as_bool()
+            && unsafe { GetForegroundWindow() } != self.prior_foreground
+        {
+            let _ = activate_window(self.prior_foreground.0 as isize);
+        }
+    }
 }
 
 fn nudge_mouse() {

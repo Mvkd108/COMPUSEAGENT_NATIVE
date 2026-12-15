@@ -157,6 +157,7 @@ dependencies = [
  "compuse-windows",
  "ctrlc",
  "serde_json",
+ "ureq",
 ]
 
 [[package]]

@@ -1,6 +1,7 @@
 mod args;
 mod companion;
 mod mcp_server;
+mod mode;
 mod notify;
 mod providers;
 mod report;
@@ -8,6 +9,7 @@ mod sessions;
 mod setup;
 mod storage;
 mod vision;
+mod voice;
 mod watch;
 
 use std::io::{BufRead, Write};
@@ -25,7 +27,7 @@ use compuse_eval::{OraclePlanner, SuiteReport, Task, run_suite_with_memory, suit
 const USAGE: &str = "compuse: computer-use agent
 
 USAGE:
-  compuse run --app <name> [--app ...] [backend options] [provider options] [--max-steps N] [--memory FILE] [--json FILE] \"task\"
+  compuse run --app <name> [--app ...] [--mode auto|background|foreground|vision|point] [--gui-confirm] [backend options] [provider options] [--max-steps N] [--memory FILE] [--json FILE] \"task\"
       Run a task. Apps are named by executable (notepad.exe, textedit); web pages by host (web:example.com).
   compuse snapshot [backend options]
       Print what the model would see.
@@ -46,6 +48,8 @@ MEMORY:
       Locate a UI element via UIA + model and draw a click-through highlight box over it on screen.
   compuse see [--app APP] [--provider fireworks|openai|ollama] [--model M] [--width N] \"question\"
       Capture the active or named window in memory and ask a multimodal model (defaults to Fireworks deepseek-v4p1-flash).
+  compuse voice [--seconds N] [--dry-run]
+      Record a spoken command via Windows microphone, transcribe with Fireworks Whisper, and route automatically.
   compuse setup
       Verify provider keys, Windows DPAPI encryption, live UIA snapshot, and agent hooks.
   compuse tray
@@ -95,6 +99,7 @@ PROVIDER OPTIONS:
 
 struct TerminalConfirmer {
     cancelled: Arc<AtomicBool>,
+    gui: bool,
 }
 
 impl Confirmer for TerminalConfirmer {
@@ -107,6 +112,20 @@ impl Confirmer for TerminalConfirmer {
             .detail
             .map(|detail| format!(" ({})", companion::printable(detail)))
             .unwrap_or_default();
+        let prompt = format!(
+            "Allow {} action in {}?\n\n{}{}{}",
+            request.risk.as_str(),
+            request.application,
+            request.command.kind(),
+            companion::printable(&target),
+            detail
+        );
+        #[cfg(windows)]
+        if self.gui {
+            return !self.cancelled.load(Ordering::SeqCst)
+                && compuse_windows::desktop::confirm_dialog("Compuse — Confirm Action", &prompt);
+        }
+        let _ = self.gui;
         eprint!(
             "\nConfirm {} action in {}: {}{}{}? [y/N] ",
             request.risk.as_str(),
@@ -376,6 +395,33 @@ fn run(arguments: &Arguments) -> Result<(), String> {
     if applications.is_empty() {
         return Err("--app is required: name every application the agent may operate, for example --app notepad.exe".to_owned());
     }
+    #[cfg(windows)]
+    let (target_is_fg, target_hwnd) = applications
+        .first()
+        .and_then(|app| compuse_windows::desktop::find_window(app))
+        .map_or((None, None), |win| {
+            (Some(win.is_foreground), Some(win.hwnd))
+        });
+    #[cfg(not(windows))]
+    let (target_is_fg, _target_hwnd): (Option<bool>, Option<isize>) = (None, None);
+
+    let mode = mode::select_mode(arguments.value("mode"), &task, target_is_fg)?;
+    match mode {
+        mode::ExecutionMode::Point => return vision::point(arguments),
+        mode::ExecutionMode::Vision => return vision::see(arguments),
+        mode::ExecutionMode::Background | mode::ExecutionMode::Foreground => {}
+    }
+
+    #[cfg(windows)]
+    let _ghost_guard = if mode == mode::ExecutionMode::Background {
+        target_hwnd.map(|hwnd| {
+            eprintln!("Mode: background (ghost — keeping your mouse and foreground window).");
+            compuse_windows::desktop::BackgroundSession::enter(hwnd)
+        })
+    } else {
+        None
+    };
+
     let choice = providers::choose(arguments)?;
     let backend = backend(arguments)?;
     let cancelled = Arc::new(AtomicBool::new(false));
@@ -384,20 +430,43 @@ fn run(arguments: &Arguments) -> Result<(), String> {
         choice.planner(),
         TerminalConfirmer {
             cancelled: Arc::clone(&cancelled),
+            gui: arguments.value("gui-confirm").is_some(),
         },
         Policy::new(applications),
         limits(arguments)?,
     );
     let flag = engine.cancel_flag();
+    let cancel_for_ctrlc = Arc::clone(&flag);
+    let cancelled_for_ctrlc = Arc::clone(&cancelled);
     ctrlc::set_handler(move || {
-        if flag.swap(true, Ordering::SeqCst) {
+        if cancel_for_ctrlc.swap(true, Ordering::SeqCst) {
             eprintln!("\nStopped.");
             std::process::exit(130);
         }
-        cancelled.store(true, Ordering::SeqCst);
+        cancelled_for_ctrlc.store(true, Ordering::SeqCst);
         eprintln!("\nCancelling after the current step; press Ctrl+C again to stop now.");
     })
     .map_err(|error| format!("could not install the Ctrl+C handler: {error}"))?;
+
+    let run_done = Arc::new(AtomicBool::new(false));
+    #[cfg(windows)]
+    if mode == mode::ExecutionMode::Foreground
+        && let Some(origin) = compuse_windows::desktop::cursor_position()
+    {
+        let watch_done = Arc::clone(&run_done);
+        let watch_cancel = Arc::clone(&flag);
+        std::thread::spawn(move || {
+            while !watch_done.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(120));
+                if compuse_windows::desktop::mouse_moved_far(origin, 45) {
+                    watch_cancel.store(true, Ordering::SeqCst);
+                    eprintln!("\nYielded control: physical mouse movement detected.");
+                    break;
+                }
+            }
+        });
+    }
+
     if let Some(book) = load_memory(arguments)? {
         engine = engine.with_memory(book);
     }
@@ -406,6 +475,7 @@ fn run(arguments: &Arguments) -> Result<(), String> {
     }
     let clock = Instant::now();
     let report = engine.run(&task);
+    run_done.store(true, Ordering::SeqCst);
     save_memory(arguments, engine.take_memory().as_ref())?;
     let value = report::run_json(&choice.label, &report, clock.elapsed());
     print!("{}", report::run_summary(&value));
@@ -432,6 +502,7 @@ fn main() {
         "setup" => setup::run(&arguments),
         "point" => vision::point(&arguments),
         "see" => vision::see(&arguments),
+        "voice" => voice::run_voice(&arguments),
         "tray" => watch::run_tray_daemon(),
         "windows" => list_windows(),
         "tasks" => {

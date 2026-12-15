@@ -3,6 +3,18 @@
 use compuse_windows::capture::{
     downscale_bgra_to_rgb, encode_base64, encode_rgb_png, is_blank_bgra,
 };
+use compuse_windows::voice::encode_pcm_wav;
+
+#[test]
+fn wav_encoder_writes_valid_riff_header() {
+    let pcm = vec![0u8; 320];
+    let wav = encode_pcm_wav(&pcm, 16_000, 1, 16);
+    assert_eq!(&wav[0..4], b"RIFF");
+    assert_eq!(&wav[8..12], b"WAVE");
+    assert_eq!(&wav[12..16], b"fmt ");
+    assert_eq!(&wav[36..40], b"data");
+    assert_eq!(wav.len(), 44 + 320);
+}
 
 #[test]
 fn png_encoder_produces_valid_signature_chunks_and_base64() {

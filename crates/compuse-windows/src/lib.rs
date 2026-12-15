@@ -15,6 +15,8 @@ pub mod tray;
 #[cfg(windows)]
 mod uia;
 #[cfg(windows)]
+pub mod voice;
+#[cfg(windows)]
 mod watch;
 
 #[cfg(windows)]

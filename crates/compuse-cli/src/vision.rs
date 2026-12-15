@@ -63,6 +63,86 @@ fn vision_config(arguments: &Arguments) -> Result<OpenAiCompatibleConfig, String
 }
 
 #[cfg(windows)]
+struct TraceMatch {
+    title: String,
+    episode: Option<u64>,
+    from_sec: f64,
+    similarity: f64,
+    preview_url: Option<String>,
+}
+
+#[cfg(windows)]
+fn query_trace_moe(png_bytes: &[u8]) -> Option<TraceMatch> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(15)))
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let mut resp = agent
+        .post("https://api.trace.moe/search?cutBorders&anilistInfo")
+        .header("content-type", "image/png")
+        .send(png_bytes)
+        .ok()?;
+    if resp.status().as_u16() != 200 {
+        return None;
+    }
+    let text = resp.body_mut().read_to_string().ok()?;
+    let parsed: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let top = parsed.get("result")?.as_array()?.first()?;
+    let similarity = top.get("similarity")?.as_f64()?;
+    if similarity < 0.75 {
+        return None;
+    }
+    let title = top
+        .get("anilist")
+        .and_then(|a| a.get("title"))
+        .and_then(|t| {
+            t.get("english")
+                .and_then(serde_json::Value::as_str)
+                .or_else(|| t.get("romaji").and_then(serde_json::Value::as_str))
+        })
+        .unwrap_or("Unknown Anime")
+        .to_owned();
+    let episode = top.get("episode").and_then(serde_json::Value::as_u64);
+    let from = top
+        .get("from")
+        .and_then(serde_json::Value::as_f64)
+        .unwrap_or(0.0);
+    let video = top
+        .get("video")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    Some(TraceMatch {
+        title,
+        episode,
+        from_sec: from,
+        similarity,
+        preview_url: video,
+    })
+}
+
+#[cfg(windows)]
+fn format_timestamp(seconds: f64) -> String {
+    let total = seconds.max(0.0).round() as u64;
+    format!("{:02}:{:02}", total / 60, total % 60)
+}
+
+#[cfg(windows)]
+fn encode_query_component(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.') {
+            out.push(byte as char);
+        } else if byte == b' ' {
+            out.push('+');
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+#[cfg(windows)]
 pub fn see(arguments: &Arguments) -> Result<(), String> {
     let question = arguments.positional.join(" ");
     let question = if question.trim().is_empty() {
@@ -70,6 +150,16 @@ pub fn see(arguments: &Arguments) -> Result<(), String> {
     } else {
         question
     };
+    let lower_q = question.to_lowercase();
+    let wants_anime_lookup = lower_q.contains("anime")
+        || lower_q.contains("episode")
+        || lower_q.contains("timestamp")
+        || arguments.value("trace").is_some();
+    let wants_open = arguments.value("open").is_some()
+        || lower_q.contains("play it")
+        || lower_q.contains("play that")
+        || lower_q.contains("open it");
+
     let window = if let Some(app) = arguments.value("app") {
         compuse_windows::desktop::find_window(app)
             .ok_or_else(|| format!("no open window matches --app {app}"))?
@@ -95,6 +185,31 @@ pub fn see(arguments: &Arguments) -> Result<(), String> {
         .map_err(|error| format!("capture failed: {error}"))?;
     let cap_ms = cap_start.elapsed().as_secs_f64() * 1000.0;
 
+    if wants_anime_lookup && let Some(matched) = query_trace_moe(&frame.png_bytes) {
+        let ts = format_timestamp(matched.from_sec);
+        let ep_text = matched
+            .episode
+            .map_or_else(|| "?".to_owned(), |n| n.to_string());
+        println!(
+            "Matched: {} — Episode {ep_text} at {ts} ({:.1}% confidence)",
+            matched.title,
+            matched.similarity * 100.0
+        );
+        let search_url = format!(
+            "https://www.crunchyroll.com/search?q={}",
+            encode_query_component(&format!("{} episode {ep_text}", matched.title))
+        );
+        if wants_open {
+            let target_url = matched.preview_url.as_deref().unwrap_or(&search_url);
+            if compuse_windows::desktop::open_url_in_default_browser(target_url) {
+                println!("Opened in default browser: {target_url}");
+            }
+        } else {
+            println!("Watch search: {search_url}");
+        }
+        return Ok(());
+    }
+
     let planner = OpenAiCompatiblePlanner::new(vision_config(arguments)?);
     let ask_start = Instant::now();
     let reply = planner
@@ -102,7 +217,17 @@ pub fn see(arguments: &Arguments) -> Result<(), String> {
         .map_err(|error| format!("vision request failed: {error:?}"))?;
     let ask_ms = ask_start.elapsed().as_secs_f64() * 1000.0;
 
-    println!("{}", reply.text.trim());
+    let answer = reply.text.trim();
+    println!("{answer}");
+    if wants_open {
+        let query_url = format!(
+            "https://www.youtube.com/results?search_query={}",
+            encode_query_component(&answer.chars().take(80).collect::<String>())
+        );
+        if compuse_windows::desktop::open_url_in_default_browser(&query_url) {
+            println!("Opened in default browser: {query_url}");
+        }
+    }
     let tokens = reply.usage.map_or_else(
         || "tokens n/a".to_owned(),
         |u| format!("tokens in {} out {}", u.input, u.output),
