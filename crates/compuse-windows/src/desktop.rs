@@ -12,8 +12,9 @@ use windows::Win32::System::Threading::{
     PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE,
-    MOUSEINPUT, SendInput,
+    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
+    KEYEVENTF_UNICODE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEINPUT,
+    SendInput, VIRTUAL_KEY, VK_CONTROL, VK_RETURN,
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -202,6 +203,56 @@ pub fn drag_screen_points(from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> boo
     }
     let sent = unsafe { SendInput(&[up], size) };
     sent == 1
+}
+
+pub fn replace_focused_with_unicode(text: &str) -> bool {
+    let size = i32::try_from(size_of::<INPUT>()).unwrap_or(0);
+    let key_input = |vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: scan,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    let select_all = [
+        key_input(VK_CONTROL, 0, KEYBD_EVENT_FLAGS(0)),
+        key_input(VIRTUAL_KEY(0x41), 0, KEYBD_EVENT_FLAGS(0)),
+        key_input(VIRTUAL_KEY(0x41), 0, KEYEVENTF_KEYUP),
+        key_input(VK_CONTROL, 0, KEYEVENTF_KEYUP),
+    ];
+    let _ = unsafe { SendInput(&select_all, size) };
+    thread::sleep(Duration::from_millis(20));
+
+    let mut events = Vec::with_capacity(text.len() * 2);
+    for ch in text.chars() {
+        if ch == '\r' {
+            continue;
+        }
+        if ch == '\n' {
+            events.push(key_input(VK_RETURN, 0, KEYBD_EVENT_FLAGS(0)));
+            events.push(key_input(VK_RETURN, 0, KEYEVENTF_KEYUP));
+        } else {
+            let mut units = [0u16; 2];
+            for unit in ch.encode_utf16(&mut units) {
+                events.push(key_input(VIRTUAL_KEY(0), *unit, KEYEVENTF_UNICODE));
+                events.push(key_input(
+                    VIRTUAL_KEY(0),
+                    *unit,
+                    KEYEVENTF_UNICODE | KEYEVENTF_KEYUP,
+                ));
+            }
+        }
+    }
+    if events.is_empty() {
+        return true;
+    }
+    let sent = unsafe { SendInput(&events, size) };
+    sent as usize == events.len()
 }
 
 pub fn cursor_position() -> Option<(i32, i32)> {

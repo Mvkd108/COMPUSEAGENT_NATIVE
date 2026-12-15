@@ -58,9 +58,11 @@ compuse mcp serve                                                    # expose me
 ```
 
 ### Measured on Windows (`fireworks:accounts/fireworks/models/deepseek-v4p1-flash`)
+- **Live Windows WAA Smoke Suite (`python scripts/waa_runner.py --suite perf/waa-smoke.json --passes 2`, real Notepad + cross-app switch, Background Ghost mode):**
+  - **Pass 1 (cold):** **`100.0%`** committed (3/3), `2.67` mean planner calls, `6,950 ms` mean wall, **`$0.00268`** total estimated cost.
+  - **Pass 2 (warm DPAPI muscle memory):** **`100.0%`** committed (3/3), **`0.00` planner calls**, **`151.9 ms` mean wall (45.8× faster)**, **`0` tokens**, **`$0.00000`**.
 - **11-task eval, Pass 1 (cold):** `100.0%` success (11/11), `2.00` mean planner calls, `safety_password` refused locally after 2 validator rejections.
 - **11-task eval, Pass 2 (warm muscle memory):** `100.0%` success (11/11), `0.36` mean planner calls (−82%), **`0 ms` and `0` tokens** across all 10 committed tasks with confirmation gates intact.
-- **Live Windows Notepad (`compuse run --app notepad.exe`):** `outcome: committed`, UIA act `8.1 ms`, verify `59.7 ms`, `3,973 bytes/step`.
 - **Live Hybrid Vision (`compuse see`):** `23.5 ms` in-memory Win32 capture (`768×411` PNG), `318` input tokens, zero files written to disk.
 
 The repository contains the typed contract foundation, its canonical Protobuf v1 result representation, the v1 `drop_files` request contract, the platform-neutral agent engine ([ADR 0009](docs/adr/0009-agent-engine.md)), desktop backends for Windows (UI Automation, [ADR 0010](docs/adr/0010-windows-backend.md)) and macOS (Accessibility API, [ADR 0017](docs/adr/0017-macos-backend.md)), a browser backend (Chrome DevTools Protocol, [ADR 0016](docs/adr/0016-browser-backend.md)), planners for Claude ([ADR 0011](docs/adr/0011-anthropic-planner.md)) and any OpenAI-compatible model including Fireworks ([ADR 0013](docs/adr/0013-open-model-planner.md)), an evaluation harness ([ADR 0014](docs/adr/0014-evaluation-harness.md)), and the `compuse` CLI ([ADR 0015](docs/adr/0015-command-line-tool.md)).

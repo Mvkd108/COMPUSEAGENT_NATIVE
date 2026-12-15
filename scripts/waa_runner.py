@@ -83,6 +83,7 @@ def run_single_task(compuse_bin, task, memory_path, provider, model):
         cmd.extend(["--provider", provider])
     if model:
         cmd.extend(["--model", model])
+    cmd.extend(["--mode", "background"])
     cmd.extend(["--max-steps", str(task["max_steps"])])
     cmd.extend(["--memory", str(memory_path)])
     cmd.extend(["--json", str(report_path)])
@@ -108,13 +109,13 @@ def run_single_task(compuse_bin, task, memory_path, provider, model):
             record["wall_ms"] = float(payload.get("wall_ms", elapsed_ms))
             steps = payload.get("steps", [])
             record["model_calls"] = sum(
-                1 for s in steps if not s.get("from_memory", False)
+                1 for s in steps if s.get("source") != "memory"
             )
             record["input_tokens"] = sum(
-                int(s.get("input_tokens", 0)) for s in steps
+                int((s.get("tokens") or {}).get("input", 0)) for s in steps
             )
             record["output_tokens"] = sum(
-                int(s.get("output_tokens", 0)) for s in steps
+                int((s.get("tokens") or {}).get("output", 0)) for s in steps
             )
         except json.JSONDecodeError:
             pass

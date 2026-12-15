@@ -334,3 +334,82 @@ fn diagnostics_never_contain_task_names_values_or_typed_text() {
     }
     assert!(report.steps.iter().all(|step| step.request_bytes > 0));
 }
+
+#[test]
+fn stuck_loop_triggers_reflection_and_visual_escalation() {
+    use compuse_agent::{
+        Backend, BackendError, Command, ConfirmationRequest, Confirmer, ElementHandle, Planner,
+        PlannerReply, PlannerRequest, RawSnapshot,
+    };
+    struct NoEffectVisualApp {
+        inner: FakeApp,
+    }
+    impl Backend for NoEffectVisualApp {
+        fn snapshot(&mut self) -> Result<RawSnapshot, BackendError> {
+            self.inner.snapshot()
+        }
+        fn perform(
+            &mut self,
+            _target: Option<&ElementHandle>,
+            _command: &Command,
+        ) -> Result<(), BackendError> {
+            Ok(())
+        }
+        fn capture_png_data_url(&mut self) -> Option<String> {
+            Some("data:image/png;base64,AAAA".to_owned())
+        }
+    }
+    let seen_reflection = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let seen_image = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    struct CapturingPlanner {
+        seen_reflection: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        seen_image: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        step: usize,
+    }
+    impl Planner for CapturingPlanner {
+        fn plan(&mut self, request: &PlannerRequest) -> Result<PlannerReply, PlannerError> {
+            self.step += 1;
+            if request.text.contains("reflection:") {
+                self.seen_reflection
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            if request.image_data_url.is_some() {
+                self.seen_image
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            let reply = match self.step {
+                1 => {
+                    r#"{"snapshot":"s1","status":"continue","actions":[{"do":"focus","ref":"e2"}]}"#
+                }
+                2 => {
+                    r#"{"snapshot":"s2","status":"continue","actions":[{"do":"focus","ref":"e2"}]}"#
+                }
+                _ => r#"{"snapshot":"s3","status":"give_up","actions":[]}"#,
+            };
+            Ok(PlannerReply::text(reply))
+        }
+    }
+    let planner = CapturingPlanner {
+        seen_reflection: std::sync::Arc::clone(&seen_reflection),
+        seen_image: std::sync::Arc::clone(&seen_image),
+        step: 0,
+    };
+    struct Deny;
+    impl Confirmer for Deny {
+        fn confirm(&mut self, _request: &ConfirmationRequest<'_>) -> bool {
+            false
+        }
+    }
+    let mut engine = Engine::new(
+        NoEffectVisualApp {
+            inner: FakeApp::new(),
+        },
+        planner,
+        Deny,
+        Policy::new(["notes.exe"]),
+        RunLimits::default(),
+    );
+    let _ = engine.run("find note");
+    assert!(seen_reflection.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(seen_image.load(std::sync::atomic::Ordering::SeqCst));
+}

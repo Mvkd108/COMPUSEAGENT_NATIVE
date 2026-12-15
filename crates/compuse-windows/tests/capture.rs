@@ -1,8 +1,16 @@
 #![cfg(windows)]
 
 use compuse_windows::capture::{
-    downscale_bgra_to_rgb, encode_base64, encode_rgb_png, is_blank_bgra,
+    downscale_bgra_to_rgb, draw_normalized_grid, encode_base64, encode_rgb_png, is_blank_bgra,
 };
+
+#[test]
+fn normalized_grid_draws_visible_guides_without_panicking() {
+    let mut rgb = vec![0u8; 100 * 100 * 3];
+    draw_normalized_grid(&mut rgb, 100, 100);
+    let non_zero = rgb.iter().filter(|&&b| b > 0).count();
+    assert!(non_zero > 500, "expected grid pixels, got {non_zero}");
+}
 use compuse_windows::voice::{VadConfig, VadTracker, encode_pcm_wav, rms_pcm16};
 
 #[test]

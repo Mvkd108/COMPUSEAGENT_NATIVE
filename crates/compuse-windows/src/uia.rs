@@ -496,8 +496,20 @@ fn act(element: &IUIAutomationElement, command: &Command) -> Result<(), BackendE
                     .Scroll(horizontal, vertical)
             }
             Command::SetValue(text) => {
-                pattern::<IUIAutomationValuePattern>(element, pattern::VALUE)?
-                    .SetValue(&BSTR::from(text.as_str()))
+                let set_ok = !text.contains('\n')
+                    && pattern::<IUIAutomationValuePattern>(element, pattern::VALUE)
+                        .ok()
+                        .is_some_and(|vp| vp.SetValue(&BSTR::from(text.as_str())).is_ok());
+                if set_ok {
+                    Ok(())
+                } else {
+                    let _ = element.SetFocus();
+                    if crate::desktop::replace_focused_with_unicode(text) {
+                        Ok(())
+                    } else {
+                        return Err(BackendError::Failed);
+                    }
+                }
             }
             Command::Key(_)
             | Command::Navigate(_)
@@ -610,7 +622,7 @@ impl Backend for WindowsBackend {
     }
 
     fn capture_png_data_url(&mut self) -> Option<String> {
-        crate::capture::capture_window_png(self.target.raw_handle, Some(768))
+        crate::capture::capture_window_png_with_grid(self.target.raw_handle, Some(768))
             .ok()
             .map(|frame| frame.to_data_url())
     }

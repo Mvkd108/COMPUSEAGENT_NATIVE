@@ -33,6 +33,21 @@ impl CapturedFrame {
 }
 
 pub fn capture_window_png(hwnd_raw: isize, max_width: Option<u32>) -> io::Result<CapturedFrame> {
+    capture_window_png_inner(hwnd_raw, max_width, false)
+}
+
+pub fn capture_window_png_with_grid(
+    hwnd_raw: isize,
+    max_width: Option<u32>,
+) -> io::Result<CapturedFrame> {
+    capture_window_png_inner(hwnd_raw, max_width, true)
+}
+
+fn capture_window_png_inner(
+    hwnd_raw: isize,
+    max_width: Option<u32>,
+    with_grid: bool,
+) -> io::Result<CapturedFrame> {
     let hwnd = HWND(hwnd_raw as *mut c_void);
     if unsafe { IsIconic(hwnd) }.as_bool() {
         return Err(io::Error::other("cannot capture a minimized window"));
@@ -52,7 +67,10 @@ pub fn capture_window_png(hwnd_raw: isize, max_width: Option<u32>) -> io::Result
         .ok_or_else(|| io::Error::other("window capture returned empty pixels"))?;
 
     let limit = max_width.unwrap_or(DEFAULT_MAX_WIDTH).max(64);
-    let (out_w, out_h, rgb) = downscale_bgra_to_rgb(&bgra, src_w, src_h, limit);
+    let (out_w, out_h, mut rgb) = downscale_bgra_to_rgb(&bgra, src_w, src_h, limit);
+    if with_grid {
+        draw_normalized_grid(&mut rgb, out_w, out_h);
+    }
     let png_bytes = encode_rgb_png(out_w, out_h, &rgb);
     Ok(CapturedFrame {
         width: out_w,
@@ -63,6 +81,30 @@ pub fn capture_window_png(hwnd_raw: isize, max_width: Option<u32>) -> io::Result
         source_height: src_h,
         png_bytes,
     })
+}
+
+pub fn draw_normalized_grid(rgb: &mut [u8], width: u32, height: u32) {
+    let w = width as usize;
+    let h = height as usize;
+    if w < 20 || h < 20 || rgb.len() < w * h * 3 {
+        return;
+    }
+    let blend = |buf: &mut [u8], x: usize, y: usize| {
+        let idx = (y * w + x) * 3;
+        buf[idx] = ((u16::from(buf[idx]) + 255) / 2) as u8;
+        buf[idx + 1] = ((u16::from(buf[idx + 1]) + 80) / 2) as u8;
+        buf[idx + 2] = ((u16::from(buf[idx + 2]) + 80) / 2) as u8;
+    };
+    for step in 1..10 {
+        let gx = (w * step) / 10;
+        let gy = (h * step) / 10;
+        for y in (0..h).step_by(2) {
+            blend(rgb, gx, y);
+        }
+        for x in (0..w).step_by(2) {
+            blend(rgb, x, gy);
+        }
+    }
 }
 
 fn capture_print_window(hwnd: HWND, width: u32, height: u32) -> Option<Vec<u8>> {

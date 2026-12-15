@@ -261,6 +261,7 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             .and_then(|memory| memory.match_recipe(run.task, snapshot.application()))
             .map(|recipe| Replay::new(&recipe));
         let mut consecutive_rejections = 0;
+        let mut consecutive_no_effect = 0u32;
         for step in 1..=self.limits.max_steps {
             if self.cancelled.load(Ordering::SeqCst) {
                 return End::Refused("cancelled", "The run was cancelled before completion.");
@@ -291,8 +292,13 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                         .iter()
                         .filter(|element| !element.raw.capabilities.is_empty())
                         .count();
-                    if interactive_count < 5 {
+                    if interactive_count < 5 || consecutive_no_effect >= 2 {
                         request.image_data_url = self.backend.capture_png_data_url();
+                    }
+                    if consecutive_no_effect >= 2 {
+                        request.text.push_str(
+                            "\nreflection: the previous actions produced no observed UI change; try a different element, keyboard shortcut, or normalized click_point(x, y).",
+                        );
                     }
                     let clock = Instant::now();
                     let reply = self.planner.plan(&request);
@@ -399,6 +405,14 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                 .collect();
             let (next, traces, end) =
                 self.execute_batch(run, step, planned_id, plan.actions, snapshot);
+            if traces
+                .iter()
+                .any(|trace| trace.outcome == ActionOutcome::Verified)
+            {
+                consecutive_no_effect = 0;
+            } else {
+                consecutive_no_effect = consecutive_no_effect.saturating_add(1);
+            }
             for (trace, recipe_step) in traces.iter().zip(recorded) {
                 if matches!(
                     trace.outcome,
