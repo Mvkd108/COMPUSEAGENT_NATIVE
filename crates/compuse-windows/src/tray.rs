@@ -28,10 +28,14 @@ const WM_TRAY_UPDATE_TIP: u32 = WM_APP + 2;
 
 const HOTKEY_PAUSE: i32 = 1;
 const HOTKEY_STATUS: i32 = 2;
+const HOTKEY_COMMAND: i32 = 3;
 
 const MENU_TOGGLE_PAUSE: usize = 1001;
 const MENU_SHOW_STATUS: usize = 1002;
+const MENU_COMMAND: usize = 1004;
 const MENU_QUIT: usize = 1003;
+
+const VK_SPACE_CODE: u32 = 0x20;
 
 const TRAY_UID: u32 = 1;
 
@@ -39,6 +43,7 @@ const TRAY_UID: u32 = 1;
 pub enum TrayEvent {
     TogglePause,
     ShowStatus,
+    PromptCommand,
     Quit,
 }
 
@@ -191,6 +196,7 @@ fn run_tray_loop(initial_tip: &str, events: Sender<TrayEvent>, ready: Sender<io:
     unsafe {
         let _ = RegisterHotKey(Some(hwnd), HOTKEY_PAUSE, modifiers, u32::from(b'P'));
         let _ = RegisterHotKey(Some(hwnd), HOTKEY_STATUS, modifiers, u32::from(b'S'));
+        let _ = RegisterHotKey(Some(hwnd), HOTKEY_COMMAND, modifiers, VK_SPACE_CODE);
     }
 
     let state = Box::new(WindowState { events, nid });
@@ -212,6 +218,7 @@ fn run_tray_loop(initial_tip: &str, events: Sender<TrayEvent>, ready: Sender<io:
     unsafe {
         let _ = UnregisterHotKey(Some(hwnd), HOTKEY_PAUSE);
         let _ = UnregisterHotKey(Some(hwnd), HOTKEY_STATUS);
+        let _ = UnregisterHotKey(Some(hwnd), HOTKEY_COMMAND);
         let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut WindowState;
         if !ptr.is_null() {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
@@ -239,6 +246,9 @@ unsafe extern "system" fn window_proc(
                     }
                     HOTKEY_STATUS => {
                         let _ = state.events.send(TrayEvent::ShowStatus);
+                    }
+                    HOTKEY_COMMAND => {
+                        let _ = state.events.send(TrayEvent::PromptCommand);
                     }
                     _ => {}
                 }
@@ -282,6 +292,9 @@ unsafe extern "system" fn window_proc(
                     MENU_SHOW_STATUS => {
                         let _ = state.events.send(TrayEvent::ShowStatus);
                     }
+                    MENU_COMMAND => {
+                        let _ = state.events.send(TrayEvent::PromptCommand);
+                    }
                     MENU_QUIT => {
                         let _ = state.events.send(TrayEvent::Quit);
                         unsafe {
@@ -314,6 +327,12 @@ fn show_context_menu(hwnd: HWND) {
         return;
     };
     unsafe {
+        let _ = AppendMenuW(
+            menu,
+            MF_STRING,
+            MENU_COMMAND,
+            PCWSTR(w!("Quick Command (Ctrl+Alt+Space)").as_ptr()),
+        );
         let _ = AppendMenuW(
             menu,
             MF_STRING,

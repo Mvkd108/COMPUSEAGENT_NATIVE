@@ -258,6 +258,51 @@ pub fn watch(arguments: &Arguments) -> Result<(), String> {
                             let _ =
                                 crate::notify::send_notification("Compuse Switchboard", &summary);
                         }
+                        compuse_windows::tray::TrayEvent::PromptCommand => {
+                            let active_app = compuse_windows::desktop::list_windows()
+                                .into_iter()
+                                .find(|win| win.is_foreground)
+                                .map(|win| win.image_name);
+                            if let Ok(Some(raw)) = compuse_windows::hud::prompt_command(
+                                "Compuse — app.exe: task (Enter to run, Esc to cancel)",
+                            ) && let Some((explicit_app, task)) =
+                                compuse_windows::hud::parse_command(&raw)
+                            {
+                                let target_app = explicit_app.or(active_app);
+                                if let Some(app) = target_app {
+                                    eprintln!("[hud] running on {app}: {}", printable(&task));
+                                    let _ = crate::notify::send_notification(
+                                        "Compuse",
+                                        &format!("Running on {app}: {task}"),
+                                    );
+                                    std::thread::spawn(move || {
+                                        let Ok(exe) = std::env::current_exe() else {
+                                            return;
+                                        };
+                                        let mut cmd = std::process::Command::new(exe);
+                                        cmd.args(["run", "--app", &app]);
+                                        if let Some(dir) = data_directory() {
+                                            cmd.arg("--memory").arg(dir.join("memory.json"));
+                                        }
+                                        cmd.arg(&task);
+                                        let outcome = match cmd.output() {
+                                            Ok(out) if out.status.success() => {
+                                                format!("Done on {app}: {task}")
+                                            }
+                                            Ok(_) => format!("Stopped on {app}: {task}"),
+                                            Err(error) => format!("Failed to start: {error}"),
+                                        };
+                                        let _ =
+                                            crate::notify::send_notification("Compuse", &outcome);
+                                    });
+                                } else {
+                                    let _ = crate::notify::send_notification(
+                                        "Compuse",
+                                        "Prefix with app.exe: task (no foreground window detected)",
+                                    );
+                                }
+                            }
+                        }
                         compuse_windows::tray::TrayEvent::Quit => {
                             stopped.store(true, Ordering::SeqCst);
                         }
