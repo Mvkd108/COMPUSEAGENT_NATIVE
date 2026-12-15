@@ -208,6 +208,61 @@ impl OpenAiCompatiblePlanner {
         body
     }
 
+    pub fn vision_request_body(&self, system: &str, question: &str, image_data_url: &str) -> Value {
+        let token_field = match self.config.token_field {
+            TokenField::MaxCompletionTokens => "max_completion_tokens",
+            TokenField::MaxTokens => "max_tokens",
+        };
+        let mut body = json!({
+            "model": self.config.model,
+            "messages": [
+                {"role": "system", "content": system},
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": question},
+                        {"type": "image_url", "image_url": {"url": image_data_url}}
+                    ]
+                }
+            ],
+        });
+        body[token_field] = json!(self.config.max_tokens.min(2048));
+        body
+    }
+
+    pub fn ask_with_image(
+        &self,
+        system: &str,
+        question: &str,
+        image_data_url: &str,
+    ) -> Result<PlannerReply, PlannerError> {
+        let body = self
+            .vision_request_body(system, question, image_data_url)
+            .to_string();
+        self.send_with_retries(&body)
+    }
+
+    fn send_with_retries(&self, body: &str) -> Result<PlannerReply, PlannerError> {
+        let mut retries = 0;
+        loop {
+            match self.attempt(body) {
+                Attempt::Finished(result) => return result,
+                Attempt::Retry(error, _) if retries >= self.config.max_retries => {
+                    return Err(error);
+                }
+                Attempt::Retry(_, retry_after) => {
+                    let backoff = INITIAL_BACKOFF.saturating_mul(2u32.saturating_pow(retries));
+                    std::thread::sleep(
+                        retry_after
+                            .unwrap_or(backoff)
+                            .min(self.config.max_retry_wait),
+                    );
+                    retries += 1;
+                }
+            }
+        }
+    }
+
     fn attempt(&self, body: &str) -> Attempt {
         let mut call = self
             .agent
@@ -296,23 +351,6 @@ fn interpret(text: &str) -> Attempt {
 impl Planner for OpenAiCompatiblePlanner {
     fn plan(&mut self, request: &PlannerRequest) -> Result<PlannerReply, PlannerError> {
         let body = self.request_body(request).to_string();
-        let mut retries = 0;
-        loop {
-            match self.attempt(&body) {
-                Attempt::Finished(result) => return result,
-                Attempt::Retry(error, _) if retries >= self.config.max_retries => {
-                    return Err(error);
-                }
-                Attempt::Retry(_, retry_after) => {
-                    let backoff = INITIAL_BACKOFF.saturating_mul(2u32.saturating_pow(retries));
-                    std::thread::sleep(
-                        retry_after
-                            .unwrap_or(backoff)
-                            .min(self.config.max_retry_wait),
-                    );
-                    retries += 1;
-                }
-            }
-        }
+        self.send_with_retries(&body)
     }
 }

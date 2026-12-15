@@ -341,16 +341,91 @@ pub fn watch(arguments: &Arguments) -> Result<(), String> {
 }
 
 #[cfg(windows)]
+fn dispatch_hud_input(raw: &str, active_app: Option<String>) {
+    let trimmed = raw.trim();
+    if let Some(question) = trimmed
+        .strip_prefix('?')
+        .or_else(|| trimmed.strip_prefix("see:"))
+        .map(str::trim)
+        .filter(|q| !q.is_empty())
+    {
+        let question = question.to_owned();
+        let target_app = active_app;
+        let _ = crate::notify::send_notification("Compuse Vision", &format!("Looking: {question}"));
+        std::thread::spawn(move || {
+            let Ok(exe) = std::env::current_exe() else {
+                return;
+            };
+            let mut cmd = std::process::Command::new(exe);
+            cmd.arg("see");
+            if let Some(app) = &target_app {
+                cmd.args(["--app", app]);
+            }
+            cmd.arg(&question);
+            let message = match cmd.output() {
+                Ok(out) if out.status.success() => {
+                    let answer = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+                    if answer.is_empty() {
+                        "No visual answer returned.".to_owned()
+                    } else {
+                        answer.chars().take(240).collect()
+                    }
+                }
+                Ok(out) => {
+                    let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+                    format!(
+                        "Vision failed: {}",
+                        err.chars().take(180).collect::<String>()
+                    )
+                }
+                Err(error) => format!("Failed to start vision: {error}"),
+            };
+            let _ = crate::notify::send_notification("Compuse Vision", &message);
+        });
+        return;
+    }
+    if let Some((explicit_app, task)) = compuse_windows::hud::parse_command(trimmed) {
+        let target_app = explicit_app.or(active_app);
+        if let Some(app) = target_app {
+            let _ =
+                crate::notify::send_notification("Compuse", &format!("Running on {app}: {task}"));
+            std::thread::spawn(move || {
+                let Ok(exe) = std::env::current_exe() else {
+                    return;
+                };
+                let mut cmd = std::process::Command::new(exe);
+                cmd.args(["run", "--app", &app]);
+                if let Some(dir) = data_directory() {
+                    cmd.arg("--memory").arg(dir.join("memory.json"));
+                }
+                cmd.arg(&task);
+                let outcome = match cmd.output() {
+                    Ok(out) if out.status.success() => format!("Done on {app}: {task}"),
+                    Ok(_) => format!("Stopped on {app}: {task}"),
+                    Err(error) => format!("Failed to start: {error}"),
+                };
+                let _ = crate::notify::send_notification("Compuse", &outcome);
+            });
+        } else {
+            let _ = crate::notify::send_notification(
+                "Compuse",
+                "Prefix with app.exe: task (no foreground window detected)",
+            );
+        }
+    }
+}
+
+#[cfg(windows)]
 pub fn run_tray_daemon() -> Result<(), String> {
     let (handle, rx) =
-        compuse_windows::tray::TrayHandle::start("Compuse — Ctrl+Alt+Space to run a task")
+        compuse_windows::tray::TrayHandle::start("Compuse — Ctrl+Alt+Space (task or ? vision)")
             .map_err(|error| format!("could not start Windows tray icon: {error}"))?;
     let stopped = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stopped);
     let _ = ctrlc::set_handler(move || flag.store(true, Ordering::SeqCst));
     let _ = crate::notify::send_notification(
         "Compuse Ready",
-        "Press Ctrl+Alt+Space anywhere to run a task, or Ctrl+Alt+S for switchboard status.",
+        "Ctrl+Alt+Space: run a task or start with '?' to ask about your screen.",
     );
     while !stopped.load(Ordering::SeqCst) {
         match rx.recv_timeout(Duration::from_millis(250)) {
@@ -360,38 +435,9 @@ pub fn run_tray_daemon() -> Result<(), String> {
                     .find(|win| win.is_foreground)
                     .map(|win| win.image_name);
                 if let Ok(Some(raw)) = compuse_windows::hud::prompt_command(
-                    "Compuse — app.exe: task (Enter to run, Esc to cancel)",
-                ) && let Some((explicit_app, task)) = compuse_windows::hud::parse_command(&raw)
-                {
-                    let target_app = explicit_app.or(active_app);
-                    if let Some(app) = target_app {
-                        let _ = crate::notify::send_notification(
-                            "Compuse",
-                            &format!("Running on {app}: {task}"),
-                        );
-                        std::thread::spawn(move || {
-                            let Ok(exe) = std::env::current_exe() else {
-                                return;
-                            };
-                            let mut cmd = std::process::Command::new(exe);
-                            cmd.args(["run", "--app", &app]);
-                            if let Some(dir) = data_directory() {
-                                cmd.arg("--memory").arg(dir.join("memory.json"));
-                            }
-                            cmd.arg(&task);
-                            let outcome = match cmd.output() {
-                                Ok(out) if out.status.success() => format!("Done on {app}: {task}"),
-                                Ok(_) => format!("Stopped on {app}: {task}"),
-                                Err(error) => format!("Failed to start: {error}"),
-                            };
-                            let _ = crate::notify::send_notification("Compuse", &outcome);
-                        });
-                    } else {
-                        let _ = crate::notify::send_notification(
-                            "Compuse",
-                            "Prefix with app.exe: task (no foreground window detected)",
-                        );
-                    }
+                    "Compuse — task, app.exe: task, or ? visual question",
+                ) {
+                    dispatch_hud_input(&raw, active_app);
                 }
             }
             Ok(compuse_windows::tray::TrayEvent::ShowStatus) => {

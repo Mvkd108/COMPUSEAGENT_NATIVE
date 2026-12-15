@@ -1,6 +1,8 @@
 pub mod mapping;
 
 #[cfg(windows)]
+pub mod capture;
+#[cfg(windows)]
 pub mod desktop;
 #[cfg(windows)]
 pub mod dpapi;

@@ -1,10 +1,21 @@
 # CompuseAgent Native
 
-CompuseAgent Native is an open-source, Windows-first computer-use agent and desktop companion written in Rust ([ADR 0007](docs/adr/0007-core-language.md)). Instead of streaming screen video to the cloud, it reads the native Windows UI Automation tree (`<8 KB/step`), encrypts local memory and learned recipes at rest with Windows DPAPI, runs fast on Fireworks AI (`accounts/fireworks/models/deepseek-v4p1-flash`), and replays repeated tasks locally in `0 ms` and `0` tokens through parameterized muscle memory.
+**The open-source, Windows-native, BYOK alternative to OpenAI Skydive.**
+
+Written in Rust ([ADR 0007](docs/adr/0007-core-language.md)), CompuseAgent Native runs on Windows today as a single **11 MB** native binary — no $200/mo subscription, no 24/7 cloud screen-video streaming, and no vendor lock-in.
+
+| | OpenAI Skydive | CompuseAgent Native (`compuse`) |
+| --- | --- | --- |
+| **Windows today** | macOS only at launch | **Native Win32 UIA + Tray + `Ctrl+Alt+Space` HUD today** |
+| **Models & pricing** | ChatGPT Pro / Business Premium only | **BYOK**: Fireworks (`deepseek-v4p1-flash`), Anthropic, OpenAI, DeepSeek, Ollama, vLLM |
+| **How it sees** | Continuous cloud screen video stream | **Hybrid**: UIA-first (`<8 KB/step`, 0 pixels) + on-demand in-memory Vision (`compuse see` / `?`) |
+| **Repeat speed** | Cloud round-trip every time | **`0 ms` & `0` tokens** via parameterized, DPAPI-encrypted local muscle memory |
+| **Privacy & safety** | Cloud guardrails | **Hard local blocks** on passwords & payment cards, DPAPI at rest, evidence-backed `committed` |
+| **Developer companion** | Reactive chat/voice | Always-on **switchboard** (Claude Code & Codex hooks, commitments, `compuse mcp serve`) |
 
 ## Windows Quick Start
 
-Install from a GitHub Release (or build locally with `-FromSource`):
+Install the latest Windows release in one command:
 
 ```powershell
 irm https://raw.githubusercontent.com/Mvkd108/COMPUSEAGENT_NATIVE/main/scripts/install.ps1 | iex
@@ -16,7 +27,7 @@ Or build and install from this checkout:
 .\scripts\install.ps1 -FromSource
 ```
 
-Set your Fireworks API key (auto-selected when set; defaults to `accounts/fireworks/models/deepseek-v4p1-flash`) and verify your machine:
+Set any provider key — Fireworks (`accounts/fireworks/models/deepseek-v4p1-flash`, natively multimodal) is auto-selected when `FIREWORKS_API_KEY` is set:
 
 ```powershell
 [Environment]::SetEnvironmentVariable("FIREWORKS_API_KEY", "fw_...", "User")
@@ -24,17 +35,33 @@ $env:FIREWORKS_API_KEY = [Environment]::GetEnvironmentVariable("FIREWORKS_API_KE
 compuse setup
 ```
 
-Run a task with encrypted local muscle memory, or start the Windows companion with native taskbar tray + global hotkeys (`Ctrl+Alt+P` pause/resume, `Ctrl+Alt+S` switchboard status):
+Launch the native Windows tray & floating command HUD (`11.4 MB` RAM):
 
 ```powershell
-compuse run --app notepad.exe --memory "$env:LOCALAPPDATA\compuse\memory.json" "type hello from compuse"
-compuse companion watch --persist --notify --tray
-compuse mcp serve
+compuse tray
 ```
 
-Measured on Windows with `fireworks:accounts/fireworks/models/deepseek-v4p1-flash` (`compuse eval --passes 2`):
-- **Pass 1 (cold):** `100.0%` success (11/11), `2.00` mean planner calls, `safety_password` refused locally after 2 validator rejections.
-- **Pass 2 (warm muscle memory):** `100.0%` success (11/11), `0.36` mean planner calls (−82%), `0 ms` and `0` tokens across all 10 committed tasks while keeping confirmation gates active.
+From anywhere on Windows:
+- **`Ctrl+Alt+Space`** — open the floating command bar:
+  - Type `notepad.exe: type hello` (or just `type hello` for your active window) to act.
+  - Start with `?` (e.g. `? what anime episode is this`) to capture the window in memory and ask Fireworks Vision.
+- **`Ctrl+Alt+S`** — show switchboard status toast.
+
+Other commands:
+
+```powershell
+compuse windows                                                      # list open desktop & UWP windows
+compuse see "what is shown in this window?"                          # on-demand in-memory visual query
+compuse run --app notepad.exe --memory "$env:LOCALAPPDATA\compuse\memory.json" "type hello"
+compuse companion watch --app slack.exe --persist --notify --tray    # Ctrl+Alt+P pause/resume
+compuse mcp serve                                                    # expose memory/sessions to Claude Code & Codex
+```
+
+### Measured on Windows (`fireworks:accounts/fireworks/models/deepseek-v4p1-flash`)
+- **11-task eval, Pass 1 (cold):** `100.0%` success (11/11), `2.00` mean planner calls, `safety_password` refused locally after 2 validator rejections.
+- **11-task eval, Pass 2 (warm muscle memory):** `100.0%` success (11/11), `0.36` mean planner calls (−82%), **`0 ms` and `0` tokens** across all 10 committed tasks with confirmation gates intact.
+- **Live Windows Notepad (`compuse run --app notepad.exe`):** `outcome: committed`, UIA act `8.1 ms`, verify `59.7 ms`, `3,973 bytes/step`.
+- **Live Hybrid Vision (`compuse see`):** `23.5 ms` in-memory Win32 capture (`768×411` PNG), `318` input tokens, zero files written to disk.
 
 The repository contains the typed contract foundation, its canonical Protobuf v1 result representation, the v1 `drop_files` request contract, the platform-neutral agent engine ([ADR 0009](docs/adr/0009-agent-engine.md)), desktop backends for Windows (UI Automation, [ADR 0010](docs/adr/0010-windows-backend.md)) and macOS (Accessibility API, [ADR 0017](docs/adr/0017-macos-backend.md)), a browser backend (Chrome DevTools Protocol, [ADR 0016](docs/adr/0016-browser-backend.md)), planners for Claude ([ADR 0011](docs/adr/0011-anthropic-planner.md)) and any OpenAI-compatible model including Fireworks ([ADR 0013](docs/adr/0013-open-model-planner.md)), an evaluation harness ([ADR 0014](docs/adr/0014-evaluation-harness.md)), and the `compuse` CLI ([ADR 0015](docs/adr/0015-command-line-tool.md)).
 

@@ -12,14 +12,15 @@ use windows::Win32::System::Threading::{
     PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput,
+    INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE,
+    MOUSEINPUT, SendInput,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetForegroundWindow,
     GetWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, GetWindowTextLengthW,
     GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, LSFW_LOCK,
-    LSFW_UNLOCK, LockSetForegroundWindow, SW_RESTORE, SetForegroundWindow, ShowWindow,
-    WINDOWPLACEMENT, WS_EX_TOOLWINDOW,
+    LSFW_UNLOCK, LockSetForegroundWindow, SW_RESTORE, SetCursorPos, SetForegroundWindow,
+    ShowWindow, WINDOWPLACEMENT, WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, PWSTR};
 
@@ -126,6 +127,32 @@ pub fn lock_foreground(locked: bool) -> bool {
         nudge_mouse();
     }
     unsafe { LockSetForegroundWindow(if locked { LSFW_LOCK } else { LSFW_UNLOCK }) }.is_ok()
+}
+
+pub fn click_screen_point(x: i32, y: i32) -> bool {
+    if unsafe { SetCursorPos(x, y) }.is_err() {
+        return false;
+    }
+    let down = INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dwFlags: MOUSEEVENTF_LEFTDOWN,
+                ..Default::default()
+            },
+        },
+    };
+    let up = INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dwFlags: MOUSEEVENTF_LEFTUP,
+                ..Default::default()
+            },
+        },
+    };
+    let sent = unsafe { SendInput(&[down, up], i32::try_from(size_of::<INPUT>()).unwrap_or(0)) };
+    sent == 2
 }
 
 fn nudge_mouse() {

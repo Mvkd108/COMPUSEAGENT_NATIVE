@@ -7,6 +7,7 @@ mod report;
 mod sessions;
 mod setup;
 mod storage;
+mod vision;
 mod watch;
 
 use std::io::{BufRead, Write};
@@ -41,6 +42,8 @@ MEMORY:
   --memory FILE   remember each committed task as a recipe in FILE and replay it next time
                   without calling the model. Recipes contain the task and typed text; the
                   file stays on this machine and is written readable by you only.
+  compuse see [--app APP] [--provider fireworks|openai|ollama] [--model M] [--width N] \"question\"
+      Capture the active or named window in memory and ask a multimodal model (defaults to Fireworks deepseek-v4p1-flash).
   compuse setup
       Verify provider keys, Windows DPAPI encryption, live UIA snapshot, and agent hooks.
   compuse tray
@@ -425,6 +428,7 @@ fn main() {
         "delegate" => companion::delegate(&arguments),
         "mcp" => companion::mcp(&arguments),
         "setup" => setup::run(&arguments),
+        "see" => vision::see(&arguments),
         "tray" => watch::run_tray_daemon(),
         "windows" => list_windows(),
         "tasks" => {
