@@ -43,6 +43,8 @@ MEMORY:
                   file stays on this machine and is written readable by you only.
   compuse setup
       Verify provider keys, Windows DPAPI encryption, live UIA snapshot, and agent hooks.
+  compuse windows
+      List open desktop windows (Windows) with app image name, PID, and title.
   compuse tasks
       List the evaluation tasks.
   compuse sessions [--format json]
@@ -250,10 +252,27 @@ fn backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
 
 #[cfg(windows)]
 fn focused_backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
-    let delay = arguments.number("delay")?.unwrap_or(3);
-    eprintln!("Focus the target window; attaching in {delay} s.");
-    std::thread::sleep(Duration::from_secs(delay));
-    let target = compuse_windows::WindowTarget::foreground().map_err(|error| error.to_string())?;
+    let target = if arguments.value("delay").is_none()
+        && let Some(app) = arguments.values("app").first()
+        && let Some(win) = compuse_windows::desktop::find_window(app)
+    {
+        if win.is_minimized {
+            let _ = compuse_windows::desktop::activate_window(win.hwnd);
+        }
+        eprintln!(
+            "Matched open window {} (pid {}): {}",
+            win.image_name,
+            win.process_id,
+            companion::printable(&win.title)
+        );
+        compuse_windows::WindowTarget::from_raw_handle(win.hwnd)
+            .map_err(|error| error.to_string())?
+    } else {
+        let delay = arguments.number("delay")?.unwrap_or(3);
+        eprintln!("Focus the target window; attaching in {delay} s.");
+        std::thread::sleep(Duration::from_secs(delay));
+        compuse_windows::WindowTarget::foreground().map_err(|error| error.to_string())?
+    };
     eprintln!(
         "Attached to {} (pid {}).",
         target.image_name(),
@@ -262,6 +281,42 @@ fn focused_backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
     Ok(Box::new(
         compuse_windows::WindowsBackend::attach(target).map_err(|error| error.to_string())?,
     ))
+}
+
+#[cfg(windows)]
+fn list_windows() -> Result<(), String> {
+    let windows = compuse_windows::desktop::list_windows();
+    if windows.is_empty() {
+        println!("No targetable desktop windows found.");
+        return Ok(());
+    }
+    for win in windows {
+        let mut flags = Vec::new();
+        if win.is_foreground {
+            flags.push("foreground");
+        }
+        if win.is_minimized {
+            flags.push("minimized");
+        }
+        let suffix = if flags.is_empty() {
+            String::new()
+        } else {
+            format!(" [{}]", flags.join(", "))
+        };
+        println!(
+            "{:<24} pid {:<6} {}{}",
+            win.image_name,
+            win.process_id,
+            companion::printable(&win.title),
+            suffix
+        );
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn list_windows() -> Result<(), String> {
+    Err("compuse windows is currently supported on Windows".to_owned())
 }
 
 #[cfg(not(windows))]
@@ -368,6 +423,7 @@ fn main() {
         "delegate" => companion::delegate(&arguments),
         "mcp" => companion::mcp(&arguments),
         "setup" => setup::run(&arguments),
+        "windows" => list_windows(),
         "tasks" => {
             for task in suite() {
                 println!("{:<24} {}", task.id, task.instruction);

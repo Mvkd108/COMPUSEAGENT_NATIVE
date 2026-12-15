@@ -108,10 +108,23 @@ fn consent_for(app: &str) -> Result<Consent, String> {
 }
 
 #[cfg(windows)]
-fn start(delay: u64, out: Sender<Observation>) -> Result<Stopper, String> {
-    eprintln!("Focus the window to watch; picking it in {delay} s.");
-    std::thread::sleep(Duration::from_secs(delay));
-    let target = compuse_windows::WindowTarget::foreground().map_err(|error| error.to_string())?;
+fn start(delay: u64, app: Option<&str>, out: Sender<Observation>) -> Result<Stopper, String> {
+    let target = if let Some(query) = app {
+        let win = compuse_windows::desktop::find_window(query)
+            .ok_or_else(|| format!("no open window matches --app {query}"))?;
+        eprintln!(
+            "Matched {} (pid {}): {}",
+            win.image_name,
+            win.process_id,
+            printable(&win.title)
+        );
+        compuse_windows::WindowTarget::from_raw_handle(win.hwnd)
+            .map_err(|error| error.to_string())?
+    } else {
+        eprintln!("Focus the window to watch; picking it in {delay} s.");
+        std::thread::sleep(Duration::from_secs(delay));
+        compuse_windows::WindowTarget::foreground().map_err(|error| error.to_string())?
+    };
     let consent = consent_for(target.image_name())?;
     let watcher = compuse_windows::WindowWatcher::start(
         target.raw_handle(),
@@ -124,7 +137,7 @@ fn start(delay: u64, out: Sender<Observation>) -> Result<Stopper, String> {
 }
 
 #[cfg(target_os = "macos")]
-fn start(delay: u64, out: Sender<Observation>) -> Result<Stopper, String> {
+fn start(delay: u64, _app: Option<&str>, out: Sender<Observation>) -> Result<Stopper, String> {
     eprintln!("Bring the app to watch to the front; picking it in {delay} s.");
     std::thread::sleep(Duration::from_secs(delay));
     let (pid, app) = {
@@ -140,7 +153,7 @@ fn start(delay: u64, out: Sender<Observation>) -> Result<Stopper, String> {
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn start(delay: u64, out: Sender<Observation>) -> Result<Stopper, String> {
+fn start(delay: u64, _app: Option<&str>, out: Sender<Observation>) -> Result<Stopper, String> {
     let _ = (
         delay,
         out,
@@ -169,7 +182,7 @@ pub fn watch(arguments: &Arguments) -> Result<(), String> {
         ..Clock::default()
     };
     let (out, observations) = mpsc::channel();
-    let stopper = start(delay, out)?;
+    let stopper = start(delay, arguments.value("app"), out)?;
     let stopped = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stopped);
     ctrlc::set_handler(move || flag.store(true, Ordering::SeqCst))
