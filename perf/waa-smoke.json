@@ -1,0 +1,23 @@
+{
+  "name": "waa-windows-smoke",
+  "tasks": [
+    {
+      "id": "notepad_draft",
+      "apps": ["notepad.exe"],
+      "instruction": "type Q4 launch checklist: WindowsAgentArena verified",
+      "max_steps": 6
+    },
+    {
+      "id": "notepad_replace",
+      "apps": ["notepad.exe"],
+      "instruction": "replace the editor text with Compuse native benchmark ok",
+      "max_steps": 6
+    },
+    {
+      "id": "cross_app_switch",
+      "apps": ["notepad.exe", "slack.exe"],
+      "instruction": "switch to notepad.exe and type cross-app switch verified",
+      "max_steps": 6
+    }
+  ]
+}
