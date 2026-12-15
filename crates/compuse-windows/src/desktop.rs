@@ -159,6 +159,51 @@ pub fn click_screen_point(x: i32, y: i32) -> bool {
     sent == 2
 }
 
+pub fn window_rect(hwnd_raw: isize) -> Option<(i32, i32, i32, i32)> {
+    let hwnd = HWND(hwnd_raw as *mut c_void);
+    let mut rect = RECT::default();
+    unsafe { GetWindowRect(hwnd, &mut rect) }.ok()?;
+    let width = rect.right - rect.left;
+    let height = rect.bottom - rect.top;
+    (width > 0 && height > 0).then_some((rect.left, rect.top, width, height))
+}
+
+pub fn drag_screen_points(from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> bool {
+    if unsafe { SetCursorPos(from_x, from_y) }.is_err() {
+        return false;
+    }
+    let down = INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dwFlags: MOUSEEVENTF_LEFTDOWN,
+                ..Default::default()
+            },
+        },
+    };
+    let up = INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dwFlags: MOUSEEVENTF_LEFTUP,
+                ..Default::default()
+            },
+        },
+    };
+    let size = i32::try_from(size_of::<INPUT>()).unwrap_or(0);
+    if unsafe { SendInput(&[down], size) } != 1 {
+        return false;
+    }
+    for step in 1..=8 {
+        let x = from_x + ((to_x - from_x) * step) / 8;
+        let y = from_y + ((to_y - from_y) * step) / 8;
+        let _ = unsafe { SetCursorPos(x, y) };
+        thread::sleep(Duration::from_millis(12));
+    }
+    let sent = unsafe { SendInput(&[up], size) };
+    sent == 1
+}
+
 pub fn cursor_position() -> Option<(i32, i32)> {
     let mut pt = POINT::default();
     unsafe { GetCursorPos(&mut pt) }.ok().map(|()| (pt.x, pt.y))

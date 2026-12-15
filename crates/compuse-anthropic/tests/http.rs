@@ -369,7 +369,7 @@ fn every_action_shape_in_the_schema_is_accepted_by_the_engine_parser() {
         .as_array()
         .unwrap()
         .clone();
-    assert_eq!(variants.len(), 6);
+    assert_eq!(variants.len(), 9);
     let samples = [
         r#"{"do":"invoke","ref":"e1"}"#,
         r#"{"do":"scroll_into_view","ref":"e1"}"#,
@@ -378,6 +378,9 @@ fn every_action_shape_in_the_schema_is_accepted_by_the_engine_parser() {
         r#"{"do":"key","keys":"ctrl+l"}"#,
         r#"{"do":"navigate","ref":"e1","url":"https://example.com/pricing"}"#,
         r#"{"do":"tool","name":"files.read","args":"{\"path\":\"a.txt\"}"}"#,
+        r#"{"do":"click_point","x":500,"y":250}"#,
+        r#"{"do":"drag","from_x":100,"from_y":200,"to_x":800,"to_y":200}"#,
+        r#"{"do":"switch_app","app":"notes.exe"}"#,
     ];
     for sample in samples {
         let reply = format!(r#"{{"snapshot":"s1","status":"continue","actions":[{sample}]}}"#);

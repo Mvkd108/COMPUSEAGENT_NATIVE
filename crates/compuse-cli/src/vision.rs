@@ -286,6 +286,7 @@ reply with ONLY a JSON object {\"ref\":\"eN\",\"label\":\"short description\"} n
     let request = compuse_agent::PlannerRequest {
         system,
         text: prompt,
+        image_data_url: None,
     };
     let reply = compuse_agent::Planner::plan(&mut planner, &request)
         .map_err(|error| format!("point model failed: {error:?}"))?;

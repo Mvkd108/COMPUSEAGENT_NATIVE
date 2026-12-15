@@ -499,7 +499,12 @@ fn act(element: &IUIAutomationElement, command: &Command) -> Result<(), BackendE
                 pattern::<IUIAutomationValuePattern>(element, pattern::VALUE)?
                     .SetValue(&BSTR::from(text.as_str()))
             }
-            Command::Key(_) | Command::Navigate(_) | Command::Tool { .. } => {
+            Command::Key(_)
+            | Command::Navigate(_)
+            | Command::Tool { .. }
+            | Command::ClickPoint { .. }
+            | Command::Drag { .. }
+            | Command::SwitchApp(_) => {
                 return Err(BackendError::Unsupported);
             }
         }
@@ -559,10 +564,55 @@ impl Backend for WindowsBackend {
         if let Command::Key(chord) = command {
             return self.send_keys(chord);
         }
+        if let Command::ClickPoint { x, y } = command {
+            let (left, top, width, height) =
+                crate::desktop::window_rect(self.target.raw_handle).ok_or(BackendError::Failed)?;
+            let px = left + ((width * i32::from(*x)) / 1000);
+            let py = top + ((height * i32::from(*y)) / 1000);
+            return if crate::desktop::click_screen_point(px, py) {
+                Ok(())
+            } else {
+                Err(BackendError::Failed)
+            };
+        }
+        if let Command::Drag {
+            from_x,
+            from_y,
+            to_x,
+            to_y,
+        } = command
+        {
+            let (left, top, width, height) =
+                crate::desktop::window_rect(self.target.raw_handle).ok_or(BackendError::Failed)?;
+            let sx = left + ((width * i32::from(*from_x)) / 1000);
+            let sy = top + ((height * i32::from(*from_y)) / 1000);
+            let ex = left + ((width * i32::from(*to_x)) / 1000);
+            let ey = top + ((height * i32::from(*to_y)) / 1000);
+            return if crate::desktop::drag_screen_points(sx, sy, ex, ey) {
+                Ok(())
+            } else {
+                Err(BackendError::Failed)
+            };
+        }
+        if let Command::SwitchApp(app) = command {
+            let win = crate::desktop::find_window(app).ok_or(BackendError::Unavailable)?;
+            let _ = crate::desktop::activate_window(win.hwnd);
+            let next_target =
+                WindowTarget::from_raw_handle(win.hwnd).map_err(|_| BackendError::Unavailable)?;
+            self.target = next_target;
+            self.live.clear();
+            return Ok(());
+        }
         let element = target
             .and_then(|handle| self.live.get(handle))
             .ok_or(BackendError::StaleElement)?;
         act(element, command)
+    }
+
+    fn capture_png_data_url(&mut self) -> Option<String> {
+        crate::capture::capture_window_png(self.target.raw_handle, Some(768))
+            .ok()
+            .map(|frame| frame.to_data_url())
     }
 }
 

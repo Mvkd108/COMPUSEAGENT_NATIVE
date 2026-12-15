@@ -25,6 +25,7 @@ fn request(history: &str) -> PlannerRequest {
     PlannerRequest {
         system: "",
         text: format!("task: \"t\"\nhistory:\n{history}\nobservation:\nsnapshot s1"),
+        image_data_url: None,
     }
 }
 

@@ -57,12 +57,30 @@ pub fn plan_schema() -> Value {
             ("args", json!({"type": "string"})),
         ],
     );
+    let coord = json!({"type": "integer"});
+    let click_point = action(
+        json!({"const": "click_point"}),
+        &[("x", coord.clone()), ("y", coord.clone())],
+    );
+    let drag = action(
+        json!({"const": "drag"}),
+        &[
+            ("from_x", coord.clone()),
+            ("from_y", coord.clone()),
+            ("to_x", coord.clone()),
+            ("to_y", coord),
+        ],
+    );
+    let switch_app = action(
+        json!({"const": "switch_app"}),
+        &[("app", json!({"type": "string"}))],
+    );
     json!({
         "type": "object",
         "properties": {
             "snapshot": {"type": "string"},
             "status": {"type": "string", "enum": ["continue", "done", "give_up"]},
-            "actions": {"type": "array", "items": {"anyOf": [targeted, set_value, scroll, key, navigate, tool]}},
+            "actions": {"type": "array", "items": {"anyOf": [targeted, set_value, scroll, key, navigate, tool, click_point, drag, switch_app]}},
         },
         "required": ["snapshot", "status", "actions"],
         "additionalProperties": false,

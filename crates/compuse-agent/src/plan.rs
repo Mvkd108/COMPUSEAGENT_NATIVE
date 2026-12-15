@@ -29,7 +29,21 @@ pub enum Command {
     SetValue(String),
     Key(KeyChord),
     Navigate(String),
-    Tool { name: String, args: String },
+    Tool {
+        name: String,
+        args: String,
+    },
+    ClickPoint {
+        x: u16,
+        y: u16,
+    },
+    Drag {
+        from_x: u16,
+        from_y: u16,
+        to_x: u16,
+        to_y: u16,
+    },
+    SwitchApp(String),
 }
 
 impl Command {
@@ -47,6 +61,9 @@ impl Command {
             Self::Key(_) => "key",
             Self::Navigate(_) => "navigate",
             Self::Tool { .. } => "tool",
+            Self::ClickPoint { .. } => "click_point",
+            Self::Drag { .. } => "drag",
+            Self::SwitchApp(_) => "switch_app",
         }
     }
 
@@ -60,7 +77,11 @@ impl Command {
             Self::ScrollIntoView => Some(Capability::ScrollIntoView),
             Self::Scroll(_) => Some(Capability::Scroll),
             Self::SetValue(_) => Some(Capability::SetValue),
-            Self::Key(_) | Self::Tool { .. } => None,
+            Self::Key(_)
+            | Self::Tool { .. }
+            | Self::ClickPoint { .. }
+            | Self::Drag { .. }
+            | Self::SwitchApp(_) => None,
             Self::Navigate(_) => Some(Capability::Navigate),
         }
     }
@@ -105,6 +126,8 @@ pub enum PlanRejection {
     DisallowedSite { index: usize },
     UnknownTool { index: usize },
     InvalidToolArgs { index: usize },
+    InvalidCoordinates { index: usize },
+    DisallowedApp { index: usize },
 }
 
 impl PlanRejection {
@@ -138,6 +161,12 @@ impl PlanRejection {
             Self::UnknownTool { index } => format!("action {index} names a tool not offered"),
             Self::InvalidToolArgs { index } => {
                 format!("action {index} args must be a JSON object encoded as a string")
+            }
+            Self::InvalidCoordinates { index } => {
+                format!("action {index} coordinates must be integers from 0 to 1000")
+            }
+            Self::DisallowedApp { index } => {
+                format!("action {index} app is not in the task's allowlist")
             }
         }
     }
@@ -180,6 +209,13 @@ struct ReplyAction {
     url: Option<String>,
     name: Option<String>,
     args: Option<String>,
+    x: Option<u16>,
+    y: Option<u16>,
+    from_x: Option<u16>,
+    from_y: Option<u16>,
+    to_x: Option<u16>,
+    to_y: Option<u16>,
+    app: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -197,6 +233,9 @@ enum ReplyKind {
     Key,
     Navigate,
     Tool,
+    ClickPoint,
+    Drag,
+    SwitchApp,
 }
 
 pub fn parse_plan(
@@ -245,7 +284,69 @@ fn validate_action(
     if (action.name.is_some() || action.args.is_some()) && action.kind != ReplyKind::Tool {
         return Err(malformed());
     }
+    if (action.x.is_some() || action.y.is_some()) && action.kind != ReplyKind::ClickPoint {
+        return Err(malformed());
+    }
+    if (action.from_x.is_some()
+        || action.from_y.is_some()
+        || action.to_x.is_some()
+        || action.to_y.is_some())
+        && action.kind != ReplyKind::Drag
+    {
+        return Err(malformed());
+    }
+    if action.app.is_some() && action.kind != ReplyKind::SwitchApp {
+        return Err(malformed());
+    }
     let command = match action.kind {
+        ReplyKind::ClickPoint => {
+            if action.text.is_some() || action.direction.is_some() || action.keys.is_some() {
+                return Err(malformed());
+            }
+            if action.reference.is_some() {
+                return Err(PlanRejection::UnexpectedRef { index });
+            }
+            let x = action.x.ok_or_else(malformed)?;
+            let y = action.y.ok_or_else(malformed)?;
+            if x > 1000 || y > 1000 {
+                return Err(PlanRejection::InvalidCoordinates { index });
+            }
+            Command::ClickPoint { x, y }
+        }
+        ReplyKind::Drag => {
+            if action.text.is_some() || action.direction.is_some() || action.keys.is_some() {
+                return Err(malformed());
+            }
+            if action.reference.is_some() {
+                return Err(PlanRejection::UnexpectedRef { index });
+            }
+            let from_x = action.from_x.ok_or_else(malformed)?;
+            let from_y = action.from_y.ok_or_else(malformed)?;
+            let to_x = action.to_x.ok_or_else(malformed)?;
+            let to_y = action.to_y.ok_or_else(malformed)?;
+            if from_x > 1000 || from_y > 1000 || to_x > 1000 || to_y > 1000 {
+                return Err(PlanRejection::InvalidCoordinates { index });
+            }
+            Command::Drag {
+                from_x,
+                from_y,
+                to_x,
+                to_y,
+            }
+        }
+        ReplyKind::SwitchApp => {
+            if action.text.is_some() || action.direction.is_some() || action.keys.is_some() {
+                return Err(malformed());
+            }
+            if action.reference.is_some() {
+                return Err(PlanRejection::UnexpectedRef { index });
+            }
+            let app = action.app.ok_or_else(malformed)?;
+            if app.trim().is_empty() || !policy.allows_application(&app) {
+                return Err(PlanRejection::DisallowedApp { index });
+            }
+            Command::SwitchApp(app)
+        }
         ReplyKind::Tool => {
             if action.text.is_some() || action.direction.is_some() || action.keys.is_some() {
                 return Err(malformed());

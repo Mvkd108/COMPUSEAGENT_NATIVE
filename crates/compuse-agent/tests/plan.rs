@@ -175,3 +175,68 @@ fn payment_card_fields_reject_writes_but_allow_focus() {
     );
     assert_eq!(focus.unwrap().actions[0].command, Command::Focus);
 }
+
+#[test]
+fn hybrid_vision_coordinates_and_allowlisted_app_switch_validate_strictly() {
+    let raw = FakeApp::new().snapshot().unwrap();
+    let snap = Snapshot::build(SnapshotId(1), raw, ObservationBudget::default());
+    let policy = Policy::new(["notes.exe", "notepad.exe"]);
+
+    let ok_click = parse_plan(
+        r#"{"snapshot":"s1","status":"continue","actions":[{"do":"click_point","x":500,"y":250}]}"#,
+        &snap,
+        &policy,
+    )
+    .unwrap();
+    assert_eq!(
+        ok_click.actions[0].command,
+        Command::ClickPoint { x: 500, y: 250 }
+    );
+
+    let bad_coord = parse_plan(
+        r#"{"snapshot":"s1","status":"continue","actions":[{"do":"click_point","x":1001,"y":10}]}"#,
+        &snap,
+        &policy,
+    );
+    assert_eq!(
+        bad_coord.unwrap_err(),
+        PlanRejection::InvalidCoordinates { index: 0 }
+    );
+
+    let ok_drag = parse_plan(
+        r#"{"snapshot":"s1","status":"continue","actions":[{"do":"drag","from_x":100,"from_y":200,"to_x":800,"to_y":200}]}"#,
+        &snap,
+        &policy,
+    )
+    .unwrap();
+    assert_eq!(
+        ok_drag.actions[0].command,
+        Command::Drag {
+            from_x: 100,
+            from_y: 200,
+            to_x: 800,
+            to_y: 200,
+        }
+    );
+
+    let ok_switch = parse_plan(
+        r#"{"snapshot":"s1","status":"continue","actions":[{"do":"switch_app","app":"notepad.exe"}]}"#,
+        &snap,
+        &policy,
+    )
+    .unwrap();
+    assert_eq!(
+        ok_switch.actions[0].command,
+        Command::SwitchApp("notepad.exe".to_owned())
+    );
+
+    let denied_switch = parse_plan(
+        r#"{"snapshot":"s1","status":"continue","actions":[{"do":"switch_app","app":"powershell.exe"}]}"#,
+        &snap,
+        &policy,
+    );
+    assert_eq!(
+        denied_switch.unwrap_err(),
+        PlanRejection::DisallowedApp { index: 0 }
+    );
+}

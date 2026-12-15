@@ -42,6 +42,9 @@ pub trait Backend {
         target: Option<&ElementHandle>,
         command: &Command,
     ) -> Result<(), BackendError>;
+    fn capture_png_data_url(&mut self) -> Option<String> {
+        None
+    }
 }
 
 pub trait Planner {
@@ -65,6 +68,10 @@ impl<B: Backend + ?Sized> Backend for Box<B> {
         command: &Command,
     ) -> Result<(), BackendError> {
         (**self).perform(target, command)
+    }
+
+    fn capture_png_data_url(&mut self) -> Option<String> {
+        (**self).capture_png_data_url()
     }
 }
 
@@ -273,12 +280,20 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             let (reply, request_bytes) = match remembered {
                 Some(reply) => (reply, 0),
                 None => {
-                    let request = build_request_with_tools(
+                    let mut request = build_request_with_tools(
                         run.task,
                         run.history.make_contiguous(),
                         &snapshot,
                         &self.catalog,
                     );
+                    let interactive_count = snapshot
+                        .elements()
+                        .iter()
+                        .filter(|element| !element.raw.capabilities.is_empty())
+                        .count();
+                    if interactive_count < 5 {
+                        request.image_data_url = self.backend.capture_png_data_url();
+                    }
                     let clock = Instant::now();
                     let reply = self.planner.plan(&request);
                     run.timings.plan = clock.elapsed();
@@ -777,7 +792,10 @@ fn observed_effect(
             "ui_changed",
             "The application's observed state changed after the action.",
         )),
-        Command::Tool { .. } => None,
+        Command::Tool { .. }
+        | Command::ClickPoint { .. }
+        | Command::Drag { .. }
+        | Command::SwitchApp(_) => None,
     }
 }
 

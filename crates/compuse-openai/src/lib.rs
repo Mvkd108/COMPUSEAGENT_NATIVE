@@ -196,11 +196,18 @@ impl OpenAiCompatiblePlanner {
             TokenField::MaxCompletionTokens => "max_completion_tokens",
             TokenField::MaxTokens => "max_tokens",
         };
+        let user_content = match &request.image_data_url {
+            Some(url) => json!([
+                {"type": "text", "text": request.text},
+                {"type": "image_url", "image_url": {"url": url}}
+            ]),
+            None => json!(request.text),
+        };
         let mut body = json!({
             "model": self.config.model,
             "messages": [
                 {"role": "system", "content": system},
-                {"role": "user", "content": request.text},
+                {"role": "user", "content": user_content},
             ],
             "response_format": response_format,
         });

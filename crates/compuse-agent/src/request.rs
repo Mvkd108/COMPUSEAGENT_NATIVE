@@ -15,6 +15,9 @@ Actions:
 {\"do\":\"scroll\",\"ref\":\"eN\",\"direction\":\"up\"|\"down\"|\"left\"|\"right\"}
 {\"do\":\"key\",\"keys\":\"ctrl+l\"} keys go to the focused element; modifiers ctrl, alt, shift, meta.
 {\"do\":\"navigate\",\"ref\":\"eN\",\"url\":\"https://...\"} only on a document offering navigate, and only to sites in the task's allowlist.
+{\"do\":\"click_point\",\"x\":500,\"y\":500} normalized 0..1000 window coordinates when a visual frame is attached or no UI ref exists.
+{\"do\":\"drag\",\"from_x\":100,\"from_y\":500,\"to_x\":800,\"to_y\":500} normalized 0..1000 drag across the window.
+{\"do\":\"switch_app\",\"app\":\"notepad.exe\"} switch to another allowlisted open application.
 Only use a ref whose {actions} list the action. Refs are valid only for the snapshot that shows them.
 Later actions in a batch are skipped if their target changed; you will see the result next step.
 ";
@@ -30,6 +33,9 @@ Actions:
 {\"do\":\"scroll\",\"ref\":\"eN\",\"direction\":\"up\"|\"down\"|\"left\"|\"right\"}
 {\"do\":\"key\",\"keys\":\"ctrl+l\"} keys go to the focused element; modifiers ctrl, alt, shift, meta.
 {\"do\":\"navigate\",\"ref\":\"eN\",\"url\":\"https://...\"} only on a document offering navigate, and only to sites in the task's allowlist.
+{\"do\":\"click_point\",\"x\":500,\"y\":500} normalized 0..1000 window coordinates when a visual frame is attached or no UI ref exists.
+{\"do\":\"drag\",\"from_x\":100,\"from_y\":500,\"to_x\":800,\"to_y\":500} normalized 0..1000 drag across the window.
+{\"do\":\"switch_app\",\"app\":\"notepad.exe\"} switch to another allowlisted open application.
 {\"do\":\"tool\",\"name\":\"<name from tools>\",\"args\":\"{\\\"key\\\":\\\"value\\\"}\"} args is a JSON object encoded as a string. The result appears in history next step.
 Only use a ref whose {actions} list the action. Refs are valid only for the snapshot that shows them.
 Later actions in a batch are skipped if their target changed; you will see the result next step.
@@ -40,11 +46,12 @@ A tool call is not evidence that anything changed on screen; finish with done on
 pub struct PlannerRequest {
     pub system: &'static str,
     pub text: String,
+    pub image_data_url: Option<String>,
 }
 
 impl PlannerRequest {
     pub fn byte_len(&self) -> usize {
-        self.system.len() + self.text.len()
+        self.system.len() + self.text.len() + self.image_data_url.as_ref().map_or(0, String::len)
     }
 }
 
@@ -116,5 +123,6 @@ pub fn build_request_with_tools(
             PLANNER_CONTRACT_WITH_TOOLS
         },
         text,
+        image_data_url: None,
     }
 }

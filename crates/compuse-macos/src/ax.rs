@@ -395,7 +395,10 @@ impl Backend for MacBackend {
             | Command::ScrollIntoView
             | Command::Key(_)
             | Command::Navigate(_)
-            | Command::Tool { .. } => Err(BackendError::Unsupported),
+            | Command::Tool { .. }
+            | Command::ClickPoint { .. }
+            | Command::Drag { .. }
+            | Command::SwitchApp(_) => Err(BackendError::Unsupported),
         }
     }
 }

@@ -24,11 +24,35 @@ pub enum StoredAction {
     Collapse,
     Select,
     ScrollIntoView,
-    Scroll { direction: Direction },
-    SetValue { text: String },
-    Key { keys: String },
-    Navigate { url: String },
-    Tool { name: String, args: String },
+    Scroll {
+        direction: Direction,
+    },
+    SetValue {
+        text: String,
+    },
+    Key {
+        keys: String,
+    },
+    Navigate {
+        url: String,
+    },
+    Tool {
+        name: String,
+        args: String,
+    },
+    ClickPoint {
+        x: u16,
+        y: u16,
+    },
+    Drag {
+        from_x: u16,
+        from_y: u16,
+        to_x: u16,
+        to_y: u16,
+    },
+    SwitchApp {
+        app: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -287,6 +311,19 @@ pub(crate) fn stored(command: &Command) -> StoredAction {
             name: name.clone(),
             args: args.clone(),
         },
+        Command::ClickPoint { x, y } => StoredAction::ClickPoint { x: *x, y: *y },
+        Command::Drag {
+            from_x,
+            from_y,
+            to_x,
+            to_y,
+        } => StoredAction::Drag {
+            from_x: *from_x,
+            from_y: *from_y,
+            to_x: *to_x,
+            to_y: *to_y,
+        },
+        Command::SwitchApp(app) => StoredAction::SwitchApp { app: app.clone() },
     }
 }
 

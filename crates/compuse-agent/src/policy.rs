@@ -133,7 +133,10 @@ pub fn derive_risk(command: &Command, target: Option<&RawElement>) -> Risk {
         | Command::Scroll(_)
         | Command::SetValue(_)
         | Command::Navigate(_)
-        | Command::Tool { .. } => Risk::None,
+        | Command::Tool { .. }
+        | Command::ClickPoint { .. }
+        | Command::Drag { .. }
+        | Command::SwitchApp(_) => Risk::None,
     }
 }
 
