@@ -343,6 +343,27 @@ pub fn watch(arguments: &Arguments) -> Result<(), String> {
 #[cfg(windows)]
 fn dispatch_hud_input(raw: &str, active_app: Option<String>) {
     let trimmed = raw.trim();
+    if let Some(target_desc) = trimmed
+        .strip_prefix("point:")
+        .map(str::trim)
+        .filter(|q| !q.is_empty())
+    {
+        let target_desc = target_desc.to_owned();
+        let target_app = active_app;
+        std::thread::spawn(move || {
+            let Ok(exe) = std::env::current_exe() else {
+                return;
+            };
+            let mut cmd = std::process::Command::new(exe);
+            cmd.arg("point");
+            if let Some(app) = &target_app {
+                cmd.args(["--app", app]);
+            }
+            cmd.arg(&target_desc);
+            let _ = cmd.output();
+        });
+        return;
+    }
     if let Some(question) = trimmed
         .strip_prefix('?')
         .or_else(|| trimmed.strip_prefix("see:"))

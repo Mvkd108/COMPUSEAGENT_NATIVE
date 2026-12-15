@@ -9,6 +9,8 @@ pub mod dpapi;
 #[cfg(windows)]
 pub mod hud;
 #[cfg(windows)]
+pub mod overlay;
+#[cfg(windows)]
 pub mod tray;
 #[cfg(windows)]
 mod uia;

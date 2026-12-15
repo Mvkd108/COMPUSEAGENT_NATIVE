@@ -124,3 +124,84 @@ pub fn see(arguments: &Arguments) -> Result<(), String> {
 pub fn see(_arguments: &Arguments) -> Result<(), String> {
     Err("compuse see is currently supported on Windows".to_owned())
 }
+
+#[cfg(windows)]
+pub fn point(arguments: &Arguments) -> Result<(), String> {
+    use compuse_agent::{Backend, ElementRef, ObservationBudget, Snapshot, SnapshotId};
+
+    let query = arguments.positional.join(" ");
+    if query.trim().is_empty() {
+        return Err(
+            "describe what to highlight, e.g. compuse point \"the close button\"".to_owned(),
+        );
+    }
+    let window = if let Some(app) = arguments.value("app") {
+        compuse_windows::desktop::find_window(app)
+            .ok_or_else(|| format!("no open window matches --app {app}"))?
+    } else {
+        compuse_windows::desktop::list_windows()
+            .into_iter()
+            .find(|win| win.is_foreground)
+            .or_else(|| compuse_windows::desktop::list_windows().into_iter().next())
+            .ok_or("no targetable window found")?
+    };
+    let target = compuse_windows::WindowTarget::from_raw_handle(window.hwnd)
+        .map_err(|error| error.to_string())?;
+    let mut backend =
+        compuse_windows::WindowsBackend::attach(target).map_err(|error| error.to_string())?;
+    let raw = backend.snapshot().map_err(|error| error.to_string())?;
+    let snapshot = Snapshot::build(SnapshotId(1), raw, ObservationBudget::default());
+
+    let mut rendered = String::new();
+    snapshot.render_selected_into(&query, 80, &mut rendered);
+    let system = "You are Compuse Pointer. Given a UI element list (e1..eN) and a user request, \
+reply with ONLY a JSON object {\"ref\":\"eN\",\"label\":\"short description\"} naming the single best matching element.";
+    let prompt = format!("Find: {query}\n\n{rendered}");
+    let mut planner = OpenAiCompatiblePlanner::new(vision_config(arguments)?);
+    let request = compuse_agent::PlannerRequest {
+        system,
+        text: prompt,
+    };
+    let reply = compuse_agent::Planner::plan(&mut planner, &request)
+        .map_err(|error| format!("point model failed: {error:?}"))?;
+    let parsed: serde_json::Value = serde_json::from_str(reply.text.trim())
+        .map_err(|error| format!("invalid pointer reply: {error}"))?;
+    let ref_str = parsed
+        .get("ref")
+        .and_then(serde_json::Value::as_str)
+        .ok_or("model reply missing 'ref'")?;
+    let element_ref =
+        ElementRef::parse(ref_str).ok_or_else(|| format!("invalid element ref {ref_str}"))?;
+    let element = snapshot
+        .element(element_ref)
+        .ok_or_else(|| format!("element {ref_str} not found in snapshot"))?;
+    let bounds = element.raw.bounds;
+    let label = parsed
+        .get("label")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or(&element.raw.name);
+    println!(
+        "Highlighting {} ({} {:?}) at ({}, {}, {}x{})",
+        ref_str,
+        element.raw.role.as_str(),
+        label,
+        bounds.x,
+        bounds.y,
+        bounds.width,
+        bounds.height
+    );
+    let duration = arguments.number("ms")?.unwrap_or(3500);
+    compuse_windows::overlay::highlight_rect(
+        bounds.x,
+        bounds.y,
+        bounds.width,
+        bounds.height,
+        duration,
+    )
+    .map_err(|error| format!("overlay failed: {error}"))
+}
+
+#[cfg(not(windows))]
+pub fn point(_arguments: &Arguments) -> Result<(), String> {
+    Err("compuse point is currently supported on Windows".to_owned())
+}

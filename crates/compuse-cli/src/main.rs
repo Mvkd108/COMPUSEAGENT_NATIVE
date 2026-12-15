@@ -42,6 +42,8 @@ MEMORY:
   --memory FILE   remember each committed task as a recipe in FILE and replay it next time
                   without calling the model. Recipes contain the task and typed text; the
                   file stays on this machine and is written readable by you only.
+  compuse point [--app APP] [--ms N] \"which element?\"
+      Locate a UI element via UIA + model and draw a click-through highlight box over it on screen.
   compuse see [--app APP] [--provider fireworks|openai|ollama] [--model M] [--width N] \"question\"
       Capture the active or named window in memory and ask a multimodal model (defaults to Fireworks deepseek-v4p1-flash).
   compuse setup
@@ -428,6 +430,7 @@ fn main() {
         "delegate" => companion::delegate(&arguments),
         "mcp" => companion::mcp(&arguments),
         "setup" => setup::run(&arguments),
+        "point" => vision::point(&arguments),
         "see" => vision::see(&arguments),
         "tray" => watch::run_tray_daemon(),
         "windows" => list_windows(),
