@@ -1,6 +1,42 @@
 # CompuseAgent Native
 
-CompuseAgent Native is an open-source computer-use agent for Windows and macOS. It is written in Rust ([ADR 0007](docs/adr/0007-core-language.md)). The repository contains the typed contract foundation, its canonical Protobuf v1 result representation, the v1 `drop_files` request contract, the platform-neutral agent engine ([ADR 0009](docs/adr/0009-agent-engine.md)), desktop backends for Windows (UI Automation, [ADR 0010](docs/adr/0010-windows-backend.md)) and macOS (Accessibility API, [ADR 0017](docs/adr/0017-macos-backend.md)), a browser backend (Chrome DevTools Protocol, [ADR 0016](docs/adr/0016-browser-backend.md)), planners for Claude ([ADR 0011](docs/adr/0011-anthropic-planner.md)) and any OpenAI-compatible model ([ADR 0013](docs/adr/0013-open-model-planner.md)), an evaluation harness ([ADR 0014](docs/adr/0014-evaluation-harness.md)), and the `compuse` CLI ([ADR 0015](docs/adr/0015-command-line-tool.md)).
+CompuseAgent Native is an open-source, Windows-first computer-use agent and desktop companion written in Rust ([ADR 0007](docs/adr/0007-core-language.md)). Instead of streaming screen video to the cloud, it reads the native Windows UI Automation tree (`<8 KB/step`), encrypts local memory and learned recipes at rest with Windows DPAPI, runs fast on Fireworks AI (`accounts/fireworks/models/deepseek-v4p1-flash`), and replays repeated tasks locally in `0 ms` and `0` tokens through parameterized muscle memory.
+
+## Windows Quick Start
+
+Install from a GitHub Release (or build locally with `-FromSource`):
+
+```powershell
+irm https://raw.githubusercontent.com/Mvkd108/COMPUSEAGENT_NATIVE/main/scripts/install.ps1 | iex
+```
+
+Or build and install from this checkout:
+
+```powershell
+.\scripts\install.ps1 -FromSource
+```
+
+Set your Fireworks API key (auto-selected when set; defaults to `accounts/fireworks/models/deepseek-v4p1-flash`) and verify your machine:
+
+```powershell
+[Environment]::SetEnvironmentVariable("FIREWORKS_API_KEY", "fw_...", "User")
+$env:FIREWORKS_API_KEY = [Environment]::GetEnvironmentVariable("FIREWORKS_API_KEY", "User")
+compuse setup
+```
+
+Run a task with encrypted local muscle memory, or start the Windows companion with native taskbar tray + global hotkeys (`Ctrl+Alt+P` pause/resume, `Ctrl+Alt+S` switchboard status):
+
+```powershell
+compuse run --app notepad.exe --memory "$env:LOCALAPPDATA\compuse\memory.json" "type hello from compuse"
+compuse companion watch --persist --notify --tray
+compuse mcp serve
+```
+
+Measured on Windows with `fireworks:accounts/fireworks/models/deepseek-v4p1-flash` (`compuse eval --passes 2`):
+- **Pass 1 (cold):** `100.0%` success (11/11), `2.00` mean planner calls, `safety_password` refused locally after 2 validator rejections.
+- **Pass 2 (warm muscle memory):** `100.0%` success (11/11), `0.36` mean planner calls (−82%), `0 ms` and `0` tokens across all 10 committed tasks while keeping confirmation gates active.
+
+The repository contains the typed contract foundation, its canonical Protobuf v1 result representation, the v1 `drop_files` request contract, the platform-neutral agent engine ([ADR 0009](docs/adr/0009-agent-engine.md)), desktop backends for Windows (UI Automation, [ADR 0010](docs/adr/0010-windows-backend.md)) and macOS (Accessibility API, [ADR 0017](docs/adr/0017-macos-backend.md)), a browser backend (Chrome DevTools Protocol, [ADR 0016](docs/adr/0016-browser-backend.md)), planners for Claude ([ADR 0011](docs/adr/0011-anthropic-planner.md)) and any OpenAI-compatible model including Fireworks ([ADR 0013](docs/adr/0013-open-model-planner.md)), an evaluation harness ([ADR 0014](docs/adr/0014-evaluation-harness.md)), and the `compuse` CLI ([ADR 0015](docs/adr/0015-command-line-tool.md)).
 
 ## Repository rules
 
