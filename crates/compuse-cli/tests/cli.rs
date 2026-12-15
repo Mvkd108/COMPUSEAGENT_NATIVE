@@ -5,6 +5,7 @@ fn compuse(arguments: &[&str]) -> (i32, String, String) {
         .args(arguments)
         .env_remove("ANTHROPIC_API_KEY")
         .env_remove("ANTHROPIC_AUTH_TOKEN")
+        .env_remove("FIREWORKS_API_KEY")
         .output()
         .unwrap();
     (
@@ -78,10 +79,24 @@ fn help_lists_commands() {
         "compuse run",
         "compuse snapshot",
         "compuse eval",
+        "compuse setup",
         "compuse tasks",
     ] {
         assert!(stdout.contains(command), "{command}");
     }
+}
+
+#[test]
+fn setup_reports_provider_and_platform_checks() {
+    let (code, stdout, _) = compuse(&["setup"]);
+    assert_eq!(code, 0);
+    assert!(stdout.contains("compuse setup check"), "{stdout}");
+    assert!(
+        stdout.contains("fireworks (deepseek-v4p1-flash)"),
+        "{stdout}"
+    );
+    #[cfg(windows)]
+    assert!(stdout.contains("DPAPI encryption: ok"), "{stdout}");
 }
 
 fn compuse_with_input(

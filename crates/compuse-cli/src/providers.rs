@@ -42,8 +42,16 @@ impl ProviderChoice {
 }
 
 pub fn choose(arguments: &Arguments) -> Result<ProviderChoice, String> {
+    let default_provider = if environment("ANTHROPIC_API_KEY").is_none()
+        && environment("ANTHROPIC_AUTH_TOKEN").is_none()
+        && environment("FIREWORKS_API_KEY").is_some()
+    {
+        "fireworks"
+    } else {
+        "anthropic"
+    };
     let primary = build_one(
-        arguments.value("provider").unwrap_or("anthropic"),
+        arguments.value("provider").unwrap_or(default_provider),
         arguments.value("model").map(str::to_owned),
         arguments.value("base-url").map(str::to_owned),
         arguments.value("effort"),

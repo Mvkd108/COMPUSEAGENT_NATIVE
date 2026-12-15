@@ -5,6 +5,7 @@ mod notify;
 mod providers;
 mod report;
 mod sessions;
+mod setup;
 mod storage;
 mod watch;
 
@@ -40,6 +41,8 @@ MEMORY:
   --memory FILE   remember each committed task as a recipe in FILE and replay it next time
                   without calling the model. Recipes contain the task and typed text; the
                   file stays on this machine and is written readable by you only.
+  compuse setup
+      Verify provider keys, Windows DPAPI encryption, live UIA snapshot, and agent hooks.
   compuse tasks
       List the evaluation tasks.
   compuse sessions [--format json]
@@ -364,6 +367,7 @@ fn main() {
         "companion" => companion::companion(&arguments),
         "delegate" => companion::delegate(&arguments),
         "mcp" => companion::mcp(&arguments),
+        "setup" => setup::run(&arguments),
         "tasks" => {
             for task in suite() {
                 println!("{:<24} {}", task.id, task.instruction);
