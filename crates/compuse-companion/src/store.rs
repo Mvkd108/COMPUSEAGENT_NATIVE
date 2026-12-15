@@ -18,23 +18,42 @@ impl WorldStore {
     }
 
     pub fn load(&self) -> io::Result<World> {
-        match std::fs::read_to_string(&self.path) {
-            Ok(text) => serde_json::from_str(&text)
-                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error)),
+        self.load_with(|bytes| Ok(bytes.to_vec()))
+    }
+
+    pub fn load_with(
+        &self,
+        decode: impl FnOnce(&[u8]) -> io::Result<Vec<u8>>,
+    ) -> io::Result<World> {
+        match std::fs::read(&self.path) {
+            Ok(raw) => {
+                let plain = decode(&raw)?;
+                serde_json::from_slice(&plain)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+            }
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(World::default()),
             Err(error) => Err(error),
         }
     }
 
     pub fn save(&self, world: &World) -> io::Result<()> {
+        self.save_with(world, |bytes| Ok(bytes.to_vec()))
+    }
+
+    pub fn save_with(
+        &self,
+        world: &World,
+        encode: impl FnOnce(&[u8]) -> io::Result<Vec<u8>>,
+    ) -> io::Result<()> {
         if let Some(parent) = self.path.parent()
             && !parent.as_os_str().is_empty()
         {
             compuse_switchboard::create_private_directory(parent)?;
         }
         let redacted = world.redacted_clone();
-        let bytes = serde_json::to_vec_pretty(&redacted)
+        let plain = serde_json::to_vec_pretty(&redacted)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        let bytes = encode(&plain)?;
         let temp = self.path.with_extension("json.tmp");
         write_private_file(&temp, &bytes)?;
         std::fs::rename(&temp, &self.path)

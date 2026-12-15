@@ -5,6 +5,7 @@ mod notify;
 mod providers;
 mod report;
 mod sessions;
+mod storage;
 mod watch;
 
 use std::io::{BufRead, Write};
@@ -179,7 +180,7 @@ fn load_memory(arguments: &Arguments) -> Result<Option<RecipeBook>, String> {
     arguments
         .value("memory")
         .map(|path| {
-            RecipeBook::load(std::path::Path::new(path))
+            storage::load_recipes(std::path::Path::new(path))
                 .map_err(|error| format!("could not read memory {path}: {error}"))
         })
         .transpose()
@@ -187,8 +188,7 @@ fn load_memory(arguments: &Arguments) -> Result<Option<RecipeBook>, String> {
 
 fn save_memory(arguments: &Arguments, memory: Option<&RecipeBook>) -> Result<(), String> {
     match (arguments.value("memory"), memory) {
-        (Some(path), Some(book)) => book
-            .save(std::path::Path::new(path))
+        (Some(path), Some(book)) => storage::save_recipes(book, std::path::Path::new(path))
             .map_err(|error| format!("could not write memory {path}: {error}")),
         _ => Ok(()),
     }

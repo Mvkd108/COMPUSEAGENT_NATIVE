@@ -162,22 +162,41 @@ fn adapt_recipe(recipe: &Recipe, new_task: &str) -> Option<Recipe> {
 
 impl RecipeBook {
     pub fn load(path: &Path) -> std::io::Result<Self> {
-        match std::fs::read_to_string(path) {
-            Ok(text) => serde_json::from_str(&text).map_err(std::io::Error::other),
+        Self::load_with(path, |bytes| Ok(bytes.to_vec()))
+    }
+
+    pub fn load_with(
+        path: &Path,
+        decode: impl FnOnce(&[u8]) -> std::io::Result<Vec<u8>>,
+    ) -> std::io::Result<Self> {
+        match std::fs::read(path) {
+            Ok(raw) => {
+                let plain = decode(&raw)?;
+                serde_json::from_slice(&plain).map_err(std::io::Error::other)
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(error) => Err(error),
         }
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        self.save_with(path, |bytes| Ok(bytes.to_vec()))
+    }
+
+    pub fn save_with(
+        &self,
+        path: &Path,
+        encode: impl FnOnce(&[u8]) -> std::io::Result<Vec<u8>>,
+    ) -> std::io::Result<()> {
         let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        let bytes = encode(format!("{text}\n").as_bytes())?;
         let staging = path.with_extension("partial");
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create(true).truncate(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         let mut file = options.open(&staging)?;
-        std::io::Write::write_all(&mut file, format!("{text}\n").as_bytes())?;
+        std::io::Write::write_all(&mut file, &bytes)?;
         file.sync_all()?;
         drop(file);
         std::fs::rename(&staging, path)

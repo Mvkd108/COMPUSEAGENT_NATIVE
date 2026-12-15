@@ -158,8 +158,7 @@ pub fn watch(arguments: &Arguments) -> Result<(), String> {
         None
     };
     let initial_world = match &store {
-        Some(store) => store
-            .load()
+        Some(store) => crate::storage::load_world(store)
             .map_err(|error| format!("could not load {}: {error}", store.path().display()))?,
         None => compuse_companion::World::default(),
     };
@@ -178,8 +177,7 @@ pub fn watch(arguments: &Arguments) -> Result<(), String> {
         },
     );
     if let Some(store) = &store {
-        store
-            .save(companion.world())
+        crate::storage::save_world(store, companion.world())
             .map_err(|error| format!("could not save {}: {error}", store.path().display()))?;
     }
     let capture = stopper();

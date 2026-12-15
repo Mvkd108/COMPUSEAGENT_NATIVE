@@ -157,7 +157,7 @@ fn call_tool(params: &Value, spool_path: &PathBuf, world_path: &PathBuf) -> Valu
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
             let store = WorldStore::new(world_path);
-            let world = match store.load() {
+            let world = match crate::storage::load_world(&store) {
                 Ok(world) => world,
                 Err(error) => return tool_error(&format!("could not read world: {error}")),
             };
@@ -181,7 +181,7 @@ fn call_tool(params: &Value, spool_path: &PathBuf, world_path: &PathBuf) -> Valu
                 .unwrap_or(20)
                 .clamp(1, 200);
             let store = WorldStore::new(world_path);
-            let world = match store.load() {
+            let world = match crate::storage::load_world(&store) {
                 Ok(world) => world,
                 Err(error) => return tool_error(&format!("could not read world: {error}")),
             };
