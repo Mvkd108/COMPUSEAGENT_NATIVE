@@ -5,28 +5,36 @@ use std::io;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::{
+    DWM_WINDOW_CORNER_PREFERENCE, DWMWA_BORDER_COLOR, DWMWA_SYSTEMBACKDROP_TYPE,
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+    DwmSetWindowAttribute,
+};
 use windows::Win32::Graphics::Gdi::{
-    CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET, DEFAULT_PITCH,
-    DeleteObject, FF_SWISS, FW_NORMAL, FW_SEMIBOLD, HGDIOBJ, OUT_DEFAULT_PRECIS,
+    CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, CreatePen, CreateSolidBrush,
+    DEFAULT_CHARSET, DEFAULT_PITCH, DT_CENTER, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW,
+    FF_SWISS, FW_NORMAL, FW_SEMIBOLD, FillRect, HBRUSH, HDC, HGDIOBJ, OUT_DEFAULT_PRECIS, PS_SOLID,
+    RoundRect, SelectObject, SetBkColor, SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{SetFocus, VK_ESCAPE, VK_RETURN};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GWLP_USERDATA, GWLP_WNDPROC,
-    GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, HMENU,
-    IsWindowVisible, MSG, PostMessageW, PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN,
-    SW_HIDE, SW_SHOW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowTextW,
-    ShowWindow, TranslateMessage, WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_DESTROY,
-    WM_KEYDOWN, WM_SETFONT, WNDCLASSW, WNDPROC, WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_SYSMENU, WS_VISIBLE, WS_VSCROLL,
+    BS_OWNERDRAW, CallWindowProcW, CreateWindowExW, DefWindowProcW, DestroyWindow,
+    DispatchMessageW, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GWLP_USERDATA,
+    GWLP_WNDPROC, GetClientRect, GetMessageW, GetSystemMetrics, GetWindowLongPtrW,
+    GetWindowTextLengthW, GetWindowTextW, HMENU, IsWindowVisible, MSG, PostMessageW,
+    PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_HIDE, SW_SHOW, SendMessageW,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateMessage,
+    WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DESTROY,
+    WM_DRAWITEM, WM_ERASEBKGND, WM_KEYDOWN, WM_SETFONT, WNDCLASSW, WNDPROC, WS_BORDER, WS_CAPTION,
+    WS_CHILD, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_SYSMENU, WS_VISIBLE, WS_VSCROLL,
 };
 use windows::core::{PCWSTR, w};
 
-const PANEL_WIDTH: i32 = 460;
-const PANEL_HEIGHT: i32 = 560;
-const MARGIN: i32 = 12;
+const PANEL_WIDTH: i32 = 468;
+const PANEL_HEIGHT: i32 = 572;
+const MARGIN: i32 = 14;
 
 const WM_PANEL_TOGGLE: u32 = WM_APP + 10;
 const WM_PANEL_SHOW: u32 = WM_APP + 11;
@@ -36,12 +44,38 @@ const WM_PANEL_QUIT: u32 = WM_APP + 14;
 
 const EM_SETSEL: u32 = 0x00B1;
 const EM_REPLACESEL: u32 = 0x00C2;
+const ODS_SELECTED: u32 = 0x0001;
 
 const ID_BTN_SEND: usize = 2001;
 const ID_BTN_VOICE: usize = 2002;
 const ID_BTN_SEE: usize = 2003;
 const ID_BTN_COMMITMENTS: usize = 2004;
 const ID_BTN_KEY: usize = 2005;
+
+const COLOR_BG: COLORREF = COLORREF(0x001C_1512);
+const COLOR_SURFACE: COLORREF = COLORREF(0x0029_1F1B);
+const COLOR_BTN: COLORREF = COLORREF(0x0038_2B25);
+const COLOR_BTN_PRESSED: COLORREF = COLORREF(0x004A_3931);
+const COLOR_BTN_BORDER: COLORREF = COLORREF(0x0055_453B);
+const COLOR_ACCENT: COLORREF = COLORREF(0x00EB_6325);
+const COLOR_ACCENT_PRESSED: COLORREF = COLORREF(0x00C8_4E1D);
+const COLOR_TEXT: COLORREF = COLORREF(0x00F9_F5F1);
+const COLOR_HEADER: COLORREF = COLORREF(0x00FD_C593);
+const COLOR_WINDOW_BORDER: u32 = 0x0052_3D2F;
+const DWMSBT_MAINWINDOW: u32 = 2;
+
+#[repr(C)]
+struct DrawItemStruct {
+    ctl_type: u32,
+    ctl_id: u32,
+    item_id: u32,
+    item_action: u32,
+    item_state: u32,
+    hwnd_item: HWND,
+    hdc: HDC,
+    rc_item: RECT,
+    item_data: usize,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PanelEvent {
@@ -58,6 +92,8 @@ struct PanelState {
     transcript: HWND,
     input: HWND,
     orig_input_proc: WNDPROC,
+    brush_bg: HBRUSH,
+    brush_surface: HBRUSH,
 }
 
 pub struct CompanionPanel {
@@ -98,7 +134,7 @@ impl CompanionPanel {
     }
 
     pub fn set_status(&self, status: &str) {
-        self.post_string(WM_PANEL_STATUS, format!("Compuse Companion — {status}"));
+        self.post_string(WM_PANEL_STATUS, format!("Compuse Companion  •  {status}"));
     }
 
     pub fn stop(mut self) {
@@ -143,6 +179,39 @@ impl CompanionPanel {
 impl Drop for CompanionPanel {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+fn apply_win11_dark_fluent(hwnd: HWND) {
+    let dark: u32 = 1;
+    let corners: DWM_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND;
+    let backdrop: u32 = DWMSBT_MAINWINDOW;
+    let border: u32 = COLOR_WINDOW_BORDER;
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            std::ptr::from_ref(&dark).cast(),
+            std::mem::size_of::<u32>() as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            std::ptr::from_ref(&corners).cast(),
+            std::mem::size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_SYSTEMBACKDROP_TYPE,
+            std::ptr::from_ref(&backdrop).cast(),
+            std::mem::size_of::<u32>() as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR,
+            std::ptr::from_ref(&border).cast(),
+            std::mem::size_of::<u32>() as u32,
+        );
     }
 }
 
@@ -193,12 +262,14 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
         }
     };
 
+    apply_win11_dark_fluent(hwnd);
+
     let inner_w = PANEL_WIDTH - 16 - (MARGIN * 2);
     let status_label = unsafe {
         CreateWindowExW(
             Default::default(),
             w!("STATIC"),
-            w!("Compuse Companion — Ready (Ctrl+Alt+Space)"),
+            w!("Compuse Companion  •  Ready (Ctrl+Alt+Space)"),
             WS_CHILD | WS_VISIBLE,
             MARGIN,
             MARGIN,
@@ -219,11 +290,10 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
             ),
             WS_CHILD
                 | WS_VISIBLE
-                | WS_BORDER
                 | WS_VSCROLL
                 | WINDOW_STYLE((ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY) as u32),
             MARGIN,
-            40,
+            42,
             inner_w,
             378,
             Some(hwnd),
@@ -233,8 +303,8 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
         )
     };
 
-    let btn_y = 426;
-    let btn_h = 28;
+    let btn_y = 430;
+    let btn_h = 30;
     let btn_w = (inner_w - 18) / 4;
     let btn_voice = create_button(
         hwnd,
@@ -265,18 +335,18 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
         ID_BTN_KEY,
     );
 
-    let input_y = 464;
-    let send_w = 72;
+    let input_y = 472;
+    let send_w = 78;
     let input = unsafe {
         CreateWindowExW(
             Default::default(),
             w!("EDIT"),
             w!(""),
-            WS_CHILD | WS_VISIBLE | WS_BORDER | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+            WS_CHILD | WS_VISIBLE | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
             MARGIN,
             input_y,
             inner_w - send_w - 8,
-            30,
+            32,
             Some(hwnd),
             None,
             Some(hinstance.into()),
@@ -287,7 +357,7 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
         hwnd,
         hinstance.into(),
         "Send",
-        [MARGIN + inner_w - send_w, input_y, send_w, 30],
+        [MARGIN + inner_w - send_w, input_y, send_w, 32],
         ID_BTN_SEND,
     );
 
@@ -308,8 +378,11 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
         .into_iter()
         .flatten()
     {
-        apply_font(ctrl, font_ui);
+        apply_font(ctrl, font_bold);
     }
+
+    let brush_bg = unsafe { CreateSolidBrush(COLOR_BG) };
+    let brush_surface = unsafe { CreateSolidBrush(COLOR_SURFACE) };
 
     let orig_raw = unsafe {
         SetWindowLongPtrW(
@@ -326,6 +399,8 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
         transcript,
         input,
         orig_input_proc,
+        brush_bg,
+        brush_surface,
     });
     let state_ptr = Box::into_raw(state);
     unsafe {
@@ -350,7 +425,13 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
         if !font_bold.is_invalid() {
             let _ = DeleteObject(font_bold);
         }
-        drop(Box::from_raw(state_ptr));
+        let owned = Box::from_raw(state_ptr);
+        if !owned.brush_bg.is_invalid() {
+            let _ = DeleteObject(HGDIOBJ(owned.brush_bg.0));
+        }
+        if !owned.brush_surface.is_invalid() {
+            let _ = DeleteObject(HGDIOBJ(owned.brush_surface.0));
+        }
     }
 }
 
@@ -368,7 +449,7 @@ fn create_button(
             Default::default(),
             w!("BUTTON"),
             PCWSTR(wide.as_ptr()),
-            WS_CHILD | WS_VISIBLE,
+            WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_OWNERDRAW as u32),
             x,
             y,
             w,
@@ -380,6 +461,57 @@ fn create_button(
         )
     }
     .ok()
+}
+
+fn draw_fluent_button(item: &DrawItemStruct) {
+    let is_accent = item.ctl_id as usize == ID_BTN_SEND;
+    let pressed = (item.item_state & ODS_SELECTED) != 0;
+    let fill_color = match (is_accent, pressed) {
+        (true, true) => COLOR_ACCENT_PRESSED,
+        (true, false) => COLOR_ACCENT,
+        (false, true) => COLOR_BTN_PRESSED,
+        (false, false) => COLOR_BTN,
+    };
+    let border_color = if is_accent {
+        COLOR_ACCENT
+    } else {
+        COLOR_BTN_BORDER
+    };
+    unsafe {
+        let bg_brush = CreateSolidBrush(COLOR_BG);
+        let _ = FillRect(item.hdc, &item.rc_item, bg_brush);
+        let _ = DeleteObject(HGDIOBJ(bg_brush.0));
+
+        let fill_brush = CreateSolidBrush(fill_color);
+        let pen = CreatePen(PS_SOLID, 1, border_color);
+        let old_brush = SelectObject(item.hdc, HGDIOBJ(fill_brush.0));
+        let old_pen = SelectObject(item.hdc, HGDIOBJ(pen.0));
+        let _ = RoundRect(
+            item.hdc,
+            item.rc_item.left,
+            item.rc_item.top,
+            item.rc_item.right,
+            item.rc_item.bottom,
+            10,
+            10,
+        );
+        let _ = SelectObject(item.hdc, old_brush);
+        let _ = SelectObject(item.hdc, old_pen);
+        let _ = DeleteObject(HGDIOBJ(fill_brush.0));
+        let _ = DeleteObject(HGDIOBJ(pen.0));
+
+        let _ = SetBkMode(item.hdc, TRANSPARENT);
+        let _ = SetTextColor(item.hdc, COLOR_TEXT);
+        let label = read_edit_text(item.hwnd_item);
+        let mut wide: Vec<u16> = label.encode_utf16().collect();
+        let mut rect = item.rc_item;
+        let _ = DrawTextW(
+            item.hdc,
+            &mut wide,
+            &mut rect,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+        );
+    }
 }
 
 fn create_segoe_font(height: i32, weight: i32) -> HGDIOBJ {
@@ -455,9 +587,6 @@ unsafe extern "system" fn input_subclass_proc(
             return LRESULT(0);
         }
         if key == VK_ESCAPE.0 {
-            if let Some(state) = unsafe { ptr.as_ref() } {
-                let _ = state;
-            }
             let parent = unsafe { windows::Win32::UI::WindowsAndMessaging::GetParent(hwnd) };
             if let Ok(p) = parent {
                 unsafe {
@@ -481,6 +610,57 @@ unsafe extern "system" fn panel_window_proc(
 ) -> LRESULT {
     let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut PanelState;
     match msg {
+        WM_ERASEBKGND => {
+            if let Some(state) = unsafe { ptr.as_ref() } {
+                let hdc = HDC(wparam.0 as *mut c_void);
+                let mut rect = RECT::default();
+                if unsafe { GetClientRect(hwnd, &mut rect) }.is_ok() {
+                    unsafe {
+                        let _ = FillRect(hdc, &rect, state.brush_bg);
+                    }
+                    return LRESULT(1);
+                }
+            }
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        WM_CTLCOLORSTATIC => {
+            if let Some(state) = unsafe { ptr.as_ref() } {
+                let hdc = HDC(wparam.0 as *mut c_void);
+                let ctrl = HWND(lparam.0 as *mut c_void);
+                if ctrl == state.transcript {
+                    unsafe {
+                        let _ = SetTextColor(hdc, COLOR_TEXT);
+                        let _ = SetBkColor(hdc, COLOR_SURFACE);
+                    }
+                    return LRESULT(state.brush_surface.0 as isize);
+                }
+                unsafe {
+                    let _ = SetTextColor(hdc, COLOR_HEADER);
+                    let _ = SetBkColor(hdc, COLOR_BG);
+                }
+                return LRESULT(state.brush_bg.0 as isize);
+            }
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        WM_CTLCOLOREDIT => {
+            if let Some(state) = unsafe { ptr.as_ref() } {
+                let hdc = HDC(wparam.0 as *mut c_void);
+                unsafe {
+                    let _ = SetTextColor(hdc, COLOR_TEXT);
+                    let _ = SetBkColor(hdc, COLOR_SURFACE);
+                }
+                return LRESULT(state.brush_surface.0 as isize);
+            }
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        WM_DRAWITEM => {
+            let raw = lparam.0 as *const DrawItemStruct;
+            if let Some(item) = unsafe { raw.as_ref() } {
+                draw_fluent_button(item);
+                return LRESULT(1);
+            }
+            LRESULT(0)
+        }
         WM_PANEL_TOGGLE => {
             let visible = unsafe { IsWindowVisible(hwnd) }.as_bool();
             if visible {
