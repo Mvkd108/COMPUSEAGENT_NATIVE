@@ -176,6 +176,7 @@ class CompuseWaaAgent:
         )
         self.reasoning_effort = reasoning_effort
         self.max_history = max_history
+        self.action_space = "pyautogui"
         self.history: list[str] = []
         self.last_frame_hash: str = ""
         self.stuck_count: int = 0
