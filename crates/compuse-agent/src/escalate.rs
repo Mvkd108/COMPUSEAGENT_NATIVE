@@ -14,6 +14,7 @@ pub struct EscalationStats {
 pub struct EscalationPolicy {
     pub escalate_on_history_failure: bool,
     pub escalate_on_give_up: bool,
+    pub escalate_on_vision: bool,
     pub escalate_after_cheap_steps: Option<usize>,
 }
 
@@ -22,6 +23,7 @@ impl Default for EscalationPolicy {
         Self {
             escalate_on_history_failure: true,
             escalate_on_give_up: true,
+            escalate_on_vision: true,
             escalate_after_cheap_steps: Some(8),
         }
     }
@@ -108,8 +110,9 @@ impl<C: Planner, F: Planner> Planner for EscalatingPlanner<C, F> {
             .is_some_and(|limit| self.cheap_steps >= limit);
         let history_trouble =
             self.policy.escalate_on_history_failure && history_has_problem(request);
+        let vision_request = self.policy.escalate_on_vision && request.image_data_url.is_some();
 
-        if step_limit_hit || history_trouble {
+        if step_limit_hit || history_trouble || vision_request {
             self.record_frontier(true);
             return self.frontier.plan(request);
         }

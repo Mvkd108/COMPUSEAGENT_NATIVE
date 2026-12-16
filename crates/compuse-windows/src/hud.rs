@@ -53,6 +53,14 @@ pub fn parse_command(input: &str) -> Option<(Option<String>, String)> {
 }
 
 pub fn prompt_command(title: &str) -> io::Result<Option<String>> {
+    prompt_input(title, false)
+}
+
+pub fn prompt_secret(title: &str) -> io::Result<Option<String>> {
+    prompt_input(title, true)
+}
+
+fn prompt_input(title: &str, masked: bool) -> io::Result<Option<String>> {
     let hinstance =
         unsafe { GetModuleHandleW(None) }.map_err(|error| io::Error::other(error.to_string()))?;
     let class_name = w!("CompuseCommandHud");
@@ -90,14 +98,17 @@ pub fn prompt_command(title: &str) -> io::Result<Option<String>> {
     }
     .map_err(|error| io::Error::other(error.to_string()))?;
 
+    let edit_style = WS_CHILD
+        | WS_VISIBLE
+        | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(
+            (ES_AUTOHSCROLL as u32) | if masked { 0x0020 } else { 0 },
+        );
     let edit = unsafe {
         CreateWindowExW(
             Default::default(),
             w!("EDIT"),
             w!(""),
-            WS_CHILD
-                | WS_VISIBLE
-                | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+            edit_style,
             EDIT_PADDING_X,
             EDIT_PADDING_Y,
             HUD_WIDTH - (EDIT_PADDING_X * 2),

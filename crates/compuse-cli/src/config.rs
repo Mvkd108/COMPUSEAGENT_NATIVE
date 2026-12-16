@@ -73,6 +73,44 @@ pub fn stored_key(env_name: &str) -> Option<String> {
         .filter(|value| !value.trim().is_empty())
 }
 
+pub fn has_any_api_key() -> bool {
+    [
+        "FIREWORKS_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "OPENAI_API_KEY",
+        "DEEPSEEK_API_KEY",
+    ]
+    .iter()
+    .any(|name| stored_key(name).is_some())
+}
+
+pub fn detect_provider_for_key(raw_key: &str) -> (&'static str, &'static str) {
+    let trimmed = raw_key.trim();
+    if trimmed.starts_with("fw_") {
+        ("fireworks", "FIREWORKS_API_KEY")
+    } else if trimmed.starts_with("sk-ant-") {
+        ("anthropic", "ANTHROPIC_API_KEY")
+    } else if trimmed.starts_with("sk-") {
+        ("openai", "OPENAI_API_KEY")
+    } else {
+        ("fireworks", "FIREWORKS_API_KEY")
+    }
+}
+
+pub fn save_detected_key(raw_key: &str) -> Result<&'static str, String> {
+    let trimmed = raw_key.trim();
+    if trimmed.is_empty() {
+        return Err("API key cannot be empty".to_owned());
+    }
+    let (provider, env_name) = detect_provider_for_key(trimmed);
+    let mut cfg = load_config();
+    cfg.keys.insert(env_name.to_owned(), trimmed.to_owned());
+    cfg.default_provider = Some(provider.to_owned());
+    save_config(&cfg)?;
+    Ok(provider)
+}
+
 fn env_for_provider(provider: &str) -> Result<&'static str, String> {
     match provider.to_lowercase().as_str() {
         "fireworks" => Ok("FIREWORKS_API_KEY"),

@@ -45,7 +45,9 @@ From anywhere on Windows:
 - **`Ctrl+Alt+Space`** — open the floating command bar:
   - Type `notepad.exe: type hello` (or just `type hello` for your active window) to act.
   - Start with `?` (e.g. `? what anime episode is this`) to capture the window in memory and ask Fireworks Vision.
-- **`Ctrl+Alt+S`** — show switchboard status toast.
+  - Type `commitments` to view open tracked commitments, `do:1` to delegate commitment #1, or `setup` to save an API key via DPAPI without touching a terminal.
+- **`Ctrl+Alt+V`** — push-to-talk voice command (silence-detected VAD + Fireworks Whisper).
+- **`Ctrl+Alt+S`** — show switchboard & top open commitments toast.
 
 Other commands:
 
@@ -70,7 +72,16 @@ Measured live via `python scripts/screenspot_eval.py` against HuggingFace `Hongx
 | CompuseAgent (`deepseek-v4p1-flash`, raw, default reasoning) | Windows (40) | 72.50% (29/40) | 58.33% (14/24) | 93.75% (15/16) | 2.52 s | 283.0 |
 | CompuseAgent (`deepseek-v4p1-flash`, cyan grid overlay) | Windows (40) | 17.50% (7/40) | 16.67% (4/24) | 18.75% (3/16) | 10.25 s | 762.7 |
 
-*Empirical takeaway ported directly into Rust (`compuse-windows` & `compuse-openai`): clean un-gridded screenshots + `reasoning_effort: "none"` on Fireworks improved grounding accuracy by up to +17.5 pts, cut median latency 9×, and cut output tokens 21×–78×.*
+*Empirical takeaway ported directly into Rust (`compuse-windows`, `compuse-openai`, `compuse-agent`): clean un-gridded screenshots + `reasoning_effort: "none"` on Fireworks improved grounding accuracy by up to +17.5 pts, cut median latency 9×, and cut output tokens 21×–78×. Fireworks now automatically dual-routes UIA text steps to `deepseek-v4p1-flash` and visual/screenshot steps to `qwen4-max`.*
+
+#### Official `ScreenSpot-Pro` 4K Professional Windows Apps (`likaixin/ScreenSpot-Pro`)
+
+Measured live via `python scripts/screenspot_eval.py --dataset screenspot-pro --source windows --limit 48` (3 balanced samples across all 16 pro Windows apps: AutoCAD, Blender, EViews, FL Studio, Illustrator, Inventor, Origin, Photoshop, PowerPoint, Premiere, Quartus, SolidWorks, Stata, Unreal Engine, Vivado, Windows Common):
+
+| System / Configuration | Split | Overall | Icon | Text | Median Latency |
+| --- | --- | --- | --- | --- | --- |
+| **CompuseAgent (`qwen4-max`, 2-stage `zoom_raw` 0.28 crop)** | **16 Pro Windows Apps (48)** | **81.25% (39/48)** | **68.42% (13/19)** | **89.66% (26/29)** | **5.31 s** |
+| CompuseAgent (`qwen4-max`, single-shot `raw`) | 16 Pro Windows Apps (48) | 75.00% (36/48) | 68.42% (13/19) | 79.31% (23/29) | 2.47 s |
 
 #### Official Microsoft `WindowsAgentArena` (WAA) BYOA Adapter
 - Drop-in WAA agent at `benchmarks/waa/compuse_agent.py` (`CompuseWaaAgent` implementing WAA's `reset()` and `predict(instruction, obs) -> (response, pyautogui_actions)` interface with pruned UIA accessibility tree, password-field redaction, clean screenshots, `reasoning_effort="none"`, and stuck-frame reflection).

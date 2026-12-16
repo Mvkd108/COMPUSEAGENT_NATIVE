@@ -306,6 +306,9 @@ pub fn watch(arguments: &Arguments) -> Result<(), String> {
                         compuse_windows::tray::TrayEvent::VoiceCommand => {
                             spawn_voice_command();
                         }
+                        compuse_windows::tray::TrayEvent::ConfigureKey => {
+                            prompt_and_save_api_key();
+                        }
                         compuse_windows::tray::TrayEvent::Quit => {
                             stopped.store(true, Ordering::SeqCst);
                         }
@@ -344,9 +347,113 @@ pub fn watch(arguments: &Arguments) -> Result<(), String> {
 }
 
 #[cfg(windows)]
+fn prompt_and_save_api_key() {
+    if let Ok(Some(raw)) = compuse_windows::hud::prompt_secret(
+        "Compuse Setup — Paste Fireworks (fw_...), OpenAI (sk-...), or Anthropic key & press Enter",
+    ) {
+        match crate::config::save_detected_key(&raw) {
+            Ok(provider) => {
+                let _ = crate::notify::send_notification(
+                    "Compuse Setup",
+                    &format!("Saved {provider} API key (DPAPI encrypted)."),
+                );
+            }
+            Err(error) => {
+                let _ = crate::notify::send_notification("Compuse Setup", &error);
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+fn format_open_commitments_summary() -> String {
+    let Some(dir) = data_directory() else {
+        return "Ready (Ctrl+Alt+Space)".to_owned();
+    };
+    let store = WorldStore::new(dir.join("world.json"));
+    let Ok(world) = crate::storage::load_world(&store) else {
+        return "Ready (Ctrl+Alt+Space) — 0 open item(s)".to_owned();
+    };
+    let items: Vec<_> = world.open_items(now_ms()).collect();
+    if items.is_empty() {
+        return "Ready (Ctrl+Alt+Space) — 0 open item(s)".to_owned();
+    }
+    let mut lines = vec![format!("{} open item(s) — type do:1 in HUD:", items.len())];
+    for (idx, item) in items.iter().take(3).enumerate() {
+        let title: String = item.summary.chars().take(60).collect();
+        lines.push(format!("#{} {title}", idx + 1));
+    }
+    lines.join("\n")
+}
+
+#[cfg(windows)]
+fn delegate_open_commitment(index_one_based: usize) {
+    let Some(dir) = data_directory() else {
+        let _ = crate::notify::send_notification("Compuse", "No data directory available.");
+        return;
+    };
+    let store = WorldStore::new(dir.join("world.json"));
+    let Ok(world) = crate::storage::load_world(&store) else {
+        let _ = crate::notify::send_notification("Compuse", "No saved commitments yet.");
+        return;
+    };
+    let items: Vec<_> = world.open_items(now_ms()).collect();
+    let Some(item) = index_one_based
+        .checked_sub(1)
+        .and_then(|idx| items.get(idx))
+    else {
+        let _ = crate::notify::send_notification(
+            "Compuse",
+            &format!("No commitment #{index_one_based} ({} open).", items.len()),
+        );
+        return;
+    };
+    let item_id = item.id.to_string();
+    let summary = item.summary.clone();
+    let _ = crate::notify::send_notification("Compuse Delegate", &format!("Delegating: {summary}"));
+    std::thread::spawn(move || {
+        let Ok(exe) = std::env::current_exe() else {
+            return;
+        };
+        let message = match std::process::Command::new(exe)
+            .args(["delegate", "--prepare", &item_id])
+            .output()
+        {
+            Ok(out) if out.status.success() => format!("Delegated: {summary}"),
+            Ok(out) => {
+                let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+                format!(
+                    "Delegate stopped: {}",
+                    err.chars().take(180).collect::<String>()
+                )
+            }
+            Err(error) => format!("Failed to start delegate: {error}"),
+        };
+        let _ = crate::notify::send_notification("Compuse Delegate", &message);
+    });
+}
+
+#[cfg(windows)]
 pub fn dispatch_hud_input(raw: &str, active_app: Option<String>) {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
+        return;
+    }
+    if trimmed.eq_ignore_ascii_case("setup") || trimmed.eq_ignore_ascii_case("key") {
+        prompt_and_save_api_key();
+        return;
+    }
+    if trimmed.eq_ignore_ascii_case("commitments") || trimmed.eq_ignore_ascii_case("queue") {
+        let summary = format_open_commitments_summary();
+        let _ = crate::notify::send_notification("Compuse Commitments", &summary);
+        return;
+    }
+    if let Some(rest) = trimmed
+        .strip_prefix("do:")
+        .or_else(|| trimmed.strip_prefix("delegate:"))
+        && let Ok(index) = rest.trim().parse::<usize>()
+    {
+        delegate_open_commitment(index);
         return;
     }
     let Some((explicit_app, body)) = compuse_windows::hud::parse_command(trimmed) else {
@@ -479,8 +586,11 @@ pub fn run_tray_daemon() -> Result<(), String> {
     let _ = ctrlc::set_handler(move || flag.store(true, Ordering::SeqCst));
     let _ = crate::notify::send_notification(
         "Compuse Ready",
-        "Ctrl+Alt+Space: run a task or start with '?' to ask about your screen.",
+        "Ctrl+Alt+Space: run a task, ? vision, or do:1 to delegate a commitment.",
     );
+    if !crate::config::has_any_api_key() {
+        prompt_and_save_api_key();
+    }
     while !stopped.load(Ordering::SeqCst) {
         match rx.recv_timeout(Duration::from_millis(250)) {
             Ok(compuse_windows::tray::TrayEvent::PromptCommand) => {
@@ -495,16 +605,7 @@ pub fn run_tray_daemon() -> Result<(), String> {
                 }
             }
             Ok(compuse_windows::tray::TrayEvent::ShowStatus) => {
-                let summary = match data_directory() {
-                    Some(dir) => {
-                        let store = WorldStore::new(dir.join("world.json"));
-                        let open = crate::storage::load_world(&store)
-                            .map(|world| world.open_items(now_ms()).count())
-                            .unwrap_or(0);
-                        format!("Ready (Ctrl+Alt+Space) — {open} open item(s)")
-                    }
-                    None => "Ready (Ctrl+Alt+Space)".to_owned(),
-                };
+                let summary = format_open_commitments_summary();
                 let _ = crate::notify::send_notification("Compuse", &summary);
             }
             Ok(compuse_windows::tray::TrayEvent::TogglePause) => {
@@ -515,6 +616,9 @@ pub fn run_tray_daemon() -> Result<(), String> {
             }
             Ok(compuse_windows::tray::TrayEvent::VoiceCommand) => {
                 spawn_voice_command();
+            }
+            Ok(compuse_windows::tray::TrayEvent::ConfigureKey) => {
+                prompt_and_save_api_key();
             }
             Ok(compuse_windows::tray::TrayEvent::Quit) => {
                 stopped.store(true, Ordering::SeqCst);

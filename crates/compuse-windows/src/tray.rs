@@ -35,6 +35,7 @@ const MENU_TOGGLE_PAUSE: usize = 1001;
 const MENU_SHOW_STATUS: usize = 1002;
 const MENU_COMMAND: usize = 1004;
 const MENU_VOICE: usize = 1005;
+const MENU_CONFIGURE_KEY: usize = 1006;
 const MENU_QUIT: usize = 1003;
 
 const VK_SPACE_CODE: u32 = 0x20;
@@ -47,6 +48,7 @@ pub enum TrayEvent {
     ShowStatus,
     PromptCommand,
     VoiceCommand,
+    ConfigureKey,
     Quit,
 }
 
@@ -306,6 +308,9 @@ unsafe extern "system" fn window_proc(
                     MENU_VOICE => {
                         let _ = state.events.send(TrayEvent::VoiceCommand);
                     }
+                    MENU_CONFIGURE_KEY => {
+                        let _ = state.events.send(TrayEvent::ConfigureKey);
+                    }
                     MENU_QUIT => {
                         let _ = state.events.send(TrayEvent::Quit);
                         unsafe {
@@ -355,6 +360,12 @@ fn show_context_menu(hwnd: HWND) {
             MF_STRING,
             MENU_TOGGLE_PAUSE,
             PCWSTR(w!("Pause / Resume (Ctrl+Alt+P)").as_ptr()),
+        );
+        let _ = AppendMenuW(
+            menu,
+            MF_STRING,
+            MENU_CONFIGURE_KEY,
+            PCWSTR(w!("Configure API Key...").as_ptr()),
         );
         let _ = AppendMenuW(
             menu,

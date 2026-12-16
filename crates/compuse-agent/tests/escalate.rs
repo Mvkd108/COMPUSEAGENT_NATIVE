@@ -79,3 +79,20 @@ fn escalates_to_frontier_on_cheap_give_up_error_or_history_failure() {
     assert_eq!(stats.frontier_calls, 3);
     assert_eq!(stats.escalations, 3);
 }
+
+#[test]
+fn routes_vision_requests_directly_to_frontier_model() {
+    let cheap = StubPlanner::new(vec![]);
+    let frontier = StubPlanner::new(vec![Ok(PlannerReply::text(
+        r#"{"snapshot":"s1","status":"done","actions":[]}"#,
+    ))]);
+    let mut planner = EscalatingPlanner::new(cheap, frontier, EscalationPolicy::default());
+    let mut req = request("- ok");
+    req.image_data_url = Some("data:image/png;base64,AA==".to_owned());
+    let reply = planner.plan(&req).unwrap();
+    assert!(reply.text.contains("done"));
+    let stats = planner.stats();
+    assert_eq!(stats.cheap_calls, 0);
+    assert_eq!(stats.frontier_calls, 1);
+    assert_eq!(stats.escalations, 1);
+}

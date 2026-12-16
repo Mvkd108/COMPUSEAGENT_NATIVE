@@ -20,6 +20,9 @@ from PIL import Image, ImageDraw
 
 HF_ROWS_URL = "https://datasets-server.huggingface.co/rows"
 DATASET_NAME = "HongxinLi/ScreenSpot_v2"
+PRO_DATASET_NAME = "likaixin/ScreenSpot-Pro"
+PRO_TREE_URL = "https://huggingface.co/api/datasets/likaixin/ScreenSpot-Pro/tree/main/annotations"
+PRO_RESOLVE_BASE = "https://huggingface.co/datasets/likaixin/ScreenSpot-Pro/resolve/main"
 DEFAULT_BASE_URL = "https://api.fireworks.ai/inference/v1"
 DEFAULT_MODEL = "accounts/fireworks/models/deepseek-v4p1-flash"
 
@@ -89,19 +92,101 @@ def fetch_hf_rows(
     return matched
 
 
-def load_image(url: str, cache_dir: Path) -> Image.Image:
+def fetch_screenspot_pro_rows(
+    source: str,
+    limit: int,
+    offset: int,
+    cache_dir: Path,
+) -> list[dict[str, Any]]:
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    tree_cache = cache_dir / "pro_annotations_tree.json"
+    if tree_cache.exists():
+        entries = json.loads(tree_cache.read_text(encoding="utf-8"))
+    else:
+        req = urllib.request.Request(PRO_TREE_URL, headers={"User-Agent": "compuse-eval/1.0"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            entries = json.loads(resp.read().decode("utf-8"))
+        tree_cache.write_text(json.dumps(entries), encoding="utf-8")
+
+    ann_paths = sorted(
+        e["path"]
+        for e in entries
+        if isinstance(e, dict)
+        and str(e.get("path", "")).endswith(".json")
+        and (source == "all" or f"_{source}.json" in str(e.get("path", "")))
+    )
+
+    per_app: list[list[dict[str, Any]]] = []
+    for path in ann_paths:
+        safe_name = path.replace("/", "_")
+        ann_cache = cache_dir / safe_name
+        if ann_cache.exists():
+            items = json.loads(ann_cache.read_text(encoding="utf-8"))
+        else:
+            url = f"{PRO_RESOLVE_BASE}/{urllib.parse.quote(path)}"
+            req = urllib.request.Request(url, headers={"User-Agent": "compuse-eval/1.0"})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                items = json.loads(resp.read().decode("utf-8"))
+            ann_cache.write_text(json.dumps(items), encoding="utf-8")
+        app_rows: list[dict[str, Any]] = []
+        for idx, item in enumerate(items):
+            img_size = item.get("img_size") or [1920, 1080]
+            w, h = int(img_size[0]), int(img_size[1])
+            bx = [float(v) for v in item["bbox"]]
+            norm_bbox = [bx[0] / w, bx[1] / h, bx[2] / w, bx[3] / h]
+            img_rel = str(item["img_filename"])
+            img_url = f"{PRO_RESOLVE_BASE}/images/{urllib.parse.quote(img_rel)}"
+            app_rows.append(
+                {
+                    "row_idx": idx,
+                    "file_name": img_rel,
+                    "image_url": img_url,
+                    "width": w,
+                    "height": h,
+                    "bbox": norm_bbox,
+                    "instruction": str(item["instruction"]).strip(),
+                    "data_type": str(item.get("ui_type", "unknown")),
+                    "data_source": str(item.get("platform", source)),
+                    "application": str(item.get("application", "unknown")),
+                }
+            )
+        if app_rows:
+            per_app.append(app_rows)
+
+    interleaved: list[dict[str, Any]] = []
+    max_len = max((len(a) for a in per_app), default=0)
+    seq = 0
+    for i in range(max_len):
+        for app_rows in per_app:
+            if i < len(app_rows):
+                row = dict(app_rows[i])
+                row["row_idx"] = seq
+                interleaved.append(row)
+                seq += 1
+    return interleaved[offset : offset + limit]
+
+
+def load_image(url: str, cache_dir: Path, retries: int = 3) -> Image.Image:
     img_dir = cache_dir / "images"
     img_dir.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
     cached = img_dir / f"{digest}.png"
     if cached.exists():
         return Image.open(cached).convert("RGB")
-    req = urllib.request.Request(url, headers={"User-Agent": "compuse-eval/1.0"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        raw = resp.read()
-    img = Image.open(io.BytesIO(raw)).convert("RGB")
-    img.save(cached, format="PNG")
-    return img
+    last_err: Exception | None = None
+    for attempt in range(retries + 1):
+        req = urllib.request.Request(url, headers={"User-Agent": "compuse-eval/1.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                raw = resp.read()
+            img = Image.open(io.BytesIO(raw)).convert("RGB")
+            img.save(cached, format="PNG")
+            return img
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError) as exc:
+            last_err = exc
+            if attempt < retries:
+                time.sleep(1.5 * (attempt + 1))
+    raise RuntimeError(f"image download failed after retries: {last_err}")
 
 
 def overlay_coordinate_grid(image: Image.Image) -> Image.Image:
@@ -122,7 +207,14 @@ def overlay_coordinate_grid(image: Image.Image) -> Image.Image:
     return Image.alpha_composite(base, overlay).convert("RGB")
 
 
-def image_to_data_url(image: Image.Image) -> str:
+def image_to_data_url(image: Image.Image, max_dim: int = 1920) -> str:
+    w, h = image.size
+    if max(w, h) > max_dim:
+        scale = max_dim / float(max(w, h))
+        image = image.resize(
+            (max(1, int(round(w * scale))), max(1, int(round(h * scale)))),
+            Image.Resampling.LANCZOS,
+        )
     buf = io.BytesIO()
     image.save(buf, format="PNG", optimize=True)
     encoded = base64.b64encode(buf.getvalue()).decode("ascii")
@@ -462,6 +554,7 @@ def summarize_results(
     mode: str,
     model: str,
     source: str,
+    benchmark: str = DATASET_NAME,
 ) -> dict[str, Any]:
     total = len(results)
     hits = sum(1 for r in results if r["hit"])
@@ -479,7 +572,7 @@ def summarize_results(
     total_prompt = sum(int(r["prompt_tokens"]) for r in results)
     total_completion = sum(int(r["completion_tokens"]) for r in results)
     return {
-        "benchmark": DATASET_NAME,
+        "benchmark": benchmark,
         "source": source,
         "mode": mode,
         "model": model,
@@ -497,7 +590,12 @@ def summarize_results(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="ScreenSpot-v2 public grounding benchmark")
+    parser = argparse.ArgumentParser(description="ScreenSpot public grounding benchmark")
+    parser.add_argument(
+        "--dataset",
+        choices=["screenspot-v2", "screenspot-pro"],
+        default="screenspot-v2",
+    )
     parser.add_argument("--source", default="windows")
     parser.add_argument("--limit", type=int, default=30)
     parser.add_argument("--offset", type=int, default=0)
@@ -521,7 +619,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     cache_dir = Path(args.cache_dir)
-    samples = fetch_hf_rows(args.source, args.limit, args.offset, cache_dir)
+    if args.dataset == "screenspot-pro":
+        benchmark_name = PRO_DATASET_NAME
+        samples = fetch_screenspot_pro_rows(args.source, args.limit, args.offset, cache_dir)
+    else:
+        benchmark_name = DATASET_NAME
+        samples = fetch_hf_rows(args.source, args.limit, args.offset, cache_dir)
     if not samples:
         print("error: no samples matched", file=sys.stderr)
         return 1
@@ -546,7 +649,7 @@ def main(argv: list[str] | None = None) -> int:
             results.append(future.result())
 
     results.sort(key=lambda r: r["row_idx"])
-    summary = summarize_results(results, args.mode, args.model, args.source)
+    summary = summarize_results(results, args.mode, args.model, args.source, benchmark_name)
     if args.out:
         out_path = Path(args.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)

@@ -100,6 +100,7 @@ PROVIDER OPTIONS:
   --provider anthropic|openai|deepseek|fireworks|ollama|vllm|oracle   (default anthropic)
   --model NAME   --effort low|medium|high|xhigh|max   --base-url URL
   --fallback-provider PROVIDER   --fallback-model NAME   (escalate from cheap primary to frontier fallback)
+  --vision-model NAME            (route vision/screenshot steps to a high-precision model; fireworks defaults to qwen4-max)
   Credentials: ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN, OPENAI_API_KEY, DEEPSEEK_API_KEY, FIREWORKS_API_KEY, VLLM_API_KEY.
 ";
 

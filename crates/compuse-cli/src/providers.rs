@@ -48,24 +48,57 @@ pub fn choose(arguments: &Arguments) -> Result<ProviderChoice, String> {
     } else {
         "anthropic"
     };
+    let selected_provider = arguments.value("provider").unwrap_or(default_provider);
+    let explicit_model = arguments.value("model").map(str::to_owned);
     let primary = build_one(
-        arguments.value("provider").unwrap_or(default_provider),
-        arguments.value("model").map(str::to_owned),
+        selected_provider,
+        explicit_model.clone(),
         arguments.value("base-url").map(str::to_owned),
         arguments.value("effort"),
     )?;
-    let Some(fallback_provider) = arguments.value("fallback-provider") else {
+    if let Some(fallback_provider) = arguments.value("fallback-provider") {
+        let fallback = build_one(
+            fallback_provider,
+            arguments.value("fallback-model").map(str::to_owned),
+            arguments.value("fallback-base-url").map(str::to_owned),
+            arguments.value("fallback-effort"),
+        )?;
+        let label = format!("{}->{}", primary.label, fallback.label);
+        let build_primary = primary.build;
+        let build_fallback = fallback.build;
+        return Ok(ProviderChoice {
+            label,
+            build: Box::new(move || {
+                Box::new(EscalatingPlanner::new(
+                    build_primary(),
+                    build_fallback(),
+                    EscalationPolicy::default(),
+                ))
+            }),
+        });
+    }
+    let vision_model = arguments
+        .value("vision-model")
+        .map(str::to_owned)
+        .or_else(|| {
+            if selected_provider == "fireworks" && explicit_model.is_none() {
+                Some("accounts/fireworks/models/qwen4-max".to_owned())
+            } else {
+                None
+            }
+        });
+    let Some(vision_model) = vision_model else {
         return Ok(primary);
     };
-    let fallback = build_one(
-        fallback_provider,
-        arguments.value("fallback-model").map(str::to_owned),
-        arguments.value("fallback-base-url").map(str::to_owned),
-        arguments.value("fallback-effort"),
+    let vision_fallback = build_one(
+        selected_provider,
+        Some(vision_model),
+        arguments.value("base-url").map(str::to_owned),
+        arguments.value("effort"),
     )?;
-    let label = format!("{}->{}", primary.label, fallback.label);
+    let label = format!("{}->{}", primary.label, vision_fallback.label);
     let build_primary = primary.build;
-    let build_fallback = fallback.build;
+    let build_fallback = vision_fallback.build;
     Ok(ProviderChoice {
         label,
         build: Box::new(move || {
