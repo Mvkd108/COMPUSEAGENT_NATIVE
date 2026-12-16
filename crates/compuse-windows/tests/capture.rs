@@ -68,3 +68,22 @@ fn blank_detector_and_downscaler_handle_bgra_buffers() {
     assert_eq!((w, h), (8, 8));
     assert_eq!(rgb.len(), 8 * 8 * 3);
 }
+
+#[test]
+fn crop_mapping_preserves_center_and_clamps_edges() {
+    let center = compuse_windows::capture::CropMapping::compute(3840, 2160, 500, 500, 0.28);
+    assert_eq!(center.map_local_to_global(500, 500), (500, 500));
+
+    let corner = compuse_windows::capture::CropMapping::compute(3840, 2160, 990, 10, 0.28);
+    assert_eq!(corner.x0 + corner.crop_w, 3840);
+    assert_eq!(corner.y0, 0);
+    assert_eq!(corner.map_local_to_global(1000, 0), (1000, 0));
+}
+
+#[test]
+fn tts_sanitizer_strips_markdown_and_caps_length() {
+    let cleaned = compuse_windows::tts::sanitize_speech("**Hello** `world`\n# Title  [ok]");
+    assert_eq!(cleaned, "Hello world Title ok");
+    let long = "a".repeat(500);
+    assert!(compuse_windows::tts::sanitize_speech(&long).len() <= 260);
+}

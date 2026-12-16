@@ -11,9 +11,13 @@ pub mod hud;
 #[cfg(windows)]
 pub mod overlay;
 #[cfg(windows)]
+pub mod panel;
+#[cfg(windows)]
 pub mod pill;
 #[cfg(windows)]
 pub mod tray;
+#[cfg(windows)]
+pub mod tts;
 #[cfg(windows)]
 mod uia;
 #[cfg(windows)]

@@ -9,9 +9,7 @@ const FIREWORKS_AUDIO_URL: &str =
 
 #[cfg(windows)]
 pub fn transcribe_wav_fireworks(wav_bytes: &[u8]) -> Result<String, String> {
-    let key = std::env::var("FIREWORKS_API_KEY")
-        .ok()
-        .filter(|v| !v.trim().is_empty())
+    let key = crate::config::stored_key("FIREWORKS_API_KEY")
         .ok_or("set FIREWORKS_API_KEY for Fireworks Whisper voice transcription")?;
     let boundary = "----CompuseAudioBoundary7MA4YWxkTrZu0gW";
     let mut body = Vec::with_capacity(wav_bytes.len() + 512);
@@ -86,8 +84,9 @@ pub fn run_voice(arguments: &Arguments) -> Result<(), String> {
     }
     let active_app = compuse_windows::desktop::list_windows()
         .into_iter()
-        .find(|win| win.is_foreground)
+        .find(|win| win.is_foreground && !win.image_name.eq_ignore_ascii_case("compuse.exe"))
         .map(|win| win.image_name);
+    compuse_windows::tts::speak_async(&format!("On it. {transcript}"));
     crate::watch::dispatch_hud_input(&transcript, active_app);
     Ok(())
 }

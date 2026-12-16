@@ -32,6 +32,116 @@ impl CapturedFrame {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CropMapping {
+    pub x0: u32,
+    pub y0: u32,
+    pub crop_w: u32,
+    pub crop_h: u32,
+    pub src_w: u32,
+    pub src_h: u32,
+}
+
+impl CropMapping {
+    pub fn compute(src_w: u32, src_h: u32, cx_norm: u16, cy_norm: u16, crop_frac: f32) -> Self {
+        let frac = crop_frac.clamp(0.15, 0.85);
+        let crop_w = ((src_w as f32 * frac).round() as u32).clamp(64.min(src_w), src_w);
+        let crop_h = ((src_h as f32 * frac).round() as u32).clamp(64.min(src_h), src_h);
+        let cx = ((src_w as f32) * (f32::from(cx_norm.min(1000)) / 1000.0)).round() as u32;
+        let cy = ((src_h as f32) * (f32::from(cy_norm.min(1000)) / 1000.0)).round() as u32;
+        let x0 = cx
+            .saturating_sub(crop_w / 2)
+            .min(src_w.saturating_sub(crop_w));
+        let y0 = cy
+            .saturating_sub(crop_h / 2)
+            .min(src_h.saturating_sub(crop_h));
+        Self {
+            x0,
+            y0,
+            crop_w,
+            crop_h,
+            src_w,
+            src_h,
+        }
+    }
+
+    pub fn map_local_to_global(&self, rx_norm: u16, ry_norm: u16) -> (u16, u16) {
+        if self.src_w == 0 || self.src_h == 0 {
+            return (rx_norm.min(1000), ry_norm.min(1000));
+        }
+        let gx = (self.x0 as f64 + (f64::from(rx_norm.min(1000)) / 1000.0) * (self.crop_w as f64))
+            / (self.src_w as f64);
+        let gy = (self.y0 as f64 + (f64::from(ry_norm.min(1000)) / 1000.0) * (self.crop_h as f64))
+            / (self.src_h as f64);
+        (
+            (gx * 1000.0).round().clamp(0.0, 1000.0) as u16,
+            (gy * 1000.0).round().clamp(0.0, 1000.0) as u16,
+        )
+    }
+}
+
+pub fn crop_bgra_to_rgb(bgra: &[u8], mapping: CropMapping) -> Vec<u8> {
+    let cw = mapping.crop_w as usize;
+    let ch = mapping.crop_h as usize;
+    let sw = mapping.src_w as usize;
+    let x0 = mapping.x0 as usize;
+    let y0 = mapping.y0 as usize;
+    let mut rgb = vec![0u8; cw * ch * 3];
+    for dy in 0..ch {
+        let sy = y0 + dy;
+        for dx in 0..cw {
+            let sx = x0 + dx;
+            let src = (sy * sw + sx) * 4;
+            let dst = (dy * cw + dx) * 3;
+            if src + 2 < bgra.len() {
+                rgb[dst] = bgra[src + 2];
+                rgb[dst + 1] = bgra[src + 1];
+                rgb[dst + 2] = bgra[src];
+            }
+        }
+    }
+    rgb
+}
+
+pub fn crop_window_region_png(
+    hwnd_raw: isize,
+    cx_norm: u16,
+    cy_norm: u16,
+    crop_frac: f32,
+) -> io::Result<(CapturedFrame, CropMapping)> {
+    let hwnd = HWND(hwnd_raw as *mut c_void);
+    if unsafe { IsIconic(hwnd) }.as_bool() {
+        return Err(io::Error::other("cannot capture a minimized window"));
+    }
+    let mut rect = RECT::default();
+    unsafe { GetWindowRect(hwnd, &mut rect) }
+        .map_err(|error| io::Error::other(format!("GetWindowRect failed: {error}")))?;
+    let src_w = u32::try_from(rect.right - rect.left).unwrap_or(0);
+    let src_h = u32::try_from(rect.bottom - rect.top).unwrap_or(0);
+    if src_w == 0 || src_h == 0 {
+        return Err(io::Error::other("window has zero visible area"));
+    }
+    let bgra = capture_print_window(hwnd, src_w, src_h)
+        .filter(|buf| !is_blank_bgra(buf, src_w, src_h))
+        .or_else(|| capture_screen_rect(rect.left, rect.top, src_w, src_h))
+        .ok_or_else(|| io::Error::other("window capture returned empty pixels"))?;
+    let mapping = CropMapping::compute(src_w, src_h, cx_norm, cy_norm, crop_frac);
+    let rgb = crop_bgra_to_rgb(&bgra, mapping);
+    let png_bytes = encode_rgb_png(mapping.crop_w, mapping.crop_h, &rgb);
+    Ok((
+        CapturedFrame {
+            width: mapping.crop_w,
+            height: mapping.crop_h,
+            origin_x: rect.left + mapping.x0 as i32,
+            origin_y: rect.top + mapping.y0 as i32,
+            source_width: src_w,
+            source_height: src_h,
+            png_bytes,
+        },
+        mapping,
+    ))
+}
+
 pub fn capture_window_png(hwnd_raw: isize, max_width: Option<u32>) -> io::Result<CapturedFrame> {
     capture_window_png_inner(hwnd_raw, max_width, false)
 }

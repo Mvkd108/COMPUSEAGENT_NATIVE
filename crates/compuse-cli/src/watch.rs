@@ -529,6 +529,7 @@ pub fn dispatch_hud_input(raw: &str, active_app: Option<String>) {
                     Err(error) => format!("Failed to start vision: {error}"),
                 };
                 let _ = crate::notify::send_notification("Compuse Vision", &message);
+                compuse_windows::tts::speak_async(&message);
             });
         }
         crate::mode::ExecutionMode::Background | crate::mode::ExecutionMode::Foreground => {
@@ -577,44 +578,241 @@ fn spawn_voice_command() {
 }
 
 #[cfg(windows)]
+fn dispatch_panel_input(
+    raw: &str,
+    active_app: Option<String>,
+    panel: &Arc<compuse_windows::panel::CompanionPanel>,
+) {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    panel.append_line("You", trimmed);
+    if trimmed.eq_ignore_ascii_case("setup") || trimmed.eq_ignore_ascii_case("key") {
+        prompt_and_save_api_key();
+        panel.append_line("Compuse", "Opened API key setup (DPAPI encrypted).");
+        return;
+    }
+    if trimmed.eq_ignore_ascii_case("commitments") || trimmed.eq_ignore_ascii_case("queue") {
+        let summary = format_open_commitments_summary();
+        panel.append_line("Commitments", &summary);
+        return;
+    }
+    if let Some(rest) = trimmed
+        .strip_prefix("do:")
+        .or_else(|| trimmed.strip_prefix("delegate:"))
+        && let Ok(index) = rest.trim().parse::<usize>()
+    {
+        panel.set_status("Delegating commitment...");
+        panel.append_line("Compuse", &format!("Delegating commitment #{index}..."));
+        delegate_open_commitment(index);
+        panel.set_status("Ready");
+        return;
+    }
+    let Some((explicit_app, body)) = compuse_windows::hud::parse_command(trimmed) else {
+        return;
+    };
+    let target_is_fg = match (&explicit_app, &active_app) {
+        (Some(exp), Some(act)) => Some(exp.eq_ignore_ascii_case(act)),
+        (Some(_), None) => Some(false),
+        (None, Some(_)) => Some(true),
+        (None, None) => None,
+    };
+    let mode = crate::mode::select_mode(None, trimmed, target_is_fg)
+        .unwrap_or(crate::mode::ExecutionMode::Foreground);
+    let target_app = explicit_app.or(active_app);
+    let panel_bg = Arc::clone(panel);
+
+    match mode {
+        crate::mode::ExecutionMode::Point => {
+            let query = trimmed
+                .strip_prefix("point:")
+                .map(str::trim)
+                .unwrap_or(trimmed)
+                .to_owned();
+            panel_bg.set_status("Highlighting element...");
+            std::thread::spawn(move || {
+                if let Ok(exe) = std::env::current_exe() {
+                    let mut cmd = std::process::Command::new(exe);
+                    cmd.arg("point");
+                    if let Some(app) = &target_app {
+                        cmd.args(["--app", app]);
+                    }
+                    cmd.arg(&query);
+                    let reply = match cmd.output() {
+                        Ok(out) if out.status.success() => {
+                            let s = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+                            if s.is_empty() {
+                                format!("Highlighted: {query}")
+                            } else {
+                                s
+                            }
+                        }
+                        Ok(out) => String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+                        Err(error) => format!("Point failed: {error}"),
+                    };
+                    panel_bg.append_line("Compuse", &reply);
+                }
+                panel_bg.set_status("Ready");
+            });
+        }
+        crate::mode::ExecutionMode::Vision => {
+            let question = trimmed
+                .strip_prefix('?')
+                .or_else(|| trimmed.strip_prefix("see:"))
+                .or_else(|| trimmed.strip_prefix("find:"))
+                .map(str::trim)
+                .unwrap_or(trimmed)
+                .to_owned();
+            panel_bg.set_status("Looking at screen...");
+            std::thread::spawn(move || {
+                let message = match std::env::current_exe() {
+                    Ok(exe) => {
+                        let mut cmd = std::process::Command::new(exe);
+                        cmd.arg("see");
+                        if let Some(app) = &target_app {
+                            cmd.args(["--app", app]);
+                        }
+                        cmd.arg(&question);
+                        match cmd.output() {
+                            Ok(out) if out.status.success() => {
+                                let answer = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+                                if answer.is_empty() {
+                                    "No visual answer returned.".to_owned()
+                                } else {
+                                    answer
+                                }
+                            }
+                            Ok(out) => format!(
+                                "Vision failed: {}",
+                                String::from_utf8_lossy(&out.stderr).trim()
+                            ),
+                            Err(error) => format!("Failed to start vision: {error}"),
+                        }
+                    }
+                    Err(error) => format!("Failed to locate compuse: {error}"),
+                };
+                panel_bg.append_line("Vision", &message);
+                panel_bg.set_status("Ready");
+                compuse_windows::tts::speak_async(&message);
+            });
+        }
+        crate::mode::ExecutionMode::Background | crate::mode::ExecutionMode::Foreground => {
+            let mode_arg = mode.as_str().to_owned();
+            let Some(app) = target_app else {
+                panel.append_line(
+                    "Compuse",
+                    "Prefix with app.exe: task (no target window detected).",
+                );
+                return;
+            };
+            panel_bg.set_status(&format!("Running ({mode_arg}) on {app}..."));
+            panel_bg.append_line("Compuse", &format!("Running ({mode_arg}) on {app}: {body}"));
+            std::thread::spawn(move || {
+                let outcome = match std::env::current_exe() {
+                    Ok(exe) => {
+                        let mut cmd = std::process::Command::new(exe);
+                        cmd.args(["run", "--app", &app, "--mode", &mode_arg, "--gui-confirm"]);
+                        if let Some(dir) = data_directory() {
+                            cmd.arg("--memory").arg(dir.join("memory.json"));
+                        }
+                        cmd.arg(&body);
+                        match cmd.output() {
+                            Ok(out) if out.status.success() => format!("Done on {app}: {body}"),
+                            Ok(out) => {
+                                let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+                                if err.is_empty() {
+                                    format!("Stopped on {app}: {body}")
+                                } else {
+                                    format!("Stopped on {app}: {err}")
+                                }
+                            }
+                            Err(error) => format!("Failed to start: {error}"),
+                        }
+                    }
+                    Err(error) => format!("Failed to locate compuse: {error}"),
+                };
+                panel_bg.append_line("Compuse", &outcome);
+                panel_bg.set_status("Ready");
+                compuse_windows::tts::speak_async(&outcome);
+            });
+        }
+    }
+}
+
+#[cfg(windows)]
+fn foreground_non_compuse_app() -> Option<String> {
+    compuse_windows::desktop::list_windows()
+        .into_iter()
+        .find(|win| win.is_foreground && !win.image_name.eq_ignore_ascii_case("compuse.exe"))
+        .map(|win| win.image_name)
+}
+
+#[cfg(windows)]
 pub fn run_tray_daemon() -> Result<(), String> {
     let (handle, rx) =
-        compuse_windows::tray::TrayHandle::start("Compuse — Ctrl+Alt+Space (task or ? vision)")
+        compuse_windows::tray::TrayHandle::start("Compuse — Ctrl+Alt+Space (Companion Panel)")
             .map_err(|error| format!("could not start Windows tray icon: {error}"))?;
+    let (panel_raw, panel_rx) = compuse_windows::panel::CompanionPanel::start()
+        .map_err(|error| format!("could not start Companion Panel: {error}"))?;
+    let panel = Arc::new(panel_raw);
     let stopped = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stopped);
     let _ = ctrlc::set_handler(move || flag.store(true, Ordering::SeqCst));
     let _ = crate::notify::send_notification(
         "Compuse Ready",
-        "Ctrl+Alt+Space: run a task, ? vision, or do:1 to delegate a commitment.",
+        "Ctrl+Alt+Space: open Companion Panel | Ctrl+Alt+V: voice talk-back.",
     );
     if !crate::config::has_any_api_key() {
         prompt_and_save_api_key();
     }
+    let mut last_active_app: Option<String> = foreground_non_compuse_app();
     while !stopped.load(Ordering::SeqCst) {
-        match rx.recv_timeout(Duration::from_millis(250)) {
-            Ok(compuse_windows::tray::TrayEvent::PromptCommand) => {
-                let active_app = compuse_windows::desktop::list_windows()
-                    .into_iter()
-                    .find(|win| win.is_foreground)
-                    .map(|win| win.image_name);
-                if let Ok(Some(raw)) = compuse_windows::hud::prompt_command(
-                    "Compuse — task, app.exe: task, or ? visual question",
-                ) {
-                    dispatch_hud_input(&raw, active_app);
+        while let Ok(event) = panel_rx.try_recv() {
+            match event {
+                compuse_windows::panel::PanelEvent::Submit(text) => {
+                    let target = foreground_non_compuse_app().or_else(|| last_active_app.clone());
+                    dispatch_panel_input(&text, target, &panel);
                 }
+                compuse_windows::panel::PanelEvent::Voice => {
+                    panel.set_status("Listening...");
+                    panel.append_line("Compuse", "Listening (auto-stops on silence)...");
+                    spawn_voice_command();
+                }
+                compuse_windows::panel::PanelEvent::SeeScreen => {
+                    let target = foreground_non_compuse_app().or_else(|| last_active_app.clone());
+                    dispatch_panel_input("? describe what is on this screen", target, &panel);
+                }
+                compuse_windows::panel::PanelEvent::Commitments => {
+                    let summary = format_open_commitments_summary();
+                    panel.append_line("Commitments", &summary);
+                }
+                compuse_windows::panel::PanelEvent::ConfigureKey => {
+                    prompt_and_save_api_key();
+                }
+            }
+        }
+        match rx.recv_timeout(Duration::from_millis(120)) {
+            Ok(compuse_windows::tray::TrayEvent::PromptCommand) => {
+                if let Some(app) = foreground_non_compuse_app() {
+                    last_active_app = Some(app);
+                }
+                panel.toggle();
             }
             Ok(compuse_windows::tray::TrayEvent::ShowStatus) => {
                 let summary = format_open_commitments_summary();
+                panel.append_line("Status", &summary);
+                panel.show();
                 let _ = crate::notify::send_notification("Compuse", &summary);
             }
             Ok(compuse_windows::tray::TrayEvent::TogglePause) => {
                 let _ = crate::notify::send_notification(
                     "Compuse",
-                    "Tray launcher active (start `compuse companion watch --tray` to toggle screen watching).",
+                    "Tray companion active (start `compuse companion watch --tray` to toggle screen watching).",
                 );
             }
             Ok(compuse_windows::tray::TrayEvent::VoiceCommand) => {
+                panel.set_status("Listening...");
                 spawn_voice_command();
             }
             Ok(compuse_windows::tray::TrayEvent::ConfigureKey) => {
