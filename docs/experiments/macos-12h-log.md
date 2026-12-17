@@ -177,3 +177,11 @@ Apple's macOS SDK defines `AXStaticText` and `AXTextField` as separate roles and
 PR #4 Ubuntu job `154622908496` attached to Chrome but failed on the navigation fixture's first `navigate()` with `Socket("IO error: Resource temporarily unavailable (os error 11)")`. The startup retry introduced in `edfcafb` also reduced the attached WebSocket read and write timeouts from ten seconds to one: `BrowserBackend::connect` passes the same timeout to the DevTools discovery request and to `Connection::open`. Restore the old command budget without changing product defaults or dropping the startup readiness checks. The failing navigation test passed with the one-second budget locally; the exact slow DevTools command in CI was not instrumented.
 
 **Milestone commit.** `Restore the Chrome live fixture command timeout`.
+
+## Voice and interactive-control review
+
+Payment and credential cues remain protected for interactive controls, including combo boxes, pop-up buttons, radio groups, and steppers. Plain read-only labels remain eligible for capture. A separate Chrome fixture for card summaries exposed duplicate editable AX copies; do not consider read-only payment-summary filtering qualified.
+
+Whisper now selects automatic language detection from the loaded model's multilingual capability, not its filename. For English-only models it retains the existing English default. `whisper-rs` 0.16.0 accepts a null language to detect then transcribe; its underlying `detect_language` flag returns after detection instead.
+
+The live BlackHole fixture matched synthesized French with tiny in **340.44 ms** and English with tiny.en in **216.63 ms** (cold load and recognition, excluding capture).

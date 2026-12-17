@@ -34,6 +34,9 @@ pub fn transcribe(recording: &Recording, model: &Path) -> Result<String, String>
         .map_err(|_| "Could not load the local Whisper model.".to_owned())?;
     let mut state = context.create_state().map_err(|error| error.to_string())?;
     let mut options = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+    if context.is_multilingual() {
+        options.set_language(None);
+    }
     options.set_print_special(false);
     options.set_print_progress(false);
     options.set_print_realtime(false);
@@ -98,7 +101,9 @@ mod tests {
         assert!(playback.unwrap().wait().unwrap().success());
         let start = Instant::now();
         let transcript = transcribe_configured(&recording).unwrap();
-        assert!(transcript.to_ascii_lowercase().contains("quick brown fox"));
+        let expected = std::env::var("COMPUSE_LOOPBACK_EXPECTED")
+            .unwrap_or_else(|_| "quick brown fox".to_owned());
+        assert!(transcript.to_lowercase().contains(&expected));
         println!(
             "Local Whisper model load and recognition ms: {:.2}",
             start.elapsed().as_secs_f64() * 1000.
