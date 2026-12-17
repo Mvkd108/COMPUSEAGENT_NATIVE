@@ -33,8 +33,15 @@ pub fn transcribe(recording: &Recording, model: &Path) -> Result<String, String>
     let context = WhisperContext::new_with_params(model, config)
         .map_err(|_| "Could not load the local Whisper model.".to_owned())?;
     let mut state = context.create_state().map_err(|error| error.to_string())?;
+    state
+        .full(decode_options(context.is_multilingual()), &samples)
+        .map_err(|error| error.to_string())?;
+    transcript(&state)
+}
+
+fn decode_options(multilingual: bool) -> FullParams<'static, 'static> {
     let mut options = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-    if context.is_multilingual() {
+    if multilingual {
         options.set_language(None);
     }
     options.set_print_special(false);
@@ -43,9 +50,10 @@ pub fn transcribe(recording: &Recording, model: &Path) -> Result<String, String>
     options.set_print_timestamps(false);
     options.set_no_timestamps(true);
     options.set_no_context(true);
-    state
-        .full(options, &samples)
-        .map_err(|error| error.to_string())?;
+    options
+}
+
+fn transcript(state: &whisper_rs::WhisperState) -> Result<String, String> {
     let text = state
         .as_iter()
         .map(|segment| segment.to_str_lossy().map(|s| s.into_owned()))
@@ -83,6 +91,59 @@ mod tests {
             transcribe(&silent, Path::new("unused")).unwrap_err(),
             "No speech detected."
         );
+    }
+
+    #[test]
+    #[ignore = "requires the English fixture clip converted to f32le PCM at 16 kHz and a local Whisper model"]
+    fn whisper_decode_thread_probe() {
+        let clip = std::env::var_os("COMPUSE_WHISPER_PCM").unwrap();
+        let bytes = std::fs::read(clip).unwrap();
+        assert!(!bytes.is_empty() && bytes.len().is_multiple_of(4));
+        let samples: Vec<f32> = bytes
+            .chunks_exact(4)
+            .map(|sample| f32::from_le_bytes(sample.try_into().unwrap()))
+            .collect();
+        let model = std::env::var_os("COMPUSE_WHISPER_MODEL").unwrap();
+        whisper_rs::install_logging_hooks();
+        let mut config = WhisperContextParameters::default();
+        config.use_gpu(false);
+        let context = WhisperContext::new_with_params(Path::new(&model), config).unwrap();
+        let configurations = [None, Some(2), Some(8)];
+        let mut times = [const { Vec::new() }; 3];
+        for trial in 0..5 {
+            for offset in 0..configurations.len() {
+                let slot = (trial + offset) % configurations.len();
+                let mut state = context.create_state().unwrap();
+                let mut options = decode_options(context.is_multilingual());
+                if let Some(threads) = configurations[slot] {
+                    options.set_n_threads(threads);
+                }
+                let start = Instant::now();
+                state.full(options, &samples).unwrap();
+                times[slot].push(start.elapsed().as_secs_f64() * 1000.);
+                let words = transcript(&state).unwrap().to_ascii_lowercase();
+                let words: Vec<_> = words
+                    .split(|ch: char| !ch.is_alphanumeric())
+                    .filter(|word| !word.is_empty())
+                    .collect();
+                assert!(
+                    words
+                        == [
+                            "the", "quick", "brown", "fox", "jumps", "over", "the", "lazy", "dog"
+                        ],
+                    "unexpected fixture words for threads={:?}, trial={trial}",
+                    configurations[slot]
+                );
+            }
+        }
+        for (threads, timings) in configurations.into_iter().zip(&times) {
+            let mut sorted = timings.clone();
+            sorted.sort_by(f64::total_cmp);
+            println!(
+                "threads={threads:?} decode_ms={timings:.2?} median_ms={:.2} correct=5/5",
+                sorted[2]
+            );
+        }
     }
 
     #[test]

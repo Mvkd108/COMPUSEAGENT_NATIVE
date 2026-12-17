@@ -327,3 +327,15 @@ Keep the candidate: p95 improved in each adjacent pair and median run p95 fell *
 After RMS onset, use a lower release threshold (5% of peak RMS, bounded to 0.002–0.005) while retaining the same silence duration, speech guard, and cap. A unit test supplies 150 ms at 0.1 RMS followed by 800 ms at 0.008 RMS; the detector must remain active until the next 600 ms of silence.
 
 The same Command–Option–V probe, BlackHole clip, and local `tiny.en` model yielded **3,698.63 / 3,621.28 / 3,619.96 / 3,615.55 / 3,626.33 ms**, median **3,621.28 ms**, correct **5/5**. This remains **633.53 ms (14.9%)** below the fixed-window median. The 12.06 ms difference from the first endpoint build is not an independent win; the purpose is preserving quiet speech. The live clip was unchanged, and quiet continuation was tested synthetically, not with a physical microphone.
+
+## Whisper decode only: CPU thread tuning
+
+On the 12-core virtual M4 Pro, converted the same 2.51 s synthesized loopback clip to 16 kHz mono float PCM and fed identical samples to every run. The timer surrounds only Whisper `state.full` (encoder and decoder inference), excluding recording, conversion, model load, state creation, and transcript extraction. Rotated trial order and checked the complete expected word sequence, ignoring punctuation and case. An initial recapture-based probe did not pass the exact transcript assertion; the decode-only experiment deliberately uses identical file-decoded input instead of adding live audio variability.
+
+| Threads | Five trials (ms) | Median (ms) | Correct |
+|---|---|---:|---:|
+| Default (4) | 125.99 / 133.00 / 134.92 / 118.22 / 126.19 | 126.19 | 5/5 |
+| 2 | 186.01 / 180.45 / 180.82 / 184.02 / 184.21 | 184.02 | 5/5 |
+| 8 | 133.37 / 119.51 / 151.75 / 137.35 / 130.36 | 133.37 | 5/5 |
+
+Keep default threading. These five repetitions test consistency on one clip, not general accuracy. The probe can be repeated after converting the AIFF with `ffmpeg -i "$clip" -ac 1 -ar 16000 -f f32le "$pcm"`: set `COMPUSE_WHISPER_PCM` to the PCM file and `COMPUSE_WHISPER_MODEL` to local `tiny.en`, then run `cargo test -p compuse-macos --locked --lib whisper_decode_thread_probe -- --ignored --nocapture`.
