@@ -284,3 +284,16 @@ Three interleaved VS Code → Finder trials per request. Measure the time until 
 The isolated AX request probe saw Finder foreground in all three runs; one immediate post-request snapshot did not meet its additional (>5 elements and foreground) assertion. A separate cooperating foreground AppKit fixture → Finder (not VS Code) verified 3/3 both ways: median foreground latency **29.02 ms** with the default request and **25.04 ms** with yield followed by cooperative activation. The CLI does not own the foreground source app, so the yield result is not an applicable alternative.
 
 Adopt the AX request only for app switches, with a 50 ms foreground check and the existing AppKit fallback. In the full native/Electron backend fixture all three switches verified Finder's foreground PID and AX identity and rejected stale handles. Previous full-path dispatch **1,025.25 / 1,018.75 / 1,027.44 ms** became **6.40 / 9.49 / 6.70 ms**; foreground plus AX total **1,095.33 / 1,096.80 / 1,106.30 ms** became **91.55 / 109.62 / 93.16 ms**. The three trials are not a population p95 and the fallback was not forced live.
+
+## Voice hotkey to first offline transcript
+
+Question: can the tray show the same transcript sooner without shortening the four-second recording? The `whisper-rs` 0.16.0 sources `whisper_ctx.rs` and `whisper_ctx_wrapper.rs` separate model creation from decoding and permit moving the context between threads. Prototype loading the configured model on a worker after the first CPAL block and joining it before recognition. This keeps the same PCM, model, decoder and on-demand lifetime. An always-warm model would trade latency for persistent memory; silence-based endpointing could remove hundreds of milliseconds on short utterances but could also cut off a mid-sentence pause. Neither was tested here.
+
+Post the real Command–Option–V chord and play the same 2.51 s synthesized clip 250 ms later into BlackHole 2ch (virtual loopback, not a physical microphone). Time from event posting until the tray sets its result label on the AppKit main queue, using a temporary probe that records timestamps and checks that the phrase was recognized, not the transcript itself. Use the same local `tiny.en` model and foreground Calculator for both builds.
+
+| Build | Hotkey to transcript, five trials | Median | Expected phrase |
+|---|---|---:|---:|
+| Sequential model load | 4,392.04 / 4,252.51 / 4,256.83 / 4,272.67 / 4,235.33 ms | 4,256.83 ms | 5/5 |
+| Load during recording | 4,296.23 / 4,222.97 / 4,229.74 / 4,228.24 / 4,243.97 ms | 4,229.74 ms | 5/5 |
+
+Median savings were **27.09 ms (0.64%)** in sequential trial groups; this small result does not justify another worker and overlapping memory allocations. Keep the product path unchanged. The dominant latency is the fixed four-second recording, not key delivery (2.26–7.12 ms in these runs). The probe measures label update, not pixel presentation, and one synthetic clip does not qualify natural speech or pauses.
