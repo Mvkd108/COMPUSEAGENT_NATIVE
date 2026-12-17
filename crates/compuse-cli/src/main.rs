@@ -140,6 +140,15 @@ impl Confirmer for TerminalConfirmer {
             }
             return compuse_windows::desktop::confirm_dialog("Compuse — Confirm Action", &prompt);
         }
+        #[cfg(target_os = "macos")]
+        if self.gui && request.risk == compuse_agent::Risk::Credential {
+            return !self.cancelled.load(Ordering::SeqCst)
+                && compuse_macos::handoff::execute_login_handoff(
+                    request.application,
+                    request.command.kind(),
+                )
+                && !self.cancelled.load(Ordering::SeqCst);
+        }
         let _ = self.gui;
         eprint!(
             "\nConfirm {} action in {}: {}{}{}? [y/N] ",

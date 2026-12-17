@@ -12,6 +12,8 @@ For input, use AX semantic actions by default. Gate coordinate input to the curr
 
 Run Job Watches on a tray worker pinned to the application in front when the user submits the watch. Match case-insensitively against AX window titles and the existing filtered snapshot without involving the model. Poll as on Windows rather than depending on unsupported AX notifications or spawning a snapshot process each time.
 
+For GUI credential confirmation, use native Login Handoff. The user operates their own password manager or signs in directly. Do not inject a password-manager shortcut or handle credentials. Cancel by default and explain that returning and selecting Continue approves the pending action; backend sensitive-field guards still apply.
+
 Keep Control–Option–Space for the drawer. Command–Option–Space opened Finder Search and stole focus in live tests with both shared and exclusive Carbon registration. Do not change the user's system shortcut or install a global keyboard monitor to suppress Finder. Use an independent Command–Option–V registration for voice, with the menu item available if registration fails. Apple documents Command–Option–V for app-local operations such as Finder's move and Paste Style; test for system activation separately from conflicts inside those apps.
 
 When a user approves a key or pointer action, permit activation of the attached application before dispatch. Poll the foreground PID through the Process Manager to verify activation and keep the normal focus and hit checks. Unconfirmed dispatch does not activate applications. This avoids relying on cached AppKit focus while the CLI blocks for input or on the return value of an asynchronous activation request.

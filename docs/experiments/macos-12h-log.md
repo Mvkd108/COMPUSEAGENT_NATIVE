@@ -115,3 +115,9 @@ The same-machine synthetic two-step harness reported **143.92 → 170.50 µs** p
 The tray accepts `watch: <text>` and the Windows alias `wait: <text>`. It polls the application that was in front at submission, using case-insensitive window-title and filtered AX matching. The Windows cadence is 1.5 seconds for up to ten minutes. A live Calculator watch showed `Detected "Calculator"!` in the drawer while Calculator remained frontmost. This checked the title match and drawer update, not notification visibility or speech playback.
 
 **Milestone commit.** `Add macOS companion Job Watches`.
+
+## Login Handoff
+
+The macOS CLI uses a native alert for credential confirmation with `--gui-confirm`. A local probe rendered the three choices, selected manual sign-in, switched back to Calculator, and returned `approved=true` only after Continue. No credential field or password manager was used. The user operates their own password manager rather than Compuse injecting an assumed browser-extension shortcut.
+
+**Milestone commit.** `Add native macOS Login Handoff`.
