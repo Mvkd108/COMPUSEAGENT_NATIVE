@@ -234,3 +234,19 @@ Apple's [NSRunningApplication.activate(from:options:)](https://developer.apple.c
 Review follow-up: date placeholders and numeric date components no longer count as expiry qualifiers. An abbreviated card number is exempt only when the card has a known non-payment qualifier and no explicit payment cue. The same Chrome fixture checked that an editable membership card number remains watchable and capturable while an expiration field with `MM/YYYY` is withheld.
 
 A format is not itself evidence of expiry: require an expiry term (including “valid thru” or “good thru”) or payment context. Live Chrome permitted an editable `Date (DD/MM/YYYY)` and withheld `Exp. MM/YY` and `Expiration date (MM/YYYY)`.
+
+## ScreenSpot-Pro: reason about control edges before choosing a point
+
+[Research](../research/hybrid-visual-grounding.md): dense interfaces put small controls inside much larger toolbars and panels. Test a one-call raw prompt variant, without a grid, crop, coordinate format change, or extra request. Append to the harness system prompt:
+
+> Identify the smallest visible interactive control matching the requested label or icon, not its surrounding panel or toolbar. Estimate its left, right, top, and bottom edges before returning the midpoint; for repeated icons use nearby labels or layout named by the instruction to disambiguate.
+
+Use `scripts/screenspot_eval.py --dataset screenspot-pro --source macos --mode raw --limit 120 --workers 2` and the same Fireworks model as before. Repeat both modes concurrently on the first 120 rows and then on the disjoint 120-row holdout (`--offset 120`); each pair used identical row IDs and all responses parsed. Concurrent evaluation needed a prewarmed image cache after the initial holdout attempts raced on incomplete cache files. No program changes were required to recover.
+
+| Pair | Raw accuracy | Edge prompt accuracy | Gains / losses | p50 raw → edge | Prompt tokens raw → edge |
+|---|---:|---:|---:|---:|---:|
+| Original 120 rows, historical raw | 52/120 (43.33%) | 53/120 (44.17%) | 11 / 10 | 2,933.4 → 1,481.7 ms | 131,225 → 137,585 |
+| Same 120 rows, concurrent repeat | 46/120 (38.33%) | 50/120 (41.67%) | 11 / 7 | 1,562.8 → 1,601.2 ms | 131,225 → 137,585 |
+| Next 120 rows, concurrent holdout | 45/120 (37.50%) | 47/120 (39.17%) | 7 / 5 | 1,587.7 → 1,621.7 ms | 131,162 → 137,522 |
+
+Exact two-sided paired McNemar p-values were **1.000 / 0.481 / 0.774**. Every point estimate favored the edge prompt, but the small gain was not decisive: on the first 120 rows raw itself varied by six hits, the holdout gained only two, and the prompt adds 53 tokens per request with no latency gain in the concurrent comparisons. Keep raw unchanged. The first latency comparison is not a controlled speed measurement.
