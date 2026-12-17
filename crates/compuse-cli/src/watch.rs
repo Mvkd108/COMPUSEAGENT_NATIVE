@@ -938,6 +938,37 @@ pub fn run_tray_daemon() -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
+fn mac_job_watch(needle: &str, timeout: Duration, poll: Duration) -> Result<String, String> {
+    use compuse_agent::Backend;
+
+    if needle.is_empty() {
+        return Err("Enter text after watch:.".to_owned());
+    }
+    let mut backend = compuse_macos::MacBackend::attach_frontmost()
+        .map_err(|error| format!("Cannot watch the front app: {error}"))?;
+    let folded = needle.to_lowercase();
+    let matches = |text: &str| text.to_lowercase().contains(&folded);
+    let deadline = Instant::now() + timeout;
+    loop {
+        if backend.window_titles().iter().any(|title| matches(title))
+            || backend.snapshot().is_ok_and(|snapshot| {
+                snapshot.elements.iter().any(|element| {
+                    !element.is_password
+                        && (matches(&element.name) || element.value.as_deref().is_some_and(matches))
+                })
+            })
+        {
+            return Ok(format!("Detected \"{needle}\"!"));
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(format!("Timed out waiting for \"{needle}\"."));
+        }
+        std::thread::sleep(poll.min(remaining));
+    }
+}
+
+#[cfg(target_os = "macos")]
 pub fn run_tray_daemon() -> Result<(), String> {
     if !crate::config::has_any_api_key() {
         eprintln!(
@@ -948,6 +979,18 @@ pub fn run_tray_daemon() -> Result<(), String> {
         eprintln!("Grant Screen Recording access in System Settings, then restart compuse tray.");
     }
     compuse_macos::panel::run(|question| {
+        if let Some(needle) = compuse_macos::panel::job_watch_query(&question) {
+            let result = mac_job_watch(
+                needle,
+                Duration::from_secs(600),
+                Duration::from_millis(1500),
+            );
+            if let Ok(message) = &result {
+                let _ = crate::notify::send_notification("Compuse Watch", message);
+                let _ = compuse_macos::tts::speak(message);
+            }
+            return result;
+        }
         crate::vision::ask_mac_window(
             &Arguments {
                 command: "see".to_owned(),

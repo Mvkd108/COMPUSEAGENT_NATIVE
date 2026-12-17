@@ -1,5 +1,7 @@
 # Native desktop integration on macOS
 
+For Job Watches, can the macOS tray detect matching text without launching snapshot subprocesses or stealing focus? Apple's [AXUIElement.h](https://developer.apple.com/documentation/applicationservices/axuielement_h) (macOS 26 SDK) exposes attribute access on application elements. Poll the initially foreground application's AX window titles and filtered AX snapshot in the tray worker, keeping the Windows 1.5-second poll cadence and ten-minute deadline. AX notifications can be unsupported for a given app. A notification includes the user-supplied watch phrase, not matching UI contents.
+
 Question: how can Compuse observe, capture and interact with the intended macOS window, speak interruptibly and offer one global shortcut without an always-on keyboard monitor?
 
 - Apple, *AXUIElement.h*, *AXAttributeConstants.h* and *CGEvent.h*, macOS 26 SDK (2026), [Accessibility API](https://developer.apple.com/documentation/applicationservices/axuielement_h), [Quartz Event Services](https://developer.apple.com/documentation/coregraphics/quartz-event-services): AX hit testing uses global coordinates with the upper-left origin; Quartz can post keyboard and mouse events directly to a pid. AX window position and size are in points, not screenshot pixels. Prefer targeted events to a global input stream.

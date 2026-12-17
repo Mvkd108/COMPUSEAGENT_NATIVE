@@ -19,6 +19,13 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 type Request = dyn Fn(String) -> Result<String, String> + Send + Sync;
 
+pub fn job_watch_query(text: &str) -> Option<&str> {
+    text.trim()
+        .strip_prefix("watch:")
+        .or_else(|| text.trim().strip_prefix("wait:"))
+        .map(str::trim)
+}
+
 thread_local! {
     static CONTROLLER: RefCell<Option<Retained<Controller>>> = const { RefCell::new(None) };
 }
@@ -71,14 +78,19 @@ define_class!(
             state.input.setStringValue(&NSString::from_str(""));
             self.interrupt();
             let generation = state.generation.get();
-            state.result.setStringValue(&NSString::from_str("Reading the front window…"));
+            let watch = job_watch_query(&text).is_some();
+            state.result.setStringValue(&NSString::from_str(if watch {
+                "Watching the current app (up to 10 min)…"
+            } else {
+                "Reading the front window…"
+            }));
             let request = Arc::clone(&state.request);
             std::thread::spawn(move || {
                 let answer = request(text);
                 DispatchQueue::main().exec_async(move || {
                     CONTROLLER.with_borrow(|controller| {
                         if let Some(controller) = controller {
-                            controller.show_answer(generation, answer);
+                            controller.show_answer(generation, answer, !watch);
                         }
                     });
                 });
@@ -103,14 +115,16 @@ impl Controller {
             .setStringValue(&NSString::from_str("Ask about the current window."));
     }
 
-    fn show_answer(&self, generation: u64, answer: Result<String, String>) {
+    fn show_answer(&self, generation: u64, answer: Result<String, String>, speak: bool) {
         let state = self.ivars();
         if generation != state.generation.get() {
             return;
         }
         let text = match answer {
             Ok(answer) => {
-                let _ = crate::tts::speak(&answer);
+                if speak {
+                    let _ = crate::tts::speak(&answer);
+                }
                 answer
             }
             Err(error) => error,
@@ -428,6 +442,17 @@ fn add_menu_item(menu: &NSMenu, controller: &Controller, title: &str, action: Se
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn job_watch_prefixes_match_windows() {
+        assert_eq!(
+            job_watch_query(" watch: Report Ready "),
+            Some("Report Ready")
+        );
+        assert_eq!(job_watch_query("wait: Finder"), Some("Finder"));
+        assert_eq!(job_watch_query("watch: "), Some(""));
+        assert_eq!(job_watch_query("watch this window"), None);
+    }
 
     #[test]
     fn voice_and_drawer_hotkeys_dispatch_separately() {

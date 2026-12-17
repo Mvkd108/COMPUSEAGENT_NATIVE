@@ -355,6 +355,20 @@ impl MacBackend {
             .and_then(|value| as_string(&value))
     }
 
+    pub fn window_titles(&self) -> Vec<String> {
+        copy_attribute(&self.application, "AXWindows")
+            .ok()
+            .map(|value| as_elements(&value))
+            .into_iter()
+            .flatten()
+            .filter_map(|window| {
+                copy_attribute(&window, attribute::TITLE)
+                    .ok()
+                    .and_then(|value| as_string(&value))
+            })
+            .collect()
+    }
+
     pub(crate) fn capture_bounds(&self) -> Option<CGRect> {
         self.foreground_window().map(|window| window.bounds)
     }

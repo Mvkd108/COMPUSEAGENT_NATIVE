@@ -109,3 +109,9 @@ The Windows UIA backend can retarget to a background window after activation fai
 The same-machine synthetic two-step harness reported **143.92 → 170.50 µs** p50; the second run overlapped compilation and live GUI checks, and the harness does not issue `switch_app`. This pair does not isolate a regression or measure Windows switch latency.
 
 **Milestone commit.** `Verify app switches against the actual foreground app`.
+
+## Job Watches
+
+The tray accepts `watch: <text>` and the Windows alias `wait: <text>`. It polls the application that was in front at submission, using case-insensitive window-title and filtered AX matching. The Windows cadence is 1.5 seconds for up to ten minutes. A live Calculator watch showed `Detected "Calculator"!` in the drawer while Calculator remained frontmost. This checked the title match and drawer update, not notification visibility or speech playback.
+
+**Milestone commit.** `Add macOS companion Job Watches`.
