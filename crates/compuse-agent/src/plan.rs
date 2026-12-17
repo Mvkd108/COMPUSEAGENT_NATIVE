@@ -549,20 +549,31 @@ fn date_component(word: &str) -> bool {
     ) || (!word.is_empty() && word.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
-fn payment_expiry(tokens: &[&str], label: &str) -> bool {
+fn payment_expiry(tokens: &[&str]) -> bool {
     let expiry_words = ["expiration", "expiry", "exp"];
-    let expiry = tokens.iter().any(|word| has_word(word, &expiry_words))
-        || label
-            .split(|ch: char| !ch.is_alphanumeric() && ch != '/')
-            .any(|word| word.contains('/') && word.split('/').all(date_component));
+    let thru = |index: usize| {
+        tokens.get(index..index + 2).is_some_and(|pair| {
+            has_word(pair[0], &["valid", "good"]) && pair[1].eq_ignore_ascii_case("thru")
+        })
+    };
+    let date = |word: &str| word.eq_ignore_ascii_case("date") || date_component(word);
+    let payment = tokens
+        .iter()
+        .any(|word| word.eq_ignore_ascii_case("card") || payment_qualifier(word));
+    let expiry = tokens
+        .iter()
+        .enumerate()
+        .any(|(index, word)| has_word(word, &expiry_words) || thru(index));
+    if payment {
+        return expiry || tokens.iter().any(|word| date(word));
+    }
     expiry
-        && (tokens.iter().all(|word| {
+        && tokens.iter().enumerate().all(|(index, word)| {
             has_word(word, &expiry_words)
-                || word.eq_ignore_ascii_case("date")
-                || date_component(word)
-        }) || tokens
-            .iter()
-            .any(|word| word.eq_ignore_ascii_case("card") || payment_qualifier(word)))
+                || date(word)
+                || thru(index)
+                || index.checked_sub(1).is_some_and(thru)
+        })
 }
 
 pub fn is_credential_field(role: Role, label: &str) -> bool {
@@ -597,7 +608,7 @@ pub fn is_payment_card_field(role: Role, label: &str) -> bool {
         strict
             || phrase(&tokens, &["cardholder"])
             || card_number_abbreviation(label, &tokens)
-            || payment_expiry(&tokens, label)
+            || payment_expiry(&tokens)
     } else {
         strict
             || phrase(&tokens, &["credit"])
