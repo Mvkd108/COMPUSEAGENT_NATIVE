@@ -234,3 +234,22 @@ The A/B control's extra activation was Juniper then Quartz in one batch, not a s
 **Results and decisions:** [Research, method, and artifacts](../research/qwen4-reply-recovery-and-cold-latency.md). Recaptured all 37 misses from the 1,272-row benchmark because the original replies were not stored. On identical captured replies, the evaluator recovered three extra hits on the affected rows and improved the full Windows runs from 150/159 to 152/159 (seed 42) and 152/159 to 153/159 (seed 17). Kept the evaluator recovery only; Rust continues to reject malformed action plans.
 
 The cold five-task control committed 5/5 at 2.60 calls/task and 2,706.0 ms mean wall, including 1,966.04 ms planning. A tighter snapshot cap lost two commits and took 3,251.4 ms; a six-action cap with batching guidance kept 5/5 but saved no calls and took 3,130.7 ms. Reverted both latency prototypes.
+
+## Fireworks planning: cache routing and buffered streaming
+
+[Research and safety decisions](../research/fireworks-planning-latency.md). Interleaved two two-pass runs per candidate with four controls, including the final identical-control reference. All arms used Fireworks Qwen4-Max and the same release CLI with the same loopback measurement path. Each run used a fresh recipe file and a reset synthetic Notepad draft; other app state was not fully reset.
+
+| Run | Cold / warm commits | Cold calls/task | Cold plan ms/task | Cold wall ms/task | Provider TTFT ms/call | Cached tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control 1 | 5/5 / 5/5 | 2.80 | 3,384.2 | 4,111.9 | 824.8 | 0 |
+| Cache 1 | 5/5 / 5/5 | 2.60 | 4,017.9 | 4,749.7 | 1,158.8 | 0 |
+| Stream 1 | 5/5 / 5/5 | 2.60 | 2,001.2 | 2,732.0 | 448.9 | 0 |
+| Control 2 | 5/5 / 5/5 | 2.80 | 2,755.7 | 3,506.1 | 687.6 | 0 |
+| Stream 2 | 5/5 / 5/5 | 2.60 | 4,384.5 | 5,544.2 | 1,348.1 | 0 |
+| Cache 2 | 5/5 / 5/5 | 2.60 | 3,093.2 | 3,934.6 | 783.5 | 0 |
+| A/A control 1 | 5/5 / 5/5 | 2.80 | 2,427.6 | 3,202.4 | 511.7 | 0 |
+| A/A control 2 | 5/5 / 5/5 | 2.60 | 2,657.7 | 3,364.1 | 723.0 | 0 |
+
+Warm passes made zero planner calls. Plan is the sum of step plan durations, averaged over five tasks. Fireworks returned a cache count on all 107 cold requests but reported zero on every arm. With no tool catalog on this suite, the cache arm only differed in session affinity; a catalog reorder was not exercised. Stream 1 / Stream 2 mean client time to first content was 593.7 / 1,504.7 ms; mean time to last content was 758.2 / 1,671.6 ms. The first-to-last span is not an estimate of time saved by early action: it does not identify when the first action was valid. The stream was buffered through terminal status so Rust could still validate the full plan. The second stream run coincided with a local gate run and slower warm tasks; that may confound wall time but does not establish the reason for slower provider TTFT.
+
+**Decision:** No product change retained. Neither measured variant repeated a wall or plan win, and the call-count difference also occurred between identical controls. Early execution and verify overlap were not measured; both would require a different boundary between untrusted predictions and authoritative state. Artifacts: `.artifacts/12h/planning-{1..8}-<arm>-{suite,trace}.json`; the local measurement probe is `.artifacts/12h/planning-probe.py`.
