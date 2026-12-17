@@ -14,25 +14,51 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.97.0
       - name: Build release binary
         run: cargo build --release -p compuse-cli --locked
-      - name: Package Windows zip
+      - name: Download WiX
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item target/release/compuse.exe dist/compuse.exe
-          Copy-Item README.md dist/README.md
-          Copy-Item scripts/install.ps1 dist/install.ps1
-          Compress-Archive -Path dist/* -DestinationPath compuse-windows-x86_64.zip -Force
-          $hash = (Get-FileHash compuse-windows-x86_64.zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  compuse-windows-x86_64.zip" | Out-File -Encoding ascii SHA256SUMS.txt
+          $archive = Join-Path $env:RUNNER_TEMP 'wix314-binaries.zip'
+          Invoke-WebRequest -Uri 'https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip' -OutFile $archive
+          $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+          if ($hash -ne '6ac824e1642d6f7277d0ed7ea09411a508f6116ba6fae0aa5f2c7daa2ff43d31') {
+            throw 'WiX archive SHA256 mismatch'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath (Join-Path $env:RUNNER_TEMP 'wix314')
+      - name: Package Windows ZIP and MSI
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $env:GITHUB_REF_NAME
+          } else {
+            git describe --tags --abbrev=0 --match 'v[0-9]*'
+            if ($LASTEXITCODE -ne 0) { throw 'No release tag found for MSI version' }
+          }
+          ./scripts/package-windows.ps1 -Version $version -WixBin (Join-Path $env:RUNNER_TEMP 'wix314')
+      - name: Verify artifact checksums
+        shell: bash
+        working-directory: target/windows-release
+        run: sha256sum --check --strict SHA256SUMS
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: compuse-windows-x86_64
+          if-no-files-found: error
+          path: |
+            target/windows-release/compuse-windows-x86_64.zip
+            target/windows-release/compuse-windows-x86_64.msi
+            target/windows-release/SHA256SUMS
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            compuse-windows-x86_64.zip
-            SHA256SUMS.txt
+            target/windows-release/compuse-windows-x86_64.zip
+            target/windows-release/compuse-windows-x86_64.msi
+            target/windows-release/SHA256SUMS

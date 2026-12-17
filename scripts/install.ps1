@@ -1,43 +1,77 @@
 param(
     [switch]$FromSource,
-    [string]$Version = "latest"
+    [string]$Version = "latest",
+    [switch]$VerifyOnly
 )
 
 $ErrorActionPreference = "Stop"
 
 $InstallDir = Join-Path $env:LOCALAPPDATA "compuse\bin"
-New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 $TargetExe = Join-Path $InstallDir "compuse.exe"
 
 if ($FromSource) {
+    if ($VerifyOnly) {
+        throw "-VerifyOnly requires a release archive"
+    }
     Write-Host "Building compuse from source..."
     cargo build --release -p compuse-cli --locked
     if ($LASTEXITCODE -ne 0) {
         throw "cargo build failed"
     }
+    New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
     Copy-Item -Force "target\release\compuse.exe" $TargetExe
 } else {
     $Repo = "Mvkd108/COMPUSEAGENT_NATIVE"
     $Asset = "compuse-windows-x86_64.zip"
     if ($Version -eq "latest") {
-        $Url = "https://github.com/$Repo/releases/latest/download/$Asset"
+        $BaseUrl = "https://github.com/$Repo/releases/latest/download"
     } else {
-        $Url = "https://github.com/$Repo/releases/download/$Version/$Asset"
+        $EncodedVersion = [uri]::EscapeDataString($Version)
+        $BaseUrl = "https://github.com/$Repo/releases/download/$EncodedVersion"
     }
-    $TempZip = Join-Path $env:TEMP "compuse-install.zip"
-    $TempDir = Join-Path $env:TEMP "compuse-install-extract"
-    Remove-Item -Force -ErrorAction SilentlyContinue $TempZip
-    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $TempDir
-    Write-Host "Downloading $Url..."
-    Invoke-WebRequest -Uri $Url -OutFile $TempZip
-    Expand-Archive -Path $TempZip -DestinationPath $TempDir -Force
-    $Extracted = Join-Path $TempDir "compuse.exe"
-    if (-not (Test-Path $Extracted)) {
-        throw "compuse.exe not found in archive"
+    $TempDir = Join-Path $env:TEMP ("compuse-install-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $TempDir | Out-Null
+    try {
+        $TempZip = Join-Path $TempDir $Asset
+        $Manifest = Join-Path $TempDir "SHA256SUMS"
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/SHA256SUMS" -OutFile $Manifest
+        } catch {
+            if (-not $_.Exception.Response -or [int]$_.Exception.Response.StatusCode -ne 404) {
+                throw
+            }
+            Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/SHA256SUMS.txt" -OutFile $Manifest
+        }
+        $Pattern = '^(?<hash>[0-9a-fA-F]{64}) [ *]' + [regex]::Escape($Asset) + '$'
+        $Entries = @(Get-Content -LiteralPath $Manifest | ForEach-Object {
+            if ($_ -cmatch $Pattern) {
+                $Matches.hash
+            }
+        })
+        if ($Entries.Count -ne 1) {
+            throw "Expected exactly one SHA256SUMS entry for $Asset"
+        }
+        Write-Host "Downloading $BaseUrl/$Asset..."
+        Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/$Asset" -OutFile $TempZip
+        $Digest = (Get-FileHash -LiteralPath $TempZip -Algorithm SHA256).Hash
+        if ($Digest -ne $Entries[0]) {
+            throw "SHA256 mismatch for $Asset"
+        }
+        Write-Host "SHA256 verified: $Asset"
+        if ($VerifyOnly) {
+            return
+        }
+        $ExtractDir = Join-Path $TempDir "extract"
+        Expand-Archive -LiteralPath $TempZip -DestinationPath $ExtractDir
+        $Extracted = Join-Path $ExtractDir "compuse.exe"
+        if (-not (Test-Path -LiteralPath $Extracted -PathType Leaf)) {
+            throw "compuse.exe not found in archive"
+        }
+        New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+        Copy-Item -Force -LiteralPath $Extracted -Destination $TargetExe
+    } finally {
+        Remove-Item -Recurse -Force -LiteralPath $TempDir
     }
-    Copy-Item -Force $Extracted $TargetExe
-    Remove-Item -Force -ErrorAction SilentlyContinue $TempZip
-    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $TempDir
 }
 
 $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
