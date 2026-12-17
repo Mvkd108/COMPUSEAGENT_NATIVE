@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::fmt;
 use std::ptr::NonNull;
+use std::time::Duration;
 
 use compuse_agent::{
     Backend, BackendError, Bounds, Command, ElementHandle, ElementStates, KeyChord, RawElement,
@@ -16,13 +17,17 @@ use objc2_application_services::{
 use objc2_core_foundation::{
     CFArray, CFBoolean, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize,
 };
-use objc2_core_graphics::{CGEvent, CGEventField, CGEventFlags, CGEventType, CGMouseButton};
+use objc2_core_graphics::{
+    CGEvent, CGEventField, CGEventFlags, CGEventTapLocation, CGEventType, CGMouseButton,
+    CGPreflightPostEventAccess,
+};
 
 use crate::mapping::{self, HandleRegistry, attribute, error};
 
 const MAX_NODES: usize = 5000;
 const MAX_DEPTH: u16 = 64;
 const MESSAGING_TIMEOUT_SECONDS: f32 = 2.0;
+const MOUSE_EVENT_INTERVAL: Duration = Duration::from_millis(20);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AttachError {
@@ -217,6 +222,15 @@ fn hit_at(point: CGPoint) -> Result<CFRetained<AXUIElement>, BackendError> {
         .ok_or(BackendError::Unavailable)
 }
 
+fn window_point(bounds: CGRect, (x, y): (u16, u16)) -> Option<CGPoint> {
+    (x <= 1000 && y <= 1000).then(|| {
+        CGPoint::new(
+            bounds.origin.x + (bounds.size.width - 1.0) * f64::from(x) / 1000.0,
+            bounds.origin.y + (bounds.size.height - 1.0) * f64::from(y) / 1000.0,
+        )
+    })
+}
+
 pub struct MacBackend {
     application: CFRetained<AXUIElement>,
     pid: libc::pid_t,
@@ -342,40 +356,65 @@ impl MacBackend {
     }
 
     fn mouse(&self, from: (u16, u16), to: Option<(u16, u16)>) -> Result<(), BackendError> {
+        if !CGPreflightPostEventAccess() {
+            return Err(BackendError::Unavailable);
+        }
         let bounds = self.capture_bounds().ok_or(BackendError::Unavailable)?;
-        let point = |(x, y): (u16, u16)| {
-            if x > 1000 || y > 1000 {
-                return Err(BackendError::Unsupported);
-            }
-            let point = CGPoint::new(
-                bounds.origin.x + (bounds.size.width - 1.0) * f64::from(x) / 1000.0,
-                bounds.origin.y + (bounds.size.height - 1.0) * f64::from(y) / 1000.0,
-            );
+        let validate_hit = |point| {
             let hit = hit_at(point)?;
             let mut pid = 0;
             checked(unsafe { hit.pid(NonNull::from(&mut pid)) })?;
             if pid != self.pid || is_secure(&hit) {
                 return Err(BackendError::Unsupported);
             }
-            Ok(point)
+            Ok(())
         };
-        let from = point(from)?;
-        let end = to.map(point).transpose()?.unwrap_or(from);
-        let mut sequence = vec![(CGEventType::LeftMouseDown, from)];
+        let from = window_point(bounds, from).ok_or(BackendError::Unsupported)?;
+        let end = match to {
+            Some(to) => window_point(bounds, to).ok_or(BackendError::Unsupported)?,
+            None => from,
+        };
+        validate_hit(from)?;
+        let mut sequence = vec![
+            (CGEventType::MouseMoved, from),
+            (CGEventType::LeftMouseDown, from),
+        ];
         if to.is_some() {
+            validate_hit(end)?;
             sequence.push((CGEventType::LeftMouseDragged, end));
         }
         sequence.push((CGEventType::LeftMouseUp, end));
         let events = sequence
             .into_iter()
             .map(|(kind, point)| {
-                CGEvent::new_mouse_event(None, kind, point, CGMouseButton::Left)
-                    .ok_or(BackendError::Failed)
+                let event = CGEvent::new_mouse_event(None, kind, point, CGMouseButton::Left)
+                    .ok_or(BackendError::Failed)?;
+                if kind != CGEventType::MouseMoved {
+                    CGEvent::set_integer_value_field(
+                        Some(&event),
+                        CGEventField::MouseEventClickState,
+                        1,
+                    );
+                }
+                Ok(event)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        for event in events {
-            CGEvent::set_integer_value_field(Some(&event), CGEventField::MouseEventClickState, 1);
-            CGEvent::post_to_pid(self.pid, Some(&event));
+        let mut events = events.iter();
+        CGEvent::post(CGEventTapLocation::HIDEventTap, events.next().map(|e| &**e));
+        std::thread::sleep(MOUSE_EVENT_INTERVAL);
+        if self.capture_bounds() != Some(bounds) {
+            return Err(BackendError::Unavailable);
+        }
+        validate_hit(from)?;
+        if to.is_some() {
+            validate_hit(end)?;
+        }
+        let mut events = events.peekable();
+        while let Some(event) = events.next() {
+            CGEvent::post(CGEventTapLocation::HIDEventTap, Some(event));
+            if events.peek().is_some() {
+                std::thread::sleep(MOUSE_EVENT_INTERVAL);
+            }
         }
         Ok(())
     }
@@ -541,9 +580,39 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn window_points_keep_negative_display_origins_and_reject_invalid_coordinates() {
+        let bounds = CGRect::new(CGPoint::new(-2000.0, -400.0), CGSize::new(1201.0, 801.0));
+        assert_eq!(window_point(bounds, (0, 0)), Some(bounds.origin));
+        assert_eq!(
+            window_point(bounds, (500, 500)),
+            Some(CGPoint::new(-1400.0, 0.0))
+        );
+        assert_eq!(
+            window_point(bounds, (1000, 1000)),
+            Some(CGPoint::new(-800.0, 400.0))
+        );
+        assert_eq!(window_point(bounds, (0, 1001)), None);
+    }
+
     fn calculator() -> MacBackend {
+        let path = std::env::current_exe().unwrap();
+        assert!(
+            unsafe { AXIsProcessTrusted() },
+            "AX trust missing for {}",
+            path.display()
+        );
+        assert!(
+            CGPreflightPostEventAccess(),
+            "Quartz post access missing for {}",
+            path.display()
+        );
         let backend = MacBackend::attach_frontmost().expect("focus Calculator before running");
         assert!(backend.image_name().eq_ignore_ascii_case("calculator"));
+        println!(
+            "AX and Quartz post access granted for {}; Calculator frontmost",
+            path.display()
+        );
         backend
     }
 
@@ -614,10 +683,8 @@ mod tests {
             .clone();
         let seven = by_id("Seven").handle.clone();
         let five = by_id("Five").handle.clone();
-        if value(&backend, &display) != "0" {
-            backend.perform(Some(&clear), &Command::Invoke).unwrap();
-            observe_digit(&backend, &display, "0");
-        }
+        backend.perform(Some(&clear), &Command::Invoke).unwrap();
+        observe_digit(&backend, &display, "0");
         let start = Instant::now();
         backend.perform(Some(&seven), &Command::Invoke).unwrap();
         let ax_ms = start.elapsed().as_secs_f64() * 1000.0;
@@ -636,6 +703,20 @@ mod tests {
         let y = ((target.origin.y + target.size.height / 2.0 - win.origin.y) * 1000.0
             / (win.size.height - 1.0))
             .round() as u16;
+        let point = window_point(win, (x, y)).unwrap();
+        let hit = hit_at(point).unwrap();
+        let id = copy_attribute(&hit, attribute::IDENTIFIER)
+            .ok()
+            .and_then(|id| as_string(&id));
+        let event =
+            CGEvent::new_mouse_event(None, CGEventType::LeftMouseDown, point, CGMouseButton::Left)
+                .unwrap();
+        println!(
+            "Calculator window {win:?}; Five frame {target:?}; Quartz point {:?}; AX hit {id:?}",
+            CGEvent::location(Some(&event))
+        );
+        assert_eq!(CGEvent::location(Some(&event)), point);
+        assert_eq!(id.as_deref(), Some("Five"));
         let start = Instant::now();
         backend
             .perform(None, &Command::ClickPoint { x, y })
