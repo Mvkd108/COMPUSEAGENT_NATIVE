@@ -27,12 +27,69 @@ jobs:
           Copy-Item README.md dist/README.md
           Copy-Item scripts/install.ps1 dist/install.ps1
           Compress-Archive -Path dist/* -DestinationPath compuse-windows-x86_64.zip -Force
-          $hash = (Get-FileHash compuse-windows-x86_64.zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  compuse-windows-x86_64.zip" | Out-File -Encoding ascii SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: compuse-windows-x86_64.zip
+          if-no-files-found: error
+
+  macos-universal:
+    runs-on: macos-latest
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.97.0
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Build both macOS architectures
+        run: |
+          cargo build --release -p compuse-cli --locked --target aarch64-apple-darwin
+          cargo build --release -p compuse-cli --locked --target x86_64-apple-darwin
+      - name: Package universal macOS archive
+        run: |
+          mkdir dist
+          lipo -create target/aarch64-apple-darwin/release/compuse target/x86_64-apple-darwin/release/compuse -output dist/compuse
+          lipo dist/compuse -verify_arch arm64 x86_64
+          codesign --force --sign - --identifier io.github.mvkd108.compuse dist/compuse
+          chmod 755 dist/compuse
+          cp README.md scripts/install.sh dist/
+          tar -czf compuse-macos-universal.tar.gz -C dist compuse README.md install.sh
+          cp scripts/install.sh install.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: |
+            compuse-macos-universal.tar.gz
+            install.sh
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows-x86_64, macos-universal]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-windows
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-macos
+          path: dist
+      - name: Compute release checksums
+        working-directory: dist
+        run: |
+          sha256sum compuse-windows-x86_64.zip compuse-macos-universal.tar.gz install.sh > SHA256SUMS
+          cp SHA256SUMS SHA256SUMS.txt
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          fail_on_unmatched_files: true
           files: |
-            compuse-windows-x86_64.zip
-            SHA256SUMS.txt
+            dist/compuse-windows-x86_64.zip
+            dist/compuse-macos-universal.tar.gz
+            dist/install.sh
+            dist/SHA256SUMS
+            dist/SHA256SUMS.txt
