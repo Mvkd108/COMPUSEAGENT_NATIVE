@@ -3,14 +3,15 @@
 use std::cell::UnsafeCell;
 use std::collections::VecDeque;
 use std::io;
-use std::ptr::addr_of;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows::Win32::Media::Audio::{
-    CALLBACK_NULL, HWAVEIN, HWAVEOUT, WAVE_FORMAT_PCM, WAVE_MAPPER, WAVEFORMATEX, WAVEHDR,
-    WHDR_DONE, waveInAddBuffer, waveInClose, waveInOpen, waveInPrepareHeader, waveInReset,
-    waveInStart, waveInUnprepareHeader, waveOutClose, waveOutOpen, waveOutPrepareHeader,
-    waveOutReset, waveOutUnprepareHeader, waveOutWrite,
+    CALLBACK_FUNCTION, HWAVEIN, HWAVEOUT, WAVE_FORMAT_PCM, WAVE_MAPPER, WAVEFORMATEX, WAVEHDR,
+    waveInAddBuffer, waveInClose, waveInOpen, waveInPrepareHeader, waveInReset, waveInStart,
+    waveInUnprepareHeader, waveOutClose, waveOutOpen, waveOutPrepareHeader, waveOutReset,
+    waveOutUnprepareHeader, waveOutWrite,
 };
+use windows::Win32::Media::{MM_WIM_DATA, MM_WOM_DONE};
 use windows::core::PSTR;
 
 pub const SAMPLE_RATE: u32 = 24_000;
@@ -38,28 +39,45 @@ fn check(code: u32, operation: &str) -> io::Result<()> {
 
 struct Buffer {
     data: Vec<u8>,
-    header: Box<UnsafeCell<AlignedHeader>>,
+    state: Box<UnsafeCell<BufferState>>,
 }
 
 #[repr(C, align(8))]
-struct AlignedHeader(WAVEHDR);
+struct BufferState {
+    header: WAVEHDR,
+    complete: AtomicBool,
+}
+
+extern "system" fn wave_callback(_: usize, message: u32, _: usize, param: usize, _: usize) {
+    if matches!(message, MM_WIM_DATA | MM_WOM_DONE) {
+        let state = param as *const BufferState;
+        unsafe { &(*state).complete }.store(true, Ordering::Release);
+    }
+}
 
 impl Buffer {
     fn new(mut data: Vec<u8>) -> Self {
-        let header = Box::new(UnsafeCell::new(AlignedHeader(WAVEHDR {
-            lpData: PSTR(data.as_mut_ptr()),
-            dwBufferLength: data.len() as u32,
-            ..Default::default()
-        })));
-        Self { data, header }
+        let state = Box::new(UnsafeCell::new(BufferState {
+            header: WAVEHDR {
+                lpData: PSTR(data.as_mut_ptr()),
+                dwBufferLength: data.len() as u32,
+                ..Default::default()
+            },
+            complete: AtomicBool::new(false),
+        }));
+        Self { data, state }
     }
 
     fn header(&self) -> *mut WAVEHDR {
-        self.header.get().cast()
+        self.state.get().cast()
+    }
+
+    fn completion(&self) -> &AtomicBool {
+        unsafe { &(*self.state.get()).complete }
     }
 
     fn done(&self) -> bool {
-        unsafe { addr_of!((*self.header()).dwFlags).read_volatile() & WHDR_DONE != 0 }
+        self.completion().load(Ordering::Acquire)
     }
 }
 
@@ -77,9 +95,9 @@ impl Microphone {
                     Some(&mut device),
                     WAVE_MAPPER,
                     &format(),
+                    Some(wave_callback as *const () as usize),
                     None,
-                    None,
-                    CALLBACK_NULL,
+                    CALLBACK_FUNCTION,
                 )
             },
             "waveInOpen",
@@ -110,9 +128,10 @@ impl Microphone {
             return Ok(None);
         }
         let buffer = self.buffers.front().expect("completed buffer");
-        let recorded = unsafe { addr_of!((*buffer.header()).dwBytesRecorded).read_volatile() };
+        let recorded = unsafe { (*buffer.header()).dwBytesRecorded };
         let len = (recorded as usize).min(buffer.data.len()) & !1;
         let pcm = buffer.data[..len].to_vec();
+        buffer.completion().store(false, Ordering::Relaxed);
         check(
             unsafe { waveInAddBuffer(self.device, buffer.header(), HEADER_SIZE) },
             "waveInAddBuffer",
@@ -125,12 +144,14 @@ impl Microphone {
 impl Drop for Microphone {
     fn drop(&mut self) {
         unsafe { waveInReset(self.device) };
-        for buffer in self.buffers.drain(..) {
-            if unsafe { waveInUnprepareHeader(self.device, buffer.header(), HEADER_SIZE) } != 0 {
-                std::mem::forget(buffer);
-            }
+        let mut released = true;
+        for buffer in &self.buffers {
+            released &=
+                unsafe { waveInUnprepareHeader(self.device, buffer.header(), HEADER_SIZE) } == 0;
         }
-        unsafe { waveInClose(self.device) };
+        if unsafe { waveInClose(self.device) } != 0 || !released {
+            std::mem::forget(std::mem::take(&mut self.buffers));
+        }
     }
 }
 
@@ -148,9 +169,9 @@ impl Speaker {
                     Some(&mut device),
                     WAVE_MAPPER,
                     &format(),
+                    Some(wave_callback as *const () as usize),
                     None,
-                    None,
-                    CALLBACK_NULL,
+                    CALLBACK_FUNCTION,
                 )
             },
             "waveOutOpen",
@@ -191,11 +212,29 @@ impl Speaker {
 impl Drop for Speaker {
     fn drop(&mut self) {
         unsafe { waveOutReset(self.device) };
-        for buffer in self.buffers.drain(..) {
-            if unsafe { waveOutUnprepareHeader(self.device, buffer.header(), HEADER_SIZE) } != 0 {
-                std::mem::forget(buffer);
-            }
+        let mut released = true;
+        for buffer in &self.buffers {
+            released &=
+                unsafe { waveOutUnprepareHeader(self.device, buffer.header(), HEADER_SIZE) } == 0;
         }
-        unsafe { waveOutClose(self.device) };
+        if unsafe { waveOutClose(self.device) } != 0 || !released {
+            std::mem::forget(std::mem::take(&mut self.buffers));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn completion_is_published_for_the_returned_buffer_only() {
+        let first = Buffer::new(vec![0; CHUNK_BYTES]);
+        let second = Buffer::new(vec![0; CHUNK_BYTES]);
+        wave_callback(0, MM_WIM_DATA, 0, second.header() as usize, 0);
+        assert!(!first.done());
+        assert!(second.done());
+        wave_callback(0, MM_WOM_DONE, 0, first.header() as usize, 0);
+        assert!(first.done());
     }
 }
