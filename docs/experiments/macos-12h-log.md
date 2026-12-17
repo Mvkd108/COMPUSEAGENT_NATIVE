@@ -93,3 +93,11 @@ PR #4 Linux job `154605866717` failed with `Endpoint("io: Connection refused (os
 The live test launcher now gives each browser a fresh profile, lets Chrome allocate the port atomically, and waits for a successful page attachment instead of probing a bare TCP socket and sleeping. All four concurrent live tests passed locally with Chrome 154.0.8037.93. Product browser code and the CI workflow are unchanged.
 
 **Milestone commit.** `Wait for Chrome-owned DevTools endpoints in live tests`.
+
+## Iteration 7 — independent voice shortcut
+
+Added Command–Option–V dispatch and its menu action, while keeping Control–Option–Space for the drawer. See [ADR 0033](../adr/0033-macos-desktop-integration.md) for the Finder Search conflict and the decision not to override system shortcuts. Live Command–Option–V showed the voice status while Calculator stayed frontmost; no Finder Search window opened. App-local Finder move and Paste Style conflicts were not tested. The status explicitly says microphone capture is not available yet.
+
+**Milestone commit.** `Register the macOS voice shortcut`.
+
+**Next qualification blocker.** On this Mac VM, `system_profiler -json SPAudioDataType` reported no CoreAudio devices and AVFoundation reported no default audio input. The live AVAudioEngine versus CPAL comparison and concurrent-recording timings require a real or host-provided input device; no recorder choice was made from the no-device result.

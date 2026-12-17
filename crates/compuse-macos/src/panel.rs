@@ -55,6 +55,15 @@ define_class!(
             self.interrupt();
         }
 
+        #[unsafe(method(startVoice:))]
+        fn start_voice(&self, _sender: Option<&AnyObject>) {
+            let state = self.ivars();
+            state.panel.orderFrontRegardless();
+            state.result.setStringValue(&NSString::from_str(
+                "Voice shortcut received. Mic capture is not available yet.",
+            ));
+        }
+
         #[unsafe(method(askScreen:))]
         fn ask_screen(&self, _sender: Option<&AnyObject>) {
             let state = self.ivars();
@@ -123,10 +132,27 @@ struct HotKeyId {
     id: u32,
 }
 
-const HOTKEY_ID: HotKeyId = HotKeyId {
+const DRAWER_HOTKEY: HotKeyId = HotKeyId {
     signature: u32::from_be_bytes(*b"Cmps"),
     id: 1,
 };
+const VOICE_HOTKEY: HotKeyId = HotKeyId {
+    id: 2,
+    ..DRAWER_HOTKEY
+};
+const COMMAND_KEY: u32 = 1 << 8;
+const OPTION_KEY: u32 = 1 << 11;
+const CONTROL_KEY: u32 = 1 << 12;
+const SPACE_KEY: u32 = 0x31;
+const V_KEY: u32 = 0x09;
+
+fn hotkey_action(id: HotKeyId) -> Option<Sel> {
+    match id {
+        DRAWER_HOTKEY => Some(sel!(togglePanel:)),
+        VOICE_HOTKEY => Some(sel!(startVoice:)),
+        _ => None,
+    }
+}
 
 type EventRef = *mut c_void;
 
@@ -178,12 +204,19 @@ extern "C" fn on_hotkey(_next: EventRef, event: EventRef, _context: *mut c_void)
             (&raw mut id).cast(),
         )
     };
-    if status != 0 || id != HOTKEY_ID {
+    if status != 0 {
         return -9874;
     }
+    let Some(action) = hotkey_action(id) else {
+        return -9874;
+    };
     CONTROLLER.with_borrow(|controller| {
         if let Some(controller) = controller {
-            controller.toggle_panel(sel!(togglePanel:), None);
+            if action == sel!(togglePanel:) {
+                controller.toggle_panel(action, None);
+            } else {
+                controller.start_voice(action, None);
+            }
         }
     });
     0
@@ -191,14 +224,16 @@ extern "C" fn on_hotkey(_next: EventRef, event: EventRef, _context: *mut c_void)
 
 struct Hotkey {
     handler: EventRef,
-    hotkey: EventRef,
+    drawer: EventRef,
+    voice: EventRef,
 }
 
 impl Hotkey {
     fn register() -> io::Result<Self> {
         let mut handle = Self {
             handler: null_mut(),
-            hotkey: null_mut(),
+            drawer: null_mut(),
+            voice: null_mut(),
         };
         let event = EventType {
             class: u32::from_be_bytes(*b"keyb"),
@@ -222,18 +257,31 @@ impl Hotkey {
         }
         let error = unsafe {
             RegisterEventHotKey(
-                49,
-                (1 << 11) | (1 << 12),
-                HOTKEY_ID,
+                SPACE_KEY,
+                OPTION_KEY | CONTROL_KEY,
+                DRAWER_HOTKEY,
                 target,
                 0,
-                &mut handle.hotkey,
+                &mut handle.drawer,
             )
         };
         if error != 0 {
             return Err(io::Error::other(format!(
                 "Control-Option-Space registration failed ({error})"
             )));
+        }
+        let error = unsafe {
+            RegisterEventHotKey(
+                V_KEY,
+                COMMAND_KEY | OPTION_KEY,
+                VOICE_HOTKEY,
+                target,
+                0,
+                &mut handle.voice,
+            )
+        };
+        if error != 0 {
+            eprintln!("Command-Option-V unavailable ({error}); use the Compuse menu.");
         }
         Ok(handle)
     }
@@ -242,8 +290,10 @@ impl Hotkey {
 impl Drop for Hotkey {
     fn drop(&mut self) {
         unsafe {
-            if !self.hotkey.is_null() {
-                UnregisterEventHotKey(self.hotkey);
+            for hotkey in [self.voice, self.drawer] {
+                if !hotkey.is_null() {
+                    UnregisterEventHotKey(hotkey);
+                }
             }
             if !self.handler.is_null() {
                 RemoveEventHandler(self.handler);
@@ -341,15 +391,21 @@ pub fn run(
         .ok_or_else(|| io::Error::other("status item has no button"))?;
     button.setTitle(&NSString::from_str("Compuse"));
     let menu = NSMenu::new(mtm);
+    let hotkey = Hotkey::register()?;
+    let voice_title = if hotkey.voice.is_null() {
+        "Start Voice"
+    } else {
+        "Start Voice (⌘⌥V)"
+    };
     for (title, action) in [
         ("Toggle Companion Panel (⌃⌥Space)", sel!(togglePanel:)),
+        (voice_title, sel!(startVoice:)),
         ("Stop Speech", sel!(stopSpeech:)),
         ("Quit Compuse", sel!(quitCompuse:)),
     ] {
         add_menu_item(&menu, &controller, title, action);
     }
     item.setMenu(Some(&menu));
-    let hotkey = Hotkey::register()?;
     CONTROLLER.with_borrow_mut(|slot| *slot = Some(controller));
     app.run();
     drop(hotkey);
@@ -366,5 +422,23 @@ fn add_menu_item(menu: &NSMenu, controller: &Controller, title: &str, action: Se
             &NSString::from_str(""),
         );
         item.setTarget(Some(controller));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn voice_and_drawer_hotkeys_dispatch_separately() {
+        assert_eq!(hotkey_action(DRAWER_HOTKEY), Some(sel!(togglePanel:)));
+        assert_eq!(hotkey_action(VOICE_HOTKEY), Some(sel!(startVoice:)));
+        assert_eq!(
+            hotkey_action(HotKeyId {
+                signature: 0,
+                ..VOICE_HOTKEY
+            }),
+            None
+        );
     }
 }
