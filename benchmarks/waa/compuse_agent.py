@@ -374,9 +374,22 @@ class CompuseWaaAgent:
             zoom_url = "data:image/png;base64," + base64.b64encode(crop_png).decode("ascii")
             zoom_reply = self._call_model(zoom_prompt, zoom_url)
             zoom_plan = parse_action_json(zoom_reply)
-            if "x" in zoom_plan and "y" in zoom_plan:
-                plan = {"action": "click", "x": zoom_plan["x"], "y": zoom_plan["y"]}
-                reply = f"{reply} -> zoom: {zoom_reply}"
+            zoom_kind = str(zoom_plan.get("action", "")).strip().lower()
+            if zoom_kind == "click" and "x" in zoom_plan and "y" in zoom_plan:
+                try:
+                    zx = float(zoom_plan["x"])
+                    zy = float(zoom_plan["y"])
+                except (TypeError, ValueError):
+                    zx, zy = -1.0, -1.0
+                if x_min <= zx <= x_max and y_min <= zy <= y_max:
+                    plan = {"action": "click", "x": zx, "y": zy}
+                    reply = f"{reply} -> zoom: {zoom_reply}"
+                else:
+                    plan = {"action": "wait"}
+                    reply = f"{reply} -> zoom out of crop: {zoom_reply}"
+            else:
+                plan = {"action": "wait"}
+                reply = f"{reply} -> zoom aborted: {zoom_reply}"
         actions = action_json_to_pyautogui(plan, width, height)
         self.history.append(f"step {len(self.history) + 1}: {json.dumps(plan)} -> {actions}")
         return (reply, actions)
