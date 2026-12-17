@@ -45,3 +45,18 @@ With Ollama running and `OPENAI_API_KEY=ollama` set (a local placeholder), repro
 ```text
 python scripts/screenspot_eval.py --dataset screenspot-v2 --source windows --limit 159 --mode raw --model qwen3-vl:4b-instruct --point-format point-2d --base-url http://127.0.0.1:11434/v1 --reasoning-effort "" --coord-space relative-1000 --dump-replies --workers 1 --seed 42 --crop-frac 0.26 --out .artifacts/12h/qwen-point-159-raw.json
 ```
+
+## Seeded repeatability
+
+Each pair matches all 159 row IDs, with temperature 0, a 2560 px cap, and a 0.26 zoom crop. The seeds below are request settings, not a guarantee of deterministic inference.
+
+| Requested seed | Raw hits | Zoom hits | Zoom gains / losses | Raw median | Zoom median |
+|---|---:|---:|---:|---:|---:|
+| 42, original | 137 | 140 | 5 / 2 | 1,567.5 ms | 3,062.8 ms |
+| 42, repeat | 138 | 140 | 4 / 2 | 1,574.3 ms | 3,225.7 ms |
+| 17 | 138 | 140 | 4 / 2 | 1,630.2 ms | 3,170.0 ms |
+| 73 | 138 | 140 | 4 / 2 | 1,619.2 ms | 3,113.0 ms |
+
+All runs parsed 157 replies. Every repeat gained one net icon hit and one net text hit with zoom. This exceeded the one-hit raw range and zero-hit zoom range observed on these rows, but there is no independent local holdout here. The original +3 fell to +2 on each repeat, and zoom latency remained roughly twice raw. Keep raw as the local evaluator control; do not promote zoom.
+
+Paired artifacts are `.artifacts/12h/qwen-repeat-{17,73}-{raw,zoom_raw}.json`. The seed-42 repeat pair is `.artifacts/12h/qwen-point-159-raw-2560-repeat.json` and `.artifacts/12h/qwen-repeat-42-zoom_raw.json`. Reproduce by varying `--mode`, `--seed` and `--out` in the command above.

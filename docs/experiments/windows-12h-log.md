@@ -159,3 +159,9 @@ python scripts/screenspot_eval.py --dataset screenspot-v2 --source windows --lim
 **Hypothesis and sources:** Prefer a unique exact match in live UIA and use native Qwen points otherwise. [Live fixture research](../research/windows-local-hybrid.md) explains why ScreenSpot-v2 cannot measure UIA, documents the WinForms fixture, and gives the reproduction command.
 
 **Verification and decision:** UIA alone hit 18/36, while vision-only and the hybrid both hit 36/36. The hybrid used 18 model calls instead of 36 and its median selection time was 960.9 ms versus 1,981.7 ms, excluding observation. Keep this as a benchmark fixture, not as an end-to-end task result or product default.
+
+## Track 2 — Paired seeded Qwen raw and zoom repeats
+
+**Hypothesis and sources:** The initial 140 vs. 137 hits might be repeatable. Use the same 159 row IDs and repeat seed 42, then try 17 and 73 with both modes. See the [repeatability table](../research/local-vlm-coordinate-formats.md#seeded-repeatability).
+
+**Verification and decision:** Each repeat scored 138/159 raw and 140/159 zoom. The two-hit edge exceeded the one-hit raw range on this split, but zoom roughly doubled median latency, and there was no independent holdout. Retain explicit raw as the evaluator control. No Rust coordinate port: the fixture measured standalone localization, while the existing Rust Ollama path produces validated task plans. Neither adding a standalone point format nor changing how plans use coordinates was qualified on that path.
