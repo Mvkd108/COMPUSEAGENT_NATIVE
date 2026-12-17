@@ -15,6 +15,7 @@ use objc2_app_kit::{
     NSApplicationActivationPolicy, NSBackingStoreType, NSButton, NSMenu, NSPanel, NSStatusBar,
     NSTextField, NSWindowStyleMask,
 };
+use objc2_core_foundation::{CFData, CFRetained, CFString, CFType};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 type Request = dyn Fn(String) -> Result<String, String> + Send + Sync;
@@ -160,6 +161,45 @@ const CONTROL_KEY: u32 = 1 << 12;
 const SPACE_KEY: u32 = 0x31;
 const V_KEY: u32 = 0x09;
 
+fn resolve_voice_key(mut is_v: impl FnMut(u16) -> bool) -> u32 {
+    (0..128).find(|&key| is_v(key)).map_or(V_KEY, u32::from)
+}
+
+fn voice_key() -> u32 {
+    use std::ptr::NonNull;
+
+    let Some(source) = NonNull::new(unsafe { TISCopyCurrentKeyboardLayoutInputSource() }) else {
+        return V_KEY;
+    };
+    let source = unsafe { CFRetained::from_raw(source) };
+    let layout =
+        unsafe { TISGetInputSourceProperty(&source, kTISPropertyUnicodeKeyLayoutData).as_ref() };
+    let Some(layout) = layout.filter(|layout| layout.length() > 0) else {
+        return V_KEY;
+    };
+    let keyboard_type = u32::from(unsafe { LMGetKbdType() });
+    resolve_voice_key(|key| {
+        let mut dead_key = 0;
+        let mut length = 0;
+        let mut chars = [0u16; 4];
+        let status = unsafe {
+            UCKeyTranslate(
+                layout.byte_ptr(),
+                key,
+                0,
+                0,
+                keyboard_type,
+                1,
+                &mut dead_key,
+                chars.len(),
+                &mut length,
+                chars.as_mut_ptr(),
+            )
+        };
+        status == 0 && length == 1 && matches!(chars[0], 0x56 | 0x76)
+    })
+}
+
 fn hotkey_action(id: HotKeyId) -> Option<Sel> {
     match id {
         DRAWER_HOTKEY => Some(sel!(togglePanel:)),
@@ -172,6 +212,22 @@ type EventRef = *mut c_void;
 
 #[link(name = "Carbon", kind = "framework")]
 unsafe extern "C" {
+    static kTISPropertyUnicodeKeyLayoutData: *const CFString;
+    fn TISCopyCurrentKeyboardLayoutInputSource() -> *mut CFType;
+    fn TISGetInputSourceProperty(source: &CFType, property: *const CFString) -> *const CFData;
+    fn LMGetKbdType() -> u8;
+    fn UCKeyTranslate(
+        layout: *const u8,
+        key: u16,
+        action: u16,
+        modifiers: u32,
+        keyboard_type: u32,
+        options: u32,
+        dead_key: *mut u32,
+        capacity: usize,
+        length: *mut usize,
+        chars: *mut u16,
+    ) -> i32;
     fn GetApplicationEventTarget() -> EventRef;
     fn InstallEventHandler(
         target: EventRef,
@@ -286,7 +342,7 @@ impl Hotkey {
         }
         let error = unsafe {
             RegisterEventHotKey(
-                V_KEY,
+                voice_key(),
                 COMMAND_KEY | OPTION_KEY,
                 VOICE_HOTKEY,
                 target,
@@ -442,6 +498,12 @@ fn add_menu_item(menu: &NSMenu, controller: &Controller, title: &str, action: Se
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn voice_key_uses_the_layout_mapping_or_falls_back_to_ansi() {
+        assert_eq!(resolve_voice_key(|key| key == 0x2f), 0x2f);
+        assert_eq!(resolve_voice_key(|_| false), V_KEY);
+    }
 
     #[test]
     fn job_watch_prefixes_match_windows() {

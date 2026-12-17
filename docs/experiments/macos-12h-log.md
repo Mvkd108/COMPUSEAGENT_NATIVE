@@ -121,3 +121,9 @@ The tray accepts `watch: <text>` and the Windows alias `wait: <text>`. It polls 
 The macOS CLI uses a native alert for credential confirmation with `--gui-confirm`. A local probe rendered the three choices, selected manual sign-in, switched back to Calculator, and returned `approved=true` only after Continue. No credential field or password manager was used. The user operates their own password manager rather than Compuse injecting an assumed browser-extension shortcut.
 
 **Milestone commit.** `Add native macOS Login Handoff`.
+
+## Voice shortcut on Dvorak
+
+The tray resolves the startup layout's V key using TIS and Unicode translation. With Dvorak selected, a live Command–Option event on physical keycode 47 opened the voice status while Calculator stayed frontmost. The fallback and non-ANSI mapping are unit tested. Restart the tray after changing input sources.
+
+**Milestone commit.** `Resolve the voice shortcut using the startup keyboard layout`.
