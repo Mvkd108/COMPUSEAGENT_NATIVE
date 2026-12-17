@@ -145,3 +145,5 @@ The playback timing includes process and output startup; it is not voice-onset l
 ## Job Watch review — static text
 
 Kept read-only AXStaticText values in the filtered snapshot so Job Watches can match text without an AX title. Retained password and payment guards. A live Chrome fixture observed a titleless static label in 81.19 ms, including attach; the live sensitive-field and visual refusal fixtures passed.
+
+Job Watch status and completion now survive hiding and showing the drawer. A generation test covers completion after the drawer is toggled and supersession by a new request. The ten-minute timeout was not waited out interactively.

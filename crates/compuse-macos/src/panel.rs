@@ -32,12 +32,31 @@ thread_local! {
     static CONTROLLER: RefCell<Option<Retained<Controller>>> = const { RefCell::new(None) };
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct DrawerRequest {
+    generation: u64,
+    watch: bool,
+}
+
+impl DrawerRequest {
+    fn begin(self, watch: bool) -> Self {
+        Self {
+            generation: self.generation.wrapping_add(1),
+            watch,
+        }
+    }
+
+    fn visibility_change(self) -> Self {
+        if self.watch { self } else { self.begin(false) }
+    }
+}
+
 struct PanelState {
     panel: Retained<NSPanel>,
     input: Retained<NSTextField>,
     result: Retained<NSTextField>,
     request: Arc<Request>,
-    generation: Cell<u64>,
+    current: Cell<DrawerRequest>,
     recording: Cell<bool>,
 }
 
@@ -50,8 +69,14 @@ define_class!(
     impl Controller {
         #[unsafe(method(togglePanel:))]
         fn toggle_panel(&self, _sender: Option<&AnyObject>) {
-            self.interrupt();
             let state = self.ivars();
+            let current = state.current.get();
+            let next = current.visibility_change();
+            let _ = crate::tts::stop_speaking();
+            if next != current {
+                state.current.set(next);
+                self.clear_result();
+            }
             if state.panel.isVisible() {
                 state.panel.orderOut(None);
             } else {
@@ -71,8 +96,9 @@ define_class!(
             if state.recording.replace(true) {
                 return;
             }
-            let generation = state.generation.get().wrapping_add(1);
-            state.generation.set(generation);
+            let current = state.current.get().begin(false);
+            state.current.set(current);
+            let generation = current.generation;
             state.panel.orderFrontRegardless();
             state.result.setStringValue(&NSString::from_str("Listening for four seconds…"));
             std::thread::spawn(move || {
@@ -99,9 +125,11 @@ define_class!(
             let state = self.ivars();
             let text = state.input.stringValue().to_string();
             state.input.setStringValue(&NSString::from_str(""));
-            self.interrupt();
-            let generation = state.generation.get();
             let watch = job_watch_query(&text).is_some();
+            let current = state.current.get().begin(watch);
+            state.current.set(current);
+            let generation = current.generation;
+            let _ = crate::tts::stop_speaking();
             state.result.setStringValue(&NSString::from_str(if watch {
                 "Watching the current app (up to 10 min)…"
             } else {
@@ -131,16 +159,20 @@ define_class!(
 impl Controller {
     fn interrupt(&self) {
         let state = self.ivars();
-        state.generation.set(state.generation.get().wrapping_add(1));
+        state.current.set(state.current.get().begin(false));
         let _ = crate::tts::stop_speaking();
-        state
+        self.clear_result();
+    }
+
+    fn clear_result(&self) {
+        self.ivars()
             .result
             .setStringValue(&NSString::from_str("Ask about the current window."));
     }
 
     fn show_answer(&self, generation: u64, answer: Result<String, String>, speak: bool) {
         let state = self.ivars();
-        if generation != state.generation.get() {
+        if generation != state.current.get().generation {
             return;
         }
         let text = match answer {
@@ -437,7 +469,7 @@ fn controller(mtm: MainThreadMarker, request: Arc<Request>) -> io::Result<Retain
         input,
         result,
         request,
-        generation: Cell::new(0),
+        current: Cell::new(DrawerRequest::default()),
         recording: Cell::new(false),
     });
     let controller: Retained<Controller> = unsafe { msg_send![super(allocated), init] };
@@ -521,6 +553,18 @@ fn add_menu_item(menu: &NSMenu, controller: &Controller, title: &str, action: Se
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hiding_and_showing_the_drawer_preserves_watch_generation() {
+        let question = DrawerRequest::default().begin(false);
+        assert_ne!(question.visibility_change().generation, question.generation);
+        let watch = question.begin(true);
+        assert_eq!(
+            watch.visibility_change().visibility_change().generation,
+            watch.generation
+        );
+        assert_ne!(watch.begin(false).generation, watch.generation);
+    }
 
     #[test]
     fn voice_key_uses_the_layout_mapping_or_falls_back_to_ansi() {
