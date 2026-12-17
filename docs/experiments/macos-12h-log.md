@@ -189,3 +189,9 @@ The live BlackHole fixture matched synthesized French with tiny in **340.44 ms**
 ## Fail closed on payment summaries
 
 Apply payment cues independent of AX role. Standalone expiry wording is not a cue. The Apple AX value documentation distinguishes an element's value from its label; titleless static text can carry the entire label in AXValue, so inspect that text locally and omit it when it identifies payment. If a window has a sensitive element, skip the entire Job Watch poll and refuse visual capture. Chrome can echo the same text through a separately mapped Edit element, so skipping only the marked element would leave a second matching route.
+
+## Finder snapshot hill-climb
+
+Apple's [AXUIElementCopyMultipleAttributeValues](https://developer.apple.com/documentation/applicationservices/1462051-axuielementcopymultipleattribute) returns several attributes in a single request. The baseline already batches each node. A three-second process sample of the multi-app fixture showed 1,039 samples in the batch call's main path, 1,033 of those waiting in `mach_msg2_trap`. Rather than lower the depth or node budget (which could hide actionable or sensitive elements), request position and size with the root window's existing batch. Keep the revalidation query at dispatch. This removes two AX messages per focused-window snapshot without changing traversal or value coverage.
+
+Three runs per build, 20 Finder snapshots per run, on the same VM: baseline p50s **31.69 / 35.49 / 35.52 ms**, candidate **32.75 / 33.25 / 36.01 ms**. Median run p50 **35.49 → 33.25 ms**; median run p95 **48.89 → 40.89 ms**. Runs were sequential, not interleaved, so the magnitude is noisy. The Calculator, Finder, TextEdit and VS Code observation and switch fixture passed all six runs.

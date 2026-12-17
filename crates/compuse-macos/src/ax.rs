@@ -111,6 +111,7 @@ struct Attributes {
     expanded: Option<bool>,
     identifier: Option<String>,
     children: Vec<CFRetained<AXUIElement>>,
+    bounds: Option<CGRect>,
 }
 
 fn read_batch(element: &AXUIElement, names: &CFArray) -> Result<Attributes, i32> {
@@ -141,6 +142,15 @@ fn read_batch(element: &AXUIElement, names: &CFArray) -> Result<Attributes, i32>
         expanded: at(7).as_deref().and_then(as_bool),
         identifier: at(8).as_deref().and_then(as_string),
         children: at(9).as_deref().map(as_elements).unwrap_or_default(),
+        bounds: at(10)
+            .as_deref()
+            .and_then(|position| position.downcast_ref::<AXValue>())
+            .zip(
+                at(11)
+                    .as_deref()
+                    .and_then(|size| size.downcast_ref::<AXValue>()),
+            )
+            .and_then(|(position, size)| ax_rect(position, size)),
     })
 }
 
@@ -186,6 +196,10 @@ fn rect_for(element: &AXUIElement) -> Option<CGRect> {
         .ok()?
         .downcast::<AXValue>()
         .ok()?;
+    ax_rect(&position, &size)
+}
+
+fn ax_rect(position: &AXValue, size: &AXValue) -> Option<CGRect> {
     let mut origin = CGPoint::default();
     let mut dimensions = CGSize::default();
     if !unsafe {
@@ -349,6 +363,7 @@ pub struct MacBackend {
     live: HashMap<u64, CFRetained<AXUIElement>>,
     passwords: HashMap<u64, bool>,
     batch: CFRetained<CFArray<CFString>>,
+    window_batch: CFRetained<CFArray<CFString>>,
     observed_window: Option<WindowTarget>,
     planned_window: Option<WindowTarget>,
 }
@@ -375,10 +390,12 @@ impl MacBackend {
         let image_name = process_name(pid).ok_or(AttachError::ProcessUnavailable)?;
         let _ = unsafe { application.set_messaging_timeout(MESSAGING_TIMEOUT_SECONDS) };
         let _ = Self::set_bool(&application, "AXManualAccessibility", true);
-        let names: Vec<CFRetained<CFString>> = attribute::BATCH
+        let mut names: Vec<CFRetained<CFString>> = attribute::BATCH
             .iter()
             .map(|attribute| name(attribute))
             .collect();
+        let batch = CFArray::from_retained_objects(&names);
+        names.extend([name("AXPosition"), name("AXSize")]);
         Ok(Self {
             application,
             pid,
@@ -386,7 +403,8 @@ impl MacBackend {
             registry: HandleRegistry::default(),
             live: HashMap::new(),
             passwords: HashMap::new(),
-            batch: CFArray::from_retained_objects(&names),
+            batch,
+            window_batch: CFArray::from_retained_objects(&names),
             observed_window: None,
             planned_window: None,
         })
@@ -635,7 +653,8 @@ impl Backend for MacBackend {
             return Err(BackendError::Unavailable);
         }
         let window = self.focused_window();
-        self.observed_window = window.clone().and_then(WindowTarget::new);
+        self.observed_window = None;
+        let has_window = window.is_some();
         let root = window.unwrap_or_else(|| self.application.clone());
         let mut elements = Vec::new();
         let mut live = HashMap::new();
@@ -647,9 +666,21 @@ impl Backend for MacBackend {
             if visited > MAX_NODES {
                 break;
             }
-            let Ok(attributes) = read_batch(&element, self.batch.as_opaque()) else {
+            let is_window = depth == 0 && has_window;
+            let names = if is_window {
+                &self.window_batch
+            } else {
+                &self.batch
+            };
+            let Ok(attributes) = read_batch(&element, names.as_opaque()) else {
                 continue;
             };
+            if is_window {
+                self.observed_window = attributes.bounds.map(|bounds| WindowTarget {
+                    element: element.clone(),
+                    bounds,
+                });
+            }
             let role = attributes.role.clone().unwrap_or_default();
             let subrole = attributes.subrole.as_deref();
             let password = is_secure_text(&role, subrole);
@@ -1380,6 +1411,7 @@ slider.oninput = e => { if (e.isTrusted) document.getElementById('rangeResult').
         let key_ms = start.elapsed().as_secs_f64() * 1000.0;
         observe_digit(&backend, &display, "73");
         let win = backend.capture_bounds().unwrap();
+        assert_eq!(backend.observed_window.as_ref().unwrap().bounds, win);
         let target = backend.element_bounds(&five).unwrap();
         let x = ((target.origin.x + target.size.width / 2.0 - win.origin.x) * 1000.0
             / (win.size.width - 1.0))
@@ -1401,9 +1433,10 @@ slider.oninput = e => { if (e.isTrusted) document.getElementById('rangeResult').
         );
         assert_eq!(CGEvent::location(Some(&event)), point);
         assert_eq!(id.as_deref(), Some("Five"));
+        backend.begin_plan();
         let start = Instant::now();
         backend
-            .perform(None, &Command::ClickPoint { x, y })
+            .perform_confirmed(None, &Command::ClickPoint { x, y })
             .unwrap();
         let mouse_ms = start.elapsed().as_secs_f64() * 1000.0;
         observe_digit(&backend, &display, "735");
