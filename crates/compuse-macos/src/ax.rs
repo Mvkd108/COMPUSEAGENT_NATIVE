@@ -227,6 +227,18 @@ fn is_sensitive(element: &AXUIElement) -> bool {
             })
 }
 
+fn snapshot_text_value(role: &str, sensitive: bool, text: Option<String>) -> Option<String> {
+    if sensitive {
+        None
+    } else if mapping::is_editable(role) {
+        Some(text.unwrap_or_default())
+    } else if role == "AXStaticText" {
+        text
+    } else {
+        None
+    }
+}
+
 fn hit_at(point: CGPoint) -> Result<CFRetained<AXUIElement>, BackendError> {
     let system = unsafe { AXUIElement::new_system_wide() };
     let mut hit = std::ptr::null();
@@ -579,7 +591,7 @@ impl Backend for MacBackend {
             let role = attributes.role.clone().unwrap_or_default();
             let password = mapping::is_password(attributes.subrole.as_deref());
             let sensitive = password
-                || (mapping::is_editable(&role)
+                || ((mapping::is_editable(&role) || role == "AXStaticText")
                     && [
                         attributes.title.as_deref(),
                         attributes.description.as_deref(),
@@ -608,11 +620,7 @@ impl Backend for MacBackend {
                 depth,
                 role: mapping::role_for(&role),
                 name: if password { String::new() } else { label },
-                value: if sensitive || !mapping::is_editable(&role) {
-                    None
-                } else {
-                    Some(text_value.unwrap_or_default())
-                },
+                value: snapshot_text_value(&role, sensitive, text_value),
                 is_password: sensitive,
                 states: ElementStates {
                     enabled: attributes.enabled.unwrap_or(true),
@@ -809,6 +817,43 @@ mod tests {
         let backend = attached_fixture("google chrome");
         let _ = MacBackend::set_bool(&backend.application, "AXEnhancedUserInterface", true);
         backend
+    }
+
+    #[test]
+    fn static_snapshot_text_does_not_bypass_sensitive_filtering() {
+        assert_eq!(
+            snapshot_text_value("AXStaticText", false, Some("ready".to_owned())),
+            Some("ready".to_owned())
+        );
+        assert_eq!(
+            snapshot_text_value("AXStaticText", true, Some("withheld".to_owned())),
+            None
+        );
+    }
+
+    #[test]
+    #[ignore = "requires local GUI, Google Chrome, and Accessibility permission"]
+    fn observes_chrome_static_text_value() {
+        let start = Instant::now();
+        let mut backend =
+            chrome_fixture("<title>Compuse static text fixture</title><p>Job output is ready</p>");
+        wait_for(|| {
+            backend
+                .snapshot()
+                .ok()?
+                .elements
+                .iter()
+                .any(|el| {
+                    el.role == compuse_agent::Role::Text
+                        && el.name.is_empty()
+                        && el.value.as_deref() == Some("Job output is ready")
+                })
+                .then_some(())
+        });
+        println!(
+            "Static AX value observed_ms: {:.2}",
+            start.elapsed().as_secs_f64() * 1000.
+        );
     }
 
     #[test]

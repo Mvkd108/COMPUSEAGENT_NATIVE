@@ -141,3 +141,7 @@ Installed BlackHole 2ch 0.7.1 on the test VM only. After restarting coreaudiod i
 The playback timing includes process and output startup; it is not voice-onset latency. CPAL reported two transient buffer errors in one trial, which still passed the audio and PNG checks. These are comparative measurements on a virtual loopback, not physical-mic or echo-cancellation qualification. Adopted CPAL in ADR 0033; the voice shortcut now captures four seconds in memory and starts a foreground PNG capture concurrently. Neither artifact is uploaded or persisted.
 
 **Milestone commit.** `Capture macOS microphone audio and screen concurrently`.
+
+## Job Watch review — static text
+
+Kept read-only AXStaticText values in the filtered snapshot so Job Watches can match text without an AX title. Retained password and payment guards. A live Chrome fixture observed a titleless static label in 81.19 ms, including attach; the live sensitive-field and visual refusal fixtures passed.
