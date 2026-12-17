@@ -339,3 +339,17 @@ On the 12-core virtual M4 Pro, converted the same 2.51 s synthesized loopback cl
 | 8 | 133.37 / 119.51 / 151.75 / 137.35 / 130.36 | 133.37 | 5/5 |
 
 Keep default threading. These five repetitions test consistency on one clip, not general accuracy. The probe can be repeated after converting the AIFF with `ffmpeg -i "$clip" -ac 1 -ar 16000 -f f32le "$pcm"`: set `COMPUSE_WHISPER_PCM` to the PCM file and `COMPUSE_WHISPER_MODEL` to local `tiny.en`, then run `cargo test -p compuse-macos --locked --lib whisper_decode_thread_probe -- --ignored --nocapture`.
+
+## Quartz pointer dispatch: split click and drag pacing
+
+Pointer dispatch was the largest measured native budget miss: three 20 ms sleeps alone exceed the 30 ms p95 budget for drag. A process sample during the Chrome fixture found 46 samples waiting in the two sleep sites of `MacBackend::mouse`. A uniform 5 ms candidate verified the Calculator click but timed out waiting for Chrome's trusted drag-pad state change. Keep the split candidate: 5 ms after the move and between ordinary click events, 20 ms between pressed drag events. Posting route, hit validation, and window rechecks are unchanged.
+
+Twenty alternating paired live runs on the same VM, with nearest-rank p95. Dispatch starts at the confirmed backend action; verification is the subsequent AX-observed effect, not the Quartz return value. Chrome verification p95 (excluding dispatch) was 75.23 → 75.03 ms for the pad and 26.54 → 25.74 ms for the range.
+
+| Action / target | Baseline p50 / p95 (ms) | Split p50 / p95 (ms) | Verified baseline → split |
+|---|---:|---:|---:|
+| Calculator click | 53.91 / 59.80 | 18.80 / 20.98 | 20/20 → 20/20 |
+| Chrome trusted pad drag | 84.04 / 92.07 | 64.57 / 76.00 | 20/20 → 20/20 |
+| Chrome HTML range drag | 81.36 / 87.49 | 60.38 / 69.93 | 20/20 → 20/20 |
+
+Click met the 30 ms p95 budget on this fixture; drag remains above it. Other apps and a physical multi-display system were not qualified. Repeat the existing ignored `calculator_snapshot_ax_press_keyboard_and_mouse` and `chrome_fixture_edit_toggle_drag_and_sensitive_refusal` tests serially with `--nocapture`, putting Calculator in front before its test.

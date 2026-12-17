@@ -32,7 +32,8 @@ use crate::mapping::{self, HandleRegistry, attribute, error};
 const MAX_NODES: usize = 5000;
 const MAX_DEPTH: u16 = 64;
 const MESSAGING_TIMEOUT_SECONDS: f32 = 2.0;
-const MOUSE_EVENT_INTERVAL: Duration = Duration::from_millis(20);
+const MOUSE_EVENT_INTERVAL: Duration = Duration::from_millis(5);
+const MOUSE_DRAG_INTERVAL: Duration = Duration::from_millis(20);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AttachError {
@@ -648,7 +649,11 @@ impl MacBackend {
         while let Some(event) = events.next() {
             CGEvent::post(CGEventTapLocation::HIDEventTap, Some(event));
             if events.peek().is_some() {
-                std::thread::sleep(MOUSE_EVENT_INTERVAL);
+                std::thread::sleep(if to.is_some() {
+                    MOUSE_DRAG_INTERVAL
+                } else {
+                    MOUSE_EVENT_INTERVAL
+                });
             }
         }
         Ok(())
@@ -1358,18 +1363,18 @@ slider.oninput = e => { if (e.isTrusted) document.getElementById('rangeResult').
                     },
                 )
                 .unwrap();
-            start
+            (start, start.elapsed().as_secs_f64() * 1000.0)
         };
-        let start = drag(&mut backend, &pad.handle, 0.2, 0.8);
+        let (start, act_ms) = drag(&mut backend, &pad.handle, 0.2, 0.8);
         wait_for(|| {
             (find(&mut backend, "Fixture result").value.as_deref() == Some("dragged")).then_some(())
         });
         println!(
-            "Drag AX verified_ms: {:.2}",
+            "Drag act_ms: {act_ms:.2}; drag plus verification_ms: {:.2}",
             start.elapsed().as_secs_f64() * 1000.0
         );
         let range = find(&mut backend, "Fixture range");
-        let start = drag(&mut backend, &range.handle, 78.0 / 360.0, 282.0 / 360.0);
+        let (start, act_ms) = drag(&mut backend, &range.handle, 78.0 / 360.0, 282.0 / 360.0);
         let result = wait_for(|| {
             let result = find(&mut backend, "Fixture range result")
                 .value?
@@ -1378,7 +1383,7 @@ slider.oninput = e => { if (e.isTrusted) document.getElementById('rangeResult').
             (result >= 75).then_some(result)
         });
         println!(
-            "HTML range 20 -> {result}, AX verified_ms: {:.2}",
+            "HTML range 20 -> {result}, act_ms: {act_ms:.2}; drag plus verification_ms: {:.2}",
             start.elapsed().as_secs_f64() * 1000.0
         );
     }
