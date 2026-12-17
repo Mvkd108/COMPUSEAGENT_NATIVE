@@ -423,3 +423,34 @@ Status-item construction was the largest timed phase without a config; AppKit in
 In the configured fixture with provider environment variables unset, the eager check did not finish within a 10-second watchdog and the SecurityAgent process appeared. A separate `sample` run placed all 691 collected main-thread samples in the startup config read, waiting for Security Server below `SecKeychainFindGenericPassword`. No authorization prompt was accepted or bypassed. The candidate skipped that eager probe and reached readiness **10/10** in 109.42 ms p50 / 126.24 ms p95. That is an authorization-blocked comparison, not an estimate of the cost of an already-authorized Keychain read. Without config, the candidate measured 108.04 / 121.32 ms; the baseline readiness p50s above span this result. Keep the deferral only for removing the startup authorization dependency.
 
 Separate 60-second idle profiles measured 38.02 MiB baseline without config, 37.97 MiB candidate without config, and 37.97 MiB candidate with config (median and max identical within each run). All measured 0.00% idle CPU, at centisecond `ps` precision. No successful configured baseline reached idle, and there is no demonstrated steady-state RSS improvement. The 50 ms and 30 MB budgets remain unmet on this VM. Framework relinking and release-profile changes were not tested.
+
+## Tray launch ordering and release profiles
+
+Native arm64 builds on the same macOS 26.6.2 M4 Pro VM, empty provider config, fresh processes with system caches left warm. A temporary probe recorded first main-queue callback, hotkey registration and menu attachment. An external observer checked the application's AX extras menu item for on-screen geometry; this is time to an externally observable status item, not pixel presentation. Quartz did not report the menu bar item as a window owned by the tray PID. No timing marker was kept in production.
+
+### AppKit ordering and status representation
+
+Twelve launches per variant in alternating order. Visibility requires the AX item's size and position to place it within the main display. The separate initial size-only pass could report items before their placement was known; for text and deferred text it reported 96.76 / 107.73 and 93.66 / 107.89 ms respectively. The stricter position check gave the figures below and is the visibility proxy used for the comparison.
+
+| Variant | Ready p50 / p95 | Status item in AX p50 / p95 | Menu attached p50 / p95 | Hotkeys registered p50 / p95 | RSS p50 |
+|---|---:|---:|---:|---:|---:|
+| Text, existing ordering | 98.28 / 122.69 ms | 207.77 / 725.61 ms | 86.08 / 110.46 ms | 86.09 / 110.46 ms | 38.20 MiB |
+| Accessory then explicit `finishLaunching()` | 101.86 / 109.51 ms | 209.17 / 703.16 ms | 88.47 / 95.84 ms | 88.47 / 95.85 ms | 38.25 MiB |
+| Text, status item dispatched after loop entry | 47.93 / 57.05 ms | 209.10 / 237.71 ms | 90.90 / 101.20 ms | 41.06 / 46.16 ms | 38.23 MiB |
+| System template image | 105.30 / 120.38 ms | 458.60 / 712.13 ms | 92.07 / 98.31 ms | 92.07 / 98.31 ms | 41.22 MiB |
+
+The baseline already sets Accessory before AppKit's implicit `finishLaunching()`. Early explicit completion and the template image did not improve median readiness or status visibility; the icon also added about 3 MiB of RSS. Deferral advanced the registration and readiness markers and improved the tail of AX geometry discovery in this sample, but not median status appearance. The AX discovery tail varied substantially with the detection condition; it does not establish a pixel-presentation improvement.
+
+In a separate 16-launch-per-build trial, posted Control–Option–Space at the readiness marker and verified that the drawer was onscreen without changing foreground, 16/16 on each build. From process spawn to drawer appeared: **181.02 / 212.42 ms** baseline versus **182.89 / 191.16 ms** deferred (p50 / p95). From key post to drawer appeared: **93.34 / 116.78 ms** versus **89.13 / 127.97 ms**. The early marker did not reliably translate to faster user interaction, and the menu attached later at the median. Retain the original launch sequence and text item.
+
+### Release build comparison
+
+Used three clean target directories and `cargo build --release --locked -p compuse-cli --bin compuse` with cached dependencies, measuring wall-clock time with `time -p`. Both LTO candidates set `CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1` and `CARGO_PROFILE_RELEASE_STRIP=symbols` along with their respective `CARGO_PROFILE_RELEASE_LTO`. Instrumentation was identical across the builds. Measured 20 launches per profile in alternating order, retaining the default text and eager status-item behavior. RSS is from `ps` two seconds after the visibility/readiness checks. Build times cover one clean native build each, not incremental builds or the universal release pipeline.
+
+| Release profile | Clean build wall clock | CLI binary bytes | Readiness p50 / p95 | RSS p50 / p95 |
+|---|---:|---:|---:|---:|
+| Cargo default | 28.02 s | 7,592,496 | 93.46 / 110.01 ms | 38.26 / 38.33 MiB |
+| Thin LTO, one codegen unit, stripped | 33.29 s | 5,468,768 | 92.43 / 110.09 ms | 38.22 / 38.28 MiB |
+| Fat LTO, one codegen unit, stripped | 49.25 s | 4,875,088 | 94.71 / 110.06 ms | 38.03 / 38.14 MiB |
+
+The binaries were 28% and 36% smaller, but the readiness p95 was unchanged and the largest RSS difference was 0.23 MiB. Clean builds took 19% and 76% longer. Do not change `Cargo.toml`. Neither variant meaningfully moves the 50 ms or 30 MB budgets.
