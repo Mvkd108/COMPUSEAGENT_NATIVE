@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
+use std::time::Instant;
 
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -14,20 +15,24 @@ use windows::Win32::Graphics::Gdi::{
     MonitorFromPoint, PAINTSTRUCT, PS_SOLID, SelectObject, SetWindowRgn,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Controls::{
+    TOOLTIPS_CLASSW, TTF_IDISHWND, TTF_SUBCLASS, TTM_ADDTOOLW, TTM_POP, TTS_ALWAYSTIP, TTTOOLINFOW,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetMessageW,
     GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, KillTimer, MSG, PostMessageW,
     PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SM_SWAPBUTTON, SW_SHOWNOACTIVATE,
-    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetTimer, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, TranslateMessage, WM_APP, WM_CLOSE, WM_DESTROY, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP,
+    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetTimer, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, TranslateMessage, WINDOW_STYLE, WM_APP, WM_CLOSE, WM_DESTROY,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
-use windows::core::w;
+use windows::core::{PWSTR, w};
 
 const ORB_SIZE: i32 = 64;
 const TIMER_ID: usize = 1;
+const FRAME_INTERVAL_MS: u32 = 16;
 const WM_ORB_QUIT: u32 = WM_APP + 30;
 
 #[repr(u8)]
@@ -66,9 +71,74 @@ struct OrbWindowState {
     shared: Arc<OrbShared>,
     events: Sender<OrbEvent>,
     phase: f32,
-    smooth_level: f32,
+    level: Spring,
+    last_frame: Instant,
+    tooltip: Option<HWND>,
     drag: Option<OrbDrag>,
     movable: bool,
+}
+
+#[derive(Default)]
+struct Spring {
+    value: f32,
+    velocity: f32,
+}
+
+impl Spring {
+    fn step(&mut self, target: f32, seconds: f32) {
+        let displacement = self.value - target;
+        let slope = self.velocity + 20.0 * displacement;
+        let decay = (-20.0 * seconds).exp();
+        self.value = target + (displacement + slope * seconds) * decay;
+        self.velocity = (self.velocity - 20.0 * slope * seconds) * decay;
+    }
+}
+
+fn create_tooltip(hwnd: HWND, movable: bool) -> Option<HWND> {
+    let tooltip = unsafe {
+        CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+            TOOLTIPS_CLASSW,
+            w!(""),
+            WS_POPUP | WINDOW_STYLE(TTS_ALWAYSTIP),
+            0,
+            0,
+            0,
+            0,
+            Some(hwnd),
+            None,
+            None,
+            None,
+        )
+    }
+    .ok()?;
+    let label = if movable {
+        w!("Compuse Voice Orb • Click to speak, drag to move, right-click for the panel")
+    } else {
+        w!("Compuse Voice Orb")
+    };
+    let tool = TTTOOLINFOW {
+        cbSize: std::mem::size_of::<TTTOOLINFOW>() as u32,
+        uFlags: TTF_IDISHWND | TTF_SUBCLASS,
+        hwnd,
+        uId: hwnd.0 as usize,
+        lpszText: PWSTR(label.as_ptr().cast_mut()),
+        ..Default::default()
+    };
+    unsafe {
+        if SendMessageW(
+            tooltip,
+            TTM_ADDTOOLW,
+            None,
+            Some(LPARAM(&raw const tool as isize)),
+        )
+        .0 == 0
+        {
+            let _ = DestroyWindow(tooltip);
+            return None;
+        }
+    }
+    Some(tooltip)
 }
 
 struct OrbDrag {
@@ -304,7 +374,9 @@ fn run_orb_loop(
         shared,
         events,
         phase: 0.0,
-        smooth_level: 0.0,
+        level: Spring::default(),
+        last_frame: Instant::now(),
+        tooltip: create_tooltip(hwnd, movable),
         drag: None,
         movable,
     });
@@ -312,7 +384,7 @@ fn run_orb_loop(
     unsafe {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, state_ptr as isize);
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        let _ = SetTimer(Some(hwnd), TIMER_ID, 33, None);
+        let _ = SetTimer(Some(hwnd), TIMER_ID, FRAME_INTERVAL_MS, None);
     }
 
     let _ = ready.send(Ok(hwnd.0 as usize));
@@ -372,7 +444,10 @@ unsafe extern "system" fn orb_window_proc(
                     update_drag(hwnd, state, released);
                 }
                 let target = f32::from_bits(state.shared.level_bits.load(Ordering::Relaxed));
-                state.smooth_level = state.smooth_level * 0.72 + target * 0.28;
+                let now = Instant::now();
+                let elapsed = now.duration_since(state.last_frame).as_secs_f32();
+                state.last_frame = now;
+                state.level.step(target, elapsed.min(0.1));
                 let mode = OrbMode::from_u8(state.shared.mode.load(Ordering::Relaxed));
                 let step = match mode {
                     OrbMode::Idle => 0.06,
@@ -380,7 +455,7 @@ unsafe extern "system" fn orb_window_proc(
                     OrbMode::Thinking => 0.22,
                     OrbMode::Done => 0.10,
                 };
-                state.phase = (state.phase + step) % std::f32::consts::TAU;
+                state.phase = (state.phase + step * elapsed / 0.033) % std::f32::consts::TAU;
                 unsafe {
                     let _ = InvalidateRect(Some(hwnd), None, false);
                 }
@@ -394,7 +469,7 @@ unsafe extern "system" fn orb_window_proc(
                 (
                     OrbMode::from_u8(state.shared.mode.load(Ordering::Relaxed)),
                     state.phase,
-                    state.smooth_level,
+                    state.level.value.clamp(0.0, 1.0),
                 )
             } else {
                 (OrbMode::Idle, 0.0, 0.0)
@@ -431,6 +506,11 @@ unsafe extern "system" fn orb_window_proc(
             {
                 let mut rect = RECT::default();
                 if unsafe { GetWindowRect(hwnd, &mut rect) }.is_ok() {
+                    if let Some(tooltip) = state.tooltip {
+                        unsafe {
+                            let _ = SendMessageW(tooltip, TTM_POP, None, None);
+                        }
+                    }
                     state.drag = Some(OrbDrag {
                         cursor,
                         origin: (rect.left, rect.top),
@@ -475,6 +555,20 @@ unsafe extern "system" fn orb_window_proc(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spring_settles_and_is_independent_of_frame_partition() {
+        let mut spring = Spring::default();
+        let mut single_frame = Spring::default();
+        single_frame.step(1.0, 0.16);
+        for _ in 0..10 {
+            spring.step(1.0, 0.016);
+        }
+        assert!((spring.value - single_frame.value).abs() < 0.00001);
+        assert!(spring.value > 0.5 && spring.value < 1.0);
+        spring.step(1.0, 1.0);
+        assert!((spring.value - 1.0).abs() < 0.00001);
+    }
 
     #[test]
     fn primary_mouse_button_uses_physical_right_when_swapped() {
