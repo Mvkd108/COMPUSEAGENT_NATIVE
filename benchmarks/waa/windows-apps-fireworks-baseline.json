@@ -1,0 +1,126 @@
+{
+  "suite": "perf/waa-windows-apps.json",
+  "provider": "fireworks",
+  "passes": [
+    {
+      "pass": 1,
+      "summary": {
+        "tasks": 5,
+        "committed": 4,
+        "success_rate": 0.8,
+        "mean_wall_ms": 4677.5,
+        "mean_planner_calls": 4.4,
+        "input_tokens": 28807,
+        "output_tokens": 761,
+        "estimated_usd": 0.006218
+      },
+      "tasks": [
+        {
+          "id": "notepad_draft",
+          "exit_code": 0,
+          "outcome": "committed",
+          "wall_ms": 1038.82,
+          "model_calls": 2,
+          "input_tokens": 1111,
+          "output_tokens": 50
+        },
+        {
+          "id": "calculator_sum",
+          "exit_code": 0,
+          "outcome": "committed",
+          "wall_ms": 12545.95,
+          "model_calls": 10,
+          "input_tokens": 10370,
+          "output_tokens": 431
+        },
+        {
+          "id": "explorer_windows_folder",
+          "exit_code": 0,
+          "outcome": "committed",
+          "wall_ms": 6947.19,
+          "model_calls": 6,
+          "input_tokens": 13096,
+          "output_tokens": 189
+        },
+        {
+          "id": "chrome_new_tab",
+          "exit_code": 0,
+          "outcome": "indeterminate",
+          "wall_ms": 608.24,
+          "model_calls": 1,
+          "input_tokens": 1439,
+          "output_tokens": 16
+        },
+        {
+          "id": "calculator_to_notepad",
+          "exit_code": 0,
+          "outcome": "committed",
+          "wall_ms": 2247.07,
+          "model_calls": 3,
+          "input_tokens": 2791,
+          "output_tokens": 75
+        }
+      ]
+    },
+    {
+      "pass": 2,
+      "summary": {
+        "tasks": 5,
+        "committed": 3,
+        "success_rate": 0.6,
+        "mean_wall_ms": 817.8,
+        "mean_planner_calls": 0.6,
+        "input_tokens": 2996,
+        "output_tokens": 59,
+        "estimated_usd": 0.000635
+      },
+      "tasks": [
+        {
+          "id": "notepad_draft",
+          "exit_code": 0,
+          "outcome": "committed",
+          "wall_ms": 173.3,
+          "model_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "id": "calculator_sum",
+          "exit_code": 0,
+          "outcome": "indeterminate",
+          "wall_ms": 1417.15,
+          "model_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "id": "explorer_windows_folder",
+          "exit_code": 0,
+          "outcome": "indeterminate",
+          "wall_ms": 901.13,
+          "model_calls": 1,
+          "input_tokens": 2096,
+          "output_tokens": 16
+        },
+        {
+          "id": "chrome_new_tab",
+          "exit_code": 0,
+          "outcome": "committed",
+          "wall_ms": 1330.72,
+          "model_calls": 2,
+          "input_tokens": 900,
+          "output_tokens": 43
+        },
+        {
+          "id": "calculator_to_notepad",
+          "exit_code": 0,
+          "outcome": "committed",
+          "wall_ms": 266.83,
+          "model_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    }
+  ]
+}

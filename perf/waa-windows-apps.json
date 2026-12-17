@@ -1,0 +1,35 @@
+{
+  "name": "waa-windows-apps",
+  "tasks": [
+    {
+      "id": "notepad_draft",
+      "apps": ["notepad.exe"],
+      "instruction": "Replace the Notepad editor text with Windows desktop qualification draft.",
+      "max_steps": 8
+    },
+    {
+      "id": "calculator_sum",
+      "apps": ["win32calc.exe"],
+      "instruction": "In Calculator, invoke the buttons Clear, 7, Add, 5, Equals in that order, once each. Check the Result value is 12, then finish.",
+      "max_steps": 14
+    },
+    {
+      "id": "explorer_windows_folder",
+      "apps": ["explorer.exe"],
+      "instruction": "In File Explorer use the Address toolbar's Windows (C:) breadcrumb button to go to the drive root. Then open the Windows folder from the file list; finish only when the Windows folder is open again.",
+      "max_steps": 14
+    },
+    {
+      "id": "chrome_new_tab",
+      "apps": ["chrome.exe"],
+      "instruction": "Invoke the browser toolbar's New Tab button once to create an additional tab, even if a blank tab is already open. Do not navigate to a website.",
+      "max_steps": 8
+    },
+    {
+      "id": "calculator_to_notepad",
+      "apps": ["win32calc.exe", "notepad.exe"],
+      "instruction": "Switch to notepad.exe and replace the editor text with Calculator result: 12.",
+      "max_steps": 8
+    }
+  ]
+}

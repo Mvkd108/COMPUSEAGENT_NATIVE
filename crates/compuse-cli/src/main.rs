@@ -54,7 +54,7 @@ MEMORY:
   compuse see [--app APP] [--provider fireworks|openai|ollama] [--model M] [--width N] \"question\"
       Capture the active or named window in memory and ask a multimodal model (defaults to Fireworks deepseek-v4p1-flash).
   compuse voice [--live | --offline | --fireworks] [--seconds N] [--dry-run]
-      Record a spoken command via Windows microphone, transcribe with Fireworks Whisper, and route automatically.
+      Route a spoken Windows command using offline recognition by default; --live uses OpenAI Realtime.
   compuse config show | set-key <provider> | startup on|off
       Manage DPAPI-encrypted provider keys and Windows startup registration.
   compuse routines list | discover | export <file> | import <file> [--memory FILE]

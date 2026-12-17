@@ -271,6 +271,8 @@ fn planner_failure_is_failed_and_transient() {
     let mut engine = engine(FakeApp::new(), &[], false);
     let report = engine.run("task");
     assert_eq!(report.result.outcome(), OperationOutcome::Failed);
+    assert_eq!(report.planner_calls, 1);
+    assert!(report.steps.is_empty());
     let failure = report.result.failure().unwrap();
     assert_eq!(
         (failure.code(), failure.is_transient()),

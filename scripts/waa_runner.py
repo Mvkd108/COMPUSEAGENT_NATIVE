@@ -87,7 +87,7 @@ def run_single_task(compuse_bin, task, memory_path, provider, model):
     cmd.extend(["--max-steps", str(task["max_steps"])])
     cmd.extend(["--memory", str(memory_path)])
     cmd.extend(["--json", str(report_path)])
-    cmd.append(task["instruction"])
+    cmd.extend(["--", task["instruction"]])
 
     started = time.perf_counter()
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
@@ -108,8 +108,11 @@ def run_single_task(compuse_bin, task, memory_path, provider, model):
             record["outcome"] = payload.get("outcome", "failed")
             record["wall_ms"] = float(payload.get("wall_ms", elapsed_ms))
             steps = payload.get("steps", [])
-            record["model_calls"] = sum(
-                1 for s in steps if s.get("source") != "memory"
+            planner_calls = payload.get("planner_calls")
+            record["model_calls"] = (
+                int(planner_calls)
+                if planner_calls is not None
+                else sum(1 for s in steps if s.get("source") != "memory")
             )
             record["input_tokens"] = sum(
                 int((s.get("tokens") or {}).get("input", 0)) for s in steps
@@ -157,6 +160,8 @@ def main(argv=None):
 
     memory_path.unlink(missing_ok=True)
     report = {"suite": args.suite, "provider": args.provider, "passes": passes}
+    if args.model:
+        report["model"] = args.model
     if args.out:
         pathlib.Path(args.out).write_text(
             json.dumps(report, indent=2) + "\n", encoding="utf-8"

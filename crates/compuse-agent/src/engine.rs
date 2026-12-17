@@ -115,6 +115,7 @@ impl Default for RunLimits {
 pub struct RunReport {
     pub result: OperationResult,
     pub steps: Vec<StepTrace>,
+    pub planner_calls: usize,
 }
 
 type StepObserver = Box<dyn FnMut(&StepTrace) + Send>;
@@ -261,6 +262,7 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
         RunReport {
             result: finish(end, run.correlation_id, run.evidence),
             steps: run.steps,
+            planner_calls: run.model_calls,
         }
     }
 
