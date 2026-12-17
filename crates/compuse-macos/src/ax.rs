@@ -216,14 +216,43 @@ fn is_secure_text(role: &str, subrole: Option<&str>) -> bool {
     mapping::is_password(Some(role)) || mapping::is_password(subrole)
 }
 
+fn is_read_only_label(role: &str) -> bool {
+    matches!(role, "AXStaticText" | "AXHeading")
+}
+
+fn may_be_interactive(role: &str) -> bool {
+    !is_read_only_label(role)
+        && !matches!(
+            role,
+            "AXApplication"
+                | "AXWindow"
+                | "AXWebArea"
+                | "AXGroup"
+                | "AXParagraph"
+                | "AXLayoutArea"
+                | "AXScrollArea"
+                | "AXSplitGroup"
+        )
+}
+
+fn is_credential_label(label: &str) -> bool {
+    label.split(|ch: char| !ch.is_alphanumeric()).any(|word| {
+        ["password", "passcode", "pin", "credential", "credentials"]
+            .iter()
+            .any(|cue| word.eq_ignore_ascii_case(cue))
+    })
+}
+
 fn is_sensitive_field<'a>(
     role: &str,
     subrole: Option<&str>,
     labels: impl IntoIterator<Item = &'a str>,
 ) -> bool {
     is_secure_text(role, subrole)
-        || ((role.is_empty() || mapping::is_editable(role))
-            && labels.into_iter().any(is_payment_card_field))
+        || (may_be_interactive(role)
+            && labels
+                .into_iter()
+                .any(|label| is_payment_card_field(label) || is_credential_label(label)))
 }
 
 fn is_sensitive(element: &AXUIElement) -> bool {
@@ -235,7 +264,7 @@ fn is_sensitive(element: &AXUIElement) -> bool {
         .ok()
         .and_then(|value| as_string(&value));
     let labels = [attribute::TITLE, attribute::DESCRIPTION].map(|name| {
-        (role.is_empty() || mapping::is_editable(&role))
+        may_be_interactive(&role)
             .then(|| {
                 copy_attribute(element, name)
                     .ok()
@@ -857,7 +886,7 @@ mod tests {
     }
 
     #[test]
-    fn payment_label_cues_require_an_input_role() {
+    fn sensitive_label_cues_exempt_read_only_labels_not_interactive_controls() {
         let label = "License expiration date";
         let sensitive = is_sensitive_field("AXStaticText", None, [label]);
         assert!(!sensitive);
@@ -865,8 +894,18 @@ mod tests {
             snapshot_text_value("AXStaticText", sensitive, Some(label.to_owned())).as_deref(),
             Some(label)
         );
-        for role in ["AXTextField", "AXTextArea", "AXComboBox"] {
+        assert!(!is_sensitive_field("AXHeading", None, [label]));
+        for role in [
+            "AXTextField",
+            "AXTextArea",
+            "AXComboBox",
+            "AXPopUpButton",
+            "AXMenuButton",
+            "AXRadioGroup",
+            "AXIncrementor",
+        ] {
             assert!(is_sensitive_field(role, None, [label]));
+            assert!(is_sensitive_field(role, None, ["Account PIN"]));
         }
         assert!(is_sensitive_field(
             "AXTextField",
