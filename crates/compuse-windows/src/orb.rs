@@ -14,14 +14,15 @@ use windows::Win32::Graphics::Gdi::{
     MonitorFromPoint, PAINTSTRUCT, PS_SOLID, SelectObject, SetWindowRgn,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetMessageW,
     GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, KillTimer, MSG, PostMessageW,
-    PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-    SWP_NOSIZE, SWP_NOZORDER, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    TranslateMessage, WM_APP, WM_CLOSE, WM_DESTROY, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_PAINT,
-    WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SM_SWAPBUTTON, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetTimer, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, TranslateMessage, WM_APP, WM_CLOSE, WM_DESTROY, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP,
 };
 use windows::core::w;
 
@@ -74,6 +75,10 @@ struct OrbDrag {
     cursor: (i32, i32),
     origin: (i32, i32),
     moved: bool,
+}
+
+fn primary_mouse_button(swapped: bool) -> i32 {
+    i32::from(if swapped { VK_RBUTTON.0 } else { VK_LBUTTON.0 })
 }
 
 impl OrbDrag {
@@ -362,7 +367,8 @@ unsafe extern "system" fn orb_window_proc(
         WM_TIMER => {
             if let Some(state) = unsafe { ptr.as_mut() } {
                 if state.drag.is_some() {
-                    let released = unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) } >= 0;
+                    let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
+                    let released = unsafe { GetAsyncKeyState(primary_mouse_button(swapped)) } >= 0;
                     update_drag(hwnd, state, released);
                 }
                 let target = f32::from_bits(state.shared.level_bits.load(Ordering::Relaxed));
@@ -469,6 +475,12 @@ unsafe extern "system" fn orb_window_proc(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn primary_mouse_button_uses_physical_right_when_swapped() {
+        assert_eq!(primary_mouse_button(false), i32::from(VK_LBUTTON.0));
+        assert_eq!(primary_mouse_button(true), i32::from(VK_RBUTTON.0));
+    }
 
     #[test]
     fn drag_distinguishes_click_jitter_and_preserves_pointer_offset() {
