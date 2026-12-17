@@ -212,19 +212,42 @@ fn frontmost_pid() -> Option<i32> {
     (unsafe { GetProcessPID(process.as_ptr(), &mut pid) } == 0 && pid > 0).then_some(pid)
 }
 
+fn is_secure_text(role: &str, subrole: Option<&str>) -> bool {
+    mapping::is_password(Some(role)) || mapping::is_password(subrole)
+}
+
+fn is_sensitive_field<'a>(
+    role: &str,
+    subrole: Option<&str>,
+    labels: impl IntoIterator<Item = &'a str>,
+) -> bool {
+    is_secure_text(role, subrole)
+        || ((role.is_empty() || mapping::is_editable(role))
+            && labels.into_iter().any(is_payment_card_field))
+}
+
 fn is_sensitive(element: &AXUIElement) -> bool {
-    copy_attribute(element, attribute::SUBROLE)
+    let role = copy_attribute(element, attribute::ROLE)
         .ok()
         .and_then(|value| as_string(&value))
-        .is_some_and(|subrole| mapping::is_password(Some(&subrole)))
-        || [attribute::TITLE, attribute::DESCRIPTION]
-            .into_iter()
-            .any(|attribute| {
-                copy_attribute(element, attribute)
+        .unwrap_or_default();
+    let subrole = copy_attribute(element, attribute::SUBROLE)
+        .ok()
+        .and_then(|value| as_string(&value));
+    let labels = [attribute::TITLE, attribute::DESCRIPTION].map(|name| {
+        (role.is_empty() || mapping::is_editable(&role))
+            .then(|| {
+                copy_attribute(element, name)
                     .ok()
                     .and_then(|value| as_string(&value))
-                    .is_some_and(|text| is_payment_card_field(&text))
             })
+            .flatten()
+    });
+    is_sensitive_field(
+        &role,
+        subrole.as_deref(),
+        labels.iter().filter_map(Option::as_deref),
+    )
 }
 
 fn snapshot_text_value(role: &str, sensitive: bool, text: Option<String>) -> Option<String> {
@@ -589,16 +612,18 @@ impl Backend for MacBackend {
                 continue;
             };
             let role = attributes.role.clone().unwrap_or_default();
-            let password = mapping::is_password(attributes.subrole.as_deref());
-            let sensitive = password
-                || ((mapping::is_editable(&role) || role == "AXStaticText")
-                    && [
-                        attributes.title.as_deref(),
-                        attributes.description.as_deref(),
-                    ]
-                    .into_iter()
-                    .flatten()
-                    .any(is_payment_card_field));
+            let subrole = attributes.subrole.as_deref();
+            let password = is_secure_text(&role, subrole);
+            let sensitive = is_sensitive_field(
+                &role,
+                subrole,
+                [
+                    attributes.title.as_deref(),
+                    attributes.description.as_deref(),
+                ]
+                .into_iter()
+                .flatten(),
+            );
             let value = (!sensitive && mapping::holds_value(&role))
                 .then(|| copy_attribute(&element, attribute::VALUE).ok())
                 .flatten();
@@ -832,6 +857,26 @@ mod tests {
     }
 
     #[test]
+    fn payment_label_cues_require_an_input_role() {
+        let label = "License expiration date";
+        let sensitive = is_sensitive_field("AXStaticText", None, [label]);
+        assert!(!sensitive);
+        assert_eq!(
+            snapshot_text_value("AXStaticText", sensitive, Some(label.to_owned())).as_deref(),
+            Some(label)
+        );
+        for role in ["AXTextField", "AXTextArea", "AXComboBox"] {
+            assert!(is_sensitive_field(role, None, [label]));
+        }
+        assert!(is_sensitive_field(
+            "AXTextField",
+            Some("AXSecureTextField"),
+            []
+        ));
+        assert!(is_sensitive_field("AXSecureTextField", None, []));
+    }
+
+    #[test]
     #[ignore = "requires local GUI, Google Chrome, and Accessibility permission"]
     fn observes_chrome_static_text_value() {
         let start = Instant::now();
@@ -854,6 +899,28 @@ mod tests {
             "Static AX value observed_ms: {:.2}",
             start.elapsed().as_secs_f64() * 1000.
         );
+    }
+
+    #[test]
+    #[ignore = "requires local GUI, Chrome, Accessibility and Screen Recording permission"]
+    fn visual_capture_allows_a_read_only_expiration_label() {
+        let label = "License expiration date";
+        let mut backend = chrome_fixture(
+            "<title>Compuse visual fixture</title><p aria-label='License expiration date'>License expiration date</p>",
+        );
+        wait_for(|| {
+            backend
+                .snapshot()
+                .ok()?
+                .elements
+                .iter()
+                .any(|element| {
+                    !element.is_password
+                        && (element.name == label || element.value.as_deref() == Some(label))
+                })
+                .then_some(())
+        });
+        crate::capture::capture_window(&mut backend, Some(400), None).unwrap();
     }
 
     #[test]

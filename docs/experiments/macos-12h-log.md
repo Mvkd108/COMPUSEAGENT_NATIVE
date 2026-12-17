@@ -165,3 +165,9 @@ The transparent, click-through AppKit panel stays above the companion while reco
 Apple Speech's on-device request failed with “Siri and Dictation are disabled”; see the [research note](../research/macos-desktop-parity.md) for the API and model sources. The tray now uses a local Whisper GGML model when configured. The BlackHole fixture played a synthesized `say -o` clip into CPAL, captured three seconds of virtual loopback audio and verified the expected phrase. Cold model load plus CPU inference took **474.40 ms** for tiny.en; this excludes recording and does not represent physical microphone performance.
 
 **Milestone commit.** `Transcribe macOS voice input with a local Whisper model`.
+
+## Distinguish AX labels from payment inputs
+
+Apple's macOS SDK defines `AXStaticText` and `AXTextField` as separate roles and `AXSecureTextField` as a subrole. A read-only “License expiration date” label must not block window capture or be hidden from Job Watches just because it contains a payment-related phrase. Apply the same role-aware field check for snapshots and action hit testing. Secure fields remain protected regardless of label, and known payment fields are still withheld before reading AXValue.
+
+**Milestone commit.** `Keep read-only AX labels visible to Job Watches`.
