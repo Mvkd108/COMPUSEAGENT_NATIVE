@@ -1139,6 +1139,7 @@ mod tests {
                 backend
                     .perform(None, &Command::SwitchApp("finder".to_owned()))
                     .unwrap();
+                let act_ms = start.elapsed().as_secs_f64() * 1000.0;
                 let switched = backend.snapshot().unwrap();
                 assert_eq!(frontmost_pid(), Some(backend.pid()));
                 assert_eq!(backend.foreground_application().as_deref(), Some("finder"));
@@ -1148,7 +1149,7 @@ mod tests {
                 );
                 assert!(backend.element(&original.elements[0].handle).is_err());
                 println!(
-                    "SwitchApp foreground and AX verified_ms: {:.2}",
+                    "SwitchApp act_ms: {act_ms:.2}; foreground and AX total_ms: {:.2}",
                     start.elapsed().as_secs_f64() * 1000.0
                 );
             }

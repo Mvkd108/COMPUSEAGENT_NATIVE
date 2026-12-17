@@ -224,3 +224,9 @@ The native observation harness ran 20 snapshots per app. Relative to the median 
 **Milestone commit.** `Classify sensitive desktop fields by role and tokens`.
 
 Follow-up review: recognize card-number abbreviations on inputs. Treat expiry-only input labels as sensitive unless they contain a non-payment qualifier and no payment cue. The four live Chrome capture and watch fixtures passed, including withholding abbreviated card-number fields and allowing an editable license expiry field. Only local label matching changed; no AX requests were added.
+
+## App-switch dispatch hill-climb
+
+The 30 ms act budget is missed most severely by the native VS Code → Finder switch. Split dispatch from the following verified AX observation in the fixture. Three baseline runs measured **1,025.25 / 1,018.75 / 1,027.44 ms** dispatch and **1,095.33 / 1,096.80 / 1,106.30 ms** total; the switch itself, not the following snapshot, dominates. A 1 ms process sample captured 622 frames through foreground restoration, 617 inside AppKit's activation request waiting on an NSCondition.
+
+Apple's [NSRunningApplication.activate(from:options:)](https://developer.apple.com/documentation/appkit/nsrunningapplication/activate(from:options:)) and macOS 26.5 SDK header describe cooperative activation and say that even an accepted request does not prove foreground activation. Tested an explicit current-app sender on macOS 14+, retaining the original activation as fallback and always checking the observed foreground PID. Three candidate runs measured **1,037.94 / 1,031.01 / 1,032.54 ms** dispatch and **1,118.79 / 1,119.53 / 1,109.06 ms** total. Both builds verified all three switches, including stale handle rejection. The prototype did not improve latency and is not retained; the split timing remains in the harness. Opening the app again through NSWorkspace was not tested because it could send a reopen event or launch another instance rather than only switch the existing app.
