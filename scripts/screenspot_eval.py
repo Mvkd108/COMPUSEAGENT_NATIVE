@@ -857,6 +857,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--coord-space and --dump-replies support raw and zoom_raw only")
     if args.point_format and not args.coord_space:
         parser.error("--point-format requires --coord-space")
+    if args.dump_replies and not args.out:
+        parser.error("--dump-replies requires --out")
 
     api_key = os.environ.get("FIREWORKS_API_KEY") or os.environ.get("OPENAI_API_KEY")
     if not api_key:

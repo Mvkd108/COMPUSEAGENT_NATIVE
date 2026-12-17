@@ -17,6 +17,13 @@ import screenspot_eval as sse
 
 
 class ScreenSpotEvalTests(unittest.TestCase):
+    def test_dump_replies_requires_an_output_path(self) -> None:
+        stderr = io.StringIO()
+        with patch("sys.stderr", stderr), self.assertRaises(SystemExit) as caught:
+            sse.main(["--mode", "raw", "--dump-replies"])
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("--dump-replies requires --out", stderr.getvalue())
+
     def test_vision_requests_keep_zero_temperature_and_pass_optional_seed(self) -> None:
         response = MagicMock()
         response.__enter__.return_value.read.return_value = (
