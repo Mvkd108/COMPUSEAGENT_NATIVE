@@ -321,3 +321,9 @@ Alternated isolated test binaries on the same Mac, 120 timed snapshots of Finder
 | Candidate | 31.17 / 30.98 / 34.96 | 35.95 / 37.69 / 41.47 | 31.17 / 37.69 | 360/360 |
 
 Keep the candidate: p95 improved in each adjacent pair and median run p95 fell **1.29 ms (3.3%)**. Both builds were inside the 40 ms p50 / 120 ms p95 budget. This is a small local result with overlapping run ranges, not a cross-machine speedup claim. To repeat, run `cargo test -p compuse-macos --locked --lib finder_observe_latency_probe -- --ignored --nocapture --test-threads=1`.
+
+## Voice endpointing: preserve quieter continuation
+
+After RMS onset, use a lower release threshold (5% of peak RMS, bounded to 0.002–0.005) while retaining the same silence duration, speech guard, and cap. A unit test supplies 150 ms at 0.1 RMS followed by 800 ms at 0.008 RMS; the detector must remain active until the next 600 ms of silence.
+
+The same Command–Option–V probe, BlackHole clip, and local `tiny.en` model yielded **3,698.63 / 3,621.28 / 3,619.96 / 3,615.55 / 3,626.33 ms**, median **3,621.28 ms**, correct **5/5**. This remains **633.53 ms (14.9%)** below the fixed-window median. The 12.06 ms difference from the first endpoint build is not an independent win; the purpose is preserving quiet speech. The live clip was unchanged, and quiet continuation was tested synthetically, not with a physical microphone.

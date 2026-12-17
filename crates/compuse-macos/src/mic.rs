@@ -30,11 +30,19 @@ pub(crate) fn voice_active(rms: f32) -> bool {
 pub(crate) struct VoiceEndpoint {
     speech: Duration,
     silence: Duration,
+    peak_rms: f32,
 }
 
 impl VoiceEndpoint {
     pub(crate) fn observe(&mut self, rms: f32, duration: Duration) -> bool {
-        if voice_active(rms) {
+        let active = if self.speech.is_zero() {
+            voice_active(rms)
+        } else {
+            let release_threshold = (self.peak_rms * 0.05).clamp(0.002, 0.005);
+            rms.is_finite() && rms >= release_threshold
+        };
+        if active {
+            self.peak_rms = self.peak_rms.max(rms);
             self.speech += duration;
             self.silence = Duration::ZERO;
         } else if !self.speech.is_zero() {
@@ -234,6 +242,17 @@ mod tests {
         assert!(!endpoint.observe(0., Duration::from_millis(550)));
         assert!(!endpoint.observe(0.03, Duration::from_millis(50)));
         assert!(!endpoint.observe(0., Duration::from_millis(599)));
+        assert!(endpoint.observe(0., Duration::from_millis(1)));
+    }
+
+    #[test]
+    fn endpoint_preserves_quiet_speech_after_a_loud_onset() {
+        let mut endpoint = VoiceEndpoint::default();
+        assert!(!endpoint.observe(0.1, Duration::from_millis(150)));
+        for _ in 0..8 {
+            assert!(!endpoint.observe(0.008, Duration::from_millis(100)));
+        }
+        assert!(!endpoint.observe(0.001, Duration::from_millis(599)));
         assert!(endpoint.observe(0., Duration::from_millis(1)));
     }
 
