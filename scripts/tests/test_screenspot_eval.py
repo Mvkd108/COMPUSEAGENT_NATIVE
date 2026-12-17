@@ -127,6 +127,39 @@ class ScreenSpotEvalTests(unittest.TestCase):
         self.assertAlmostEqual(gx, 0.5, places=6)
         self.assertAlmostEqual(gy, 0.5, places=6)
 
+    def test_zoom_edge_margin_only_refines_a_valid_edge_point(self) -> None:
+        sample = {
+            "row_idx": 0, "image_url": "dummy", "data_source": "windows",
+            "data_type": "icon", "instruction": "Save", "bbox": [0.0, 0.45, 0.1, 0.55],
+        }
+        for reply, attempts, hit in (
+            ('{"point_2d":[40,500]}', True, True),
+            ('{"point_2d":[500,500]}', False, False),
+            ('{"point_2d":[-1,500]}', False, False),
+        ):
+            with (
+                self.subTest(reply=reply),
+                patch.object(sse, "load_image", return_value=Image.new("RGB", (400, 400))),
+                patch.object(sse, "call_vision_model", side_effect=[
+                    (reply, 2, 1), ('{"point_2d":[500,500]}', 2, 1),
+                ]) as request,
+            ):
+                result = sse.evaluate_sample(
+                    sample, "zoom_raw", "test", "https://example.invalid/v1", "model",
+                    0.2, Path("."), coord_space="relative-1000", point_format="point-2d",
+                    dump_replies=True, zoom_edge_margin=0.05,
+                )
+                self.assertEqual(request.call_count, 1 + attempts)
+                self.assertEqual(len(result["replies"]), 1 + attempts)
+                self.assertEqual(result["zoom_attempted"], attempts)
+                self.assertEqual(result["hit"], hit)
+
+    def test_zoom_edge_margin_rejects_other_modes_and_out_of_range_fractions(self) -> None:
+        for mode, margin in (("raw", "0.05"), ("zoom_raw", "0.51"), ("zoom_raw", "nan")):
+            with self.subTest(mode=mode, margin=margin), patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit) as caught:
+                sse.main(["--mode", mode, "--zoom-edge-margin", margin])
+            self.assertEqual(caught.exception.code, 2)
+
     def test_zoom_verification_refines_and_requeries_on_a_negative(self) -> None:
         sample = {
             "row_idx": 0, "image_url": "dummy", "data_source": "windows",

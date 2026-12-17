@@ -576,6 +576,7 @@ def evaluate_sample(
     coord_space: str | None = None,
     point_format: str = "xy",
     dump_replies: bool = False,
+    zoom_edge_margin: float | None = None,
 ) -> dict[str, Any]:
     started = time.perf_counter()
     image = load_image(sample["image_url"], cache_dir)
@@ -589,6 +590,7 @@ def evaluate_sample(
         reasoning_effort=reasoning_effort, seed=seed, max_dim=max_dim,
     )
     replies = []
+    zoom_attempted = False
 
     def predict_point(im: Image.Image, prompt: str, cropped: bool = False) -> tuple[float, float] | None:
         nonlocal prompt_tokens, completion_tokens
@@ -673,7 +675,11 @@ def evaluate_sample(
         )
         coarse_point = predict_point(image, stage1_prompt)
         final_point = coarse_point
-        if coarse_point is not None:
+        if coarse_point is not None and (
+            zoom_edge_margin is None
+            or min(*coarse_point, 1.0 - coarse_point[0], 1.0 - coarse_point[1]) <= zoom_edge_margin
+        ):
+            zoom_attempted = True
             crop_box = compute_crop_box(coarse_point[0], coarse_point[1], w, h, crop_frac)
             cropped = image.crop(crop_box)
             cw, ch = cropped.size
@@ -790,6 +796,7 @@ def evaluate_sample(
         "bbox": sample["bbox"],
         "predicted": list(final_point) if final_point is not None else None,
         "coarse_hit": coarse_hit,
+        **({"zoom_attempted": zoom_attempted} if zoom_edge_margin is not None else {}),
         **({"replies": replies} if dump_replies else {}),
         "hit": hit,
         "latency_ms": round(elapsed_ms, 1),
@@ -865,6 +872,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base-url", default=DEFAULT_BASE_URL)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--crop-frac", type=float, default=0.36)
+    parser.add_argument("--zoom-edge-margin", type=float, help="Only refine coarse points within this fraction of an image edge")
     parser.add_argument("--reasoning-effort", default="none")
     parser.add_argument("--seed", type=int)
     parser.add_argument("--max-dim", type=int, default=2560)
@@ -876,6 +884,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.max_dim < 1:
         parser.error("--max-dim must be positive")
+    if args.zoom_edge_margin is not None and (
+        args.mode != "zoom_raw" or not 0 <= args.zoom_edge_margin <= 0.5
+    ):
+        parser.error("--zoom-edge-margin requires zoom_raw and a fraction between 0 and 0.5")
     if (args.coord_space or args.dump_replies) and args.mode not in ("raw", "zoom_raw"):
         parser.error("--coord-space and --dump-replies support raw and zoom_raw only")
     if args.point_format and not args.coord_space:
@@ -917,6 +929,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.coord_space,
                 args.point_format or "xy",
                 args.dump_replies,
+                args.zoom_edge_margin,
             ): sample
             for sample in samples
         }
@@ -930,6 +943,11 @@ def main(argv: list[str] | None = None) -> int:
     summary.update(max_dim=args.max_dim, crop_frac=args.crop_frac)
     if args.coord_space:
         summary.update(coord_space=args.coord_space, point_format=args.point_format or "xy")
+    if args.zoom_edge_margin is not None:
+        summary.update(
+            zoom_edge_margin=args.zoom_edge_margin,
+            zoom_attempted=sum(r["zoom_attempted"] for r in results),
+        )
     if args.out:
         out_path = Path(args.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
