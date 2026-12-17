@@ -20,6 +20,7 @@ compuse-openai = { path = "crates/compuse-openai" }
 compuse-testkit = { path = "crates/compuse-testkit" }
 compuse-browser = { path = "crates/compuse-browser" }
 compuse-macos = { path = "crates/compuse-macos" }
+compuse-linux = { path = "crates/compuse-linux" }
 compuse-switchboard = { path = "crates/compuse-switchboard" }
 compuse-companion = { path = "crates/compuse-companion" }
 compuse-mcp = { path = "crates/compuse-mcp" }

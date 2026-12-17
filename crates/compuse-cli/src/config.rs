@@ -66,6 +66,13 @@ pub fn stored_key(env_name: &str) -> Option<String> {
     {
         return Some(value);
     }
+    #[cfg(target_os = "linux")]
+    if let Ok(Some(secret)) =
+        compuse_linux::keyring::lookup_secret(compuse_linux::keyring::DEFAULT_SERVICE, env_name)
+        && !secret.trim().is_empty()
+    {
+        return Some(secret);
+    }
     load_config()
         .keys
         .get(env_name)
@@ -73,6 +80,7 @@ pub fn stored_key(env_name: &str) -> Option<String> {
         .filter(|value| !value.trim().is_empty())
 }
 
+#[cfg(windows)]
 pub fn has_any_api_key() -> bool {
     [
         "FIREWORKS_API_KEY",
@@ -89,6 +97,7 @@ pub fn has_any_api_key() -> bool {
     .any(|name| stored_key(name).is_some())
 }
 
+#[cfg(windows)]
 pub fn detect_provider_for_key(raw_key: &str) -> (&'static str, &'static str) {
     let trimmed = raw_key.trim();
     if trimmed.starts_with("fw_") {
@@ -110,6 +119,7 @@ pub fn detect_provider_for_key(raw_key: &str) -> (&'static str, &'static str) {
     }
 }
 
+#[cfg(windows)]
 pub fn save_detected_key(raw_key: &str) -> Result<&'static str, String> {
     let trimmed = raw_key.trim();
     if trimmed.is_empty() {
@@ -198,6 +208,18 @@ fn set_key(arguments: &Arguments) -> Result<(), String> {
     };
     if key.is_empty() {
         return Err("key cannot be empty".to_owned());
+    }
+    #[cfg(target_os = "linux")]
+    if compuse_linux::keyring::is_available()
+        && compuse_linux::keyring::store_secret(
+            compuse_linux::keyring::DEFAULT_SERVICE,
+            env_name,
+            &key,
+        )
+        .is_ok()
+    {
+        println!("Saved {env_name} in Linux Secret Service keyring.");
+        return Ok(());
     }
     let mut config = load_config();
     config.keys.insert(env_name.to_owned(), key);

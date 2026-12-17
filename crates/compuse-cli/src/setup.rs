@@ -1,8 +1,8 @@
 use std::path::PathBuf;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 use std::time::Instant;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 use compuse_agent::Backend;
 
 use crate::args::Arguments;
@@ -102,6 +102,40 @@ pub fn run(_arguments: &Arguments) -> Result<(), String> {
                 }
             }
             Err(error) => println!("  UIA snapshot:     skipped ({error})"),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        println!("\nLinux native checks:");
+        let display = compuse_linux::mapping::DisplayServer::detect();
+        println!("  display server:   {display:?}");
+        let keyring_ok = compuse_linux::keyring::is_available();
+        println!(
+            "  secret-service:   {}",
+            if keyring_ok {
+                "available"
+            } else {
+                "unavailable (using private config file)"
+            }
+        );
+        match compuse_linux::LinuxWindowTarget::foreground() {
+            Ok(target) => {
+                let app = target.image_name().to_owned();
+                let start = Instant::now();
+                match compuse_linux::LinuxBackend::attach(target)
+                    .map_err(|error| error.to_string())
+                    .and_then(|mut backend| backend.snapshot().map_err(|error| error.to_string()))
+                {
+                    Ok(raw) => println!(
+                        "  AT-SPI2 snapshot: ok ({app}, {} elements in {:.1} ms)",
+                        raw.elements.len(),
+                        start.elapsed().as_secs_f64() * 1000.0
+                    ),
+                    Err(error) => println!("  AT-SPI2 snapshot: skipped ({error})"),
+                }
+            }
+            Err(error) => println!("  AT-SPI2 snapshot: skipped ({error})"),
         }
     }
 
