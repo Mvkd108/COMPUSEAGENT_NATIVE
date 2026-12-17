@@ -595,7 +595,7 @@ impl Backend for MacBackend {
                 } else {
                     Some(text_value.unwrap_or_default())
                 },
-                is_password: password,
+                is_password: sensitive,
                 states: ElementStates {
                     enabled: attributes.enabled.unwrap_or(true),
                     focused: attributes.focused.unwrap_or(false),
@@ -780,6 +780,41 @@ mod tests {
         })
     }
 
+    fn chrome_fixture(html: &str) -> MacBackend {
+        use std::fmt::Write;
+
+        let mut url = "data:text/html,".to_owned();
+        for byte in html.bytes() {
+            write!(url, "%{byte:02X}").unwrap();
+        }
+        open_fixture("Google Chrome", Some(&url));
+        let backend = attached_fixture("google chrome");
+        let _ = MacBackend::set_bool(&backend.application, "AXEnhancedUserInterface", true);
+        backend
+    }
+
+    #[test]
+    #[ignore = "requires local GUI, Google Chrome, and Accessibility permission"]
+    fn visual_capture_refuses_a_payment_only_window() {
+        let mut backend = chrome_fixture(
+            r#"<title>Compuse visual fixture</title><input aria-label="Fixture card number">"#,
+        );
+        wait_for(|| {
+            let snapshot = backend.snapshot().ok()?;
+            snapshot
+                .elements
+                .iter()
+                .any(|el| el.name == "Fixture card number")
+                .then_some(())
+        });
+        assert_eq!(
+            crate::capture::capture_window(&mut backend, Some(400), None)
+                .err()
+                .map(|error| error.kind()),
+            Some(std::io::ErrorKind::PermissionDenied)
+        );
+    }
+
     #[test]
     #[ignore = "requires local GUI, Accessibility permission, and Visual Studio Code"]
     fn native_and_electron_observe_and_switch() {
@@ -856,14 +891,7 @@ pad.onpointerup = e => { if (e.isTrusted && moved) document.getElementById('resu
 const slider = document.getElementById('slider');
 slider.oninput = e => { if (e.isTrusted) document.getElementById('rangeResult').value = slider.value; };
 </script></html>"#;
-        let mut url = "data:text/html,".to_owned();
-        for byte in html.bytes() {
-            use std::fmt::Write;
-            write!(url, "%{byte:02X}").unwrap();
-        }
-        open_fixture("Google Chrome", Some(&url));
-        let mut backend = attached_fixture("google chrome");
-        let _ = MacBackend::set_bool(&backend.application, "AXEnhancedUserInterface", true);
+        let mut backend = chrome_fixture(html);
         let find = |backend: &mut MacBackend, name: &str| {
             let element = || {
                 backend
@@ -924,6 +952,7 @@ slider.oninput = e => { if (e.isTrusted) document.getElementById('rangeResult').
         });
         assert!(protected.value.is_none());
         let payment = find(&mut backend, "Fixture card number");
+        assert!(payment.is_password);
         assert!(payment.value.is_none());
         for field in [protected, payment] {
             assert_eq!(
