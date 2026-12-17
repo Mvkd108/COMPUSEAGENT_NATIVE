@@ -5,6 +5,7 @@ use std::ffi::c_void;
 use std::io;
 use std::ptr::null_mut;
 use std::sync::Arc;
+use std::time::Duration;
 
 use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
@@ -37,6 +38,7 @@ struct PanelState {
     result: Retained<NSTextField>,
     request: Arc<Request>,
     generation: Cell<u64>,
+    recording: Cell<bool>,
 }
 
 define_class!(
@@ -66,10 +68,30 @@ define_class!(
         #[unsafe(method(startVoice:))]
         fn start_voice(&self, _sender: Option<&AnyObject>) {
             let state = self.ivars();
+            if state.recording.replace(true) {
+                return;
+            }
+            let generation = state.generation.get().wrapping_add(1);
+            state.generation.set(generation);
             state.panel.orderFrontRegardless();
-            state.result.setStringValue(&NSString::from_str(
-                "Voice shortcut received. Mic capture is not available yet.",
-            ));
+            state.result.setStringValue(&NSString::from_str("Listening for four seconds…"));
+            std::thread::spawn(move || {
+                let (audio, _) = crate::mic::record_with_screen(Duration::from_secs(4), |_| {});
+                let answer = audio.map(|recording| {
+                    format!(
+                        "Captured {:.1} seconds. Offline transcription is not available yet.",
+                        recording.samples.len() as f64 / f64::from(recording.sample_rate)
+                    )
+                });
+                DispatchQueue::main().exec_async(move || {
+                    CONTROLLER.with_borrow(|controller| {
+                        if let Some(controller) = controller {
+                            controller.ivars().recording.set(false);
+                            controller.show_answer(generation, answer, false);
+                        }
+                    });
+                });
+            });
         }
 
         #[unsafe(method(askScreen:))]
@@ -416,6 +438,7 @@ fn controller(mtm: MainThreadMarker, request: Arc<Request>) -> io::Result<Retain
         result,
         request,
         generation: Cell::new(0),
+        recording: Cell::new(false),
     });
     let controller: Retained<Controller> = unsafe { msg_send![super(allocated), init] };
     let target: &AnyObject = &controller;

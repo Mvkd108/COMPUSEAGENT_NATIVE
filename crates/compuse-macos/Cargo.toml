@@ -12,6 +12,7 @@ compuse-observer.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 base64 = "0.23.1"
 block2 = "0.6.2"
+cpal = "0.18.2"
 dispatch2 = "0.3.1"
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "libc", "objc2-core-foundation", "NSAlert", "NSAppearance", "NSApplication", "NSButton", "NSControl", "NSGraphics", "NSMenu", "NSMenuItem", "NSPanel", "NSResponder", "NSRunningApplication", "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSTextField", "NSView", "NSWindow", "NSWorkspace"] }

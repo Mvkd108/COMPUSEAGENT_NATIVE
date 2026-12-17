@@ -9,6 +9,8 @@ pub mod handoff;
 #[cfg(target_os = "macos")]
 pub mod keychain;
 #[cfg(target_os = "macos")]
+pub mod mic;
+#[cfg(target_os = "macos")]
 pub mod panel;
 #[cfg(target_os = "macos")]
 pub mod tts;

@@ -127,3 +127,17 @@ The macOS CLI uses a native alert for credential confirmation with `--gui-confir
 The tray resolves the startup layout's V key using TIS and Unicode translation. With Dvorak selected, a live Command–Option event on physical keycode 47 opened the voice status while Calculator stayed frontmost. The fallback and non-ANSI mapping are unit tested. Restart the tray after changing input sources.
 
 **Milestone commit.** `Resolve the voice shortcut using the startup keyboard layout`.
+
+## Microphone and screen capture on a loopback device
+
+Installed BlackHole 2ch 0.7.1 on the test VM only. After restarting coreaudiod it appeared as the default 48 kHz two-channel input and output. Recorded `afplay` of the same `say -o` clip in five interleaved trials per backend. Both Rust prototypes requested 1,024 frames. CPAL delivered 1,024 frames per callback; AVAudioEngine via objc2 delivered 4,800. Each trial captured a foreground Calculator PNG while recording.
+
+| Median, five trials | CPAL 0.18.2 | AVAudioEngine via objc2-avf-audio 0.3.2 |
+| --- | ---: | ---: |
+| Startup to first input callback | 85.67 ms | 256.48 ms |
+| Playback process launch to first input block above RMS 0.01 | 150.88 ms | 203.69 ms |
+| Screen capture (attach through PNG encode) | 64.29 ms | 72.71 ms |
+
+The playback timing includes process and output startup; it is not voice-onset latency. CPAL reported two transient buffer errors in one trial, which still passed the audio and PNG checks. These are comparative measurements on a virtual loopback, not physical-mic or echo-cancellation qualification. Adopted CPAL in ADR 0033; the voice shortcut now captures four seconds in memory and starts a foreground PNG capture concurrently. Neither artifact is uploaded or persisted.
+
+**Milestone commit.** `Capture macOS microphone audio and screen concurrently`.
