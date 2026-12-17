@@ -259,3 +259,7 @@ Qualify the existing paths without changing their timing or injecting a fake pro
 
 - **Ask Screen.** Saved only a Fireworks key in an isolated encrypted `COMPUSE_HOME`. Started the tray with both provider environment variables unset. Calculator remained frontmost; the drawer returned **0**, matching its display. The provider-success log reported **230×408**, **29.8 KB PNG**, and **75.2 ms capture**. The answer was visible within **3.46 s** of the start of the UI action batch, including typing and screenshot overhead; provider-only latency was not measured.
 - **Job Watch.** Submitted an absent token while Calculator was frontmost, saw the live “Watching” status, and hid the drawer. Reopening after the normal ten-minute deadline showed “Timed out waiting for” the same token. Submission batch start was **20:35:51.756 UTC**, and timeout screenshot was taken by **20:45:59.322 UTC** (**607.57 s upper bound**, not a measurement of the exact timeout transition). No shortened timer or mocked watch was used.
+
+## Review follow-up: split and abbreviated expiry fields
+
+Recognize single-letter month/year placeholders and split card expiry labels, retaining the known non-payment card qualifiers and the exemption for unqualified full-date formats. The shared classifier applies to editable inputs only for these cues. The Chrome fixture exercises `Exp. M/YY` and `Card Month` for both capture refusal and Job Watch withholding.

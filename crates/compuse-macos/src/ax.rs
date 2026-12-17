@@ -1076,6 +1076,8 @@ mod tests {
             "Expiration date",
             "Expiration date (MM/YYYY)",
             "Exp. MM/YY",
+            "Exp. M/YY",
+            "Card Month",
             "MM/YY",
             "MM/YYYY",
             "MM / YY",
