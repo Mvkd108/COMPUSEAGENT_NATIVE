@@ -429,7 +429,10 @@ fn run(arguments: &Arguments) -> Result<(), String> {
     }
 
     #[cfg(windows)]
-    let _ghost_guard = if mode == mode::ExecutionMode::Background {
+    let panel_run =
+        arguments.value("panel-run").is_some() && arguments.value("gui-confirm").is_some();
+    #[cfg(windows)]
+    let _ghost_guard = if mode == mode::ExecutionMode::Background && !panel_run {
         target_hwnd.map(|hwnd| {
             eprintln!("Mode: background (ghost — keeping your mouse and foreground window).");
             compuse_windows::desktop::BackgroundSession::enter(hwnd)
@@ -457,6 +460,16 @@ fn run(arguments: &Arguments) -> Result<(), String> {
         limits(arguments)?,
     );
     let flag = engine.cancel_flag();
+    #[cfg(windows)]
+    if panel_run {
+        let panel_cancel = Arc::clone(&flag);
+        let confirmation_cancel = Arc::clone(&cancelled);
+        std::thread::spawn(move || {
+            let _ = std::io::stdin().lock().read_line(&mut String::new());
+            confirmation_cancel.store(true, Ordering::SeqCst);
+            panel_cancel.store(true, Ordering::SeqCst);
+        });
+    }
     let cancel_for_ctrlc = Arc::clone(&flag);
     let cancelled_for_ctrlc = Arc::clone(&cancelled);
     ctrlc::set_handler(move || {

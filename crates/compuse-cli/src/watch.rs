@@ -883,6 +883,7 @@ fn dispatch_panel_input(
                             &mode_arg,
                             "--gui-confirm",
                             "--stream",
+                            "--panel-run",
                         ]);
                         if let Some(dir) = data_directory() {
                             cmd.arg("--memory").arg(dir.join("memory.json"));
@@ -890,9 +891,21 @@ fn dispatch_panel_input(
                         add_panel_context(&mut cmd, context.as_deref());
                         cmd.arg("--");
                         cmd.arg(&body);
-                        match stream_run(cmd, &stop_worker, |line| {
-                            panel_bg.append_line("Run", line)
-                        }) {
+                        match stream_run(
+                            cmd,
+                            &stop_worker,
+                            || {
+                                (mode == crate::mode::ExecutionMode::Background)
+                                    .then(|| compuse_windows::desktop::find_window(&app))
+                                    .flatten()
+                                    .map(|window| {
+                                        compuse_windows::desktop::BackgroundSession::enter(
+                                            window.hwnd,
+                                        )
+                                    })
+                            },
+                            |line| panel_bg.append_line("Run", line),
+                        ) {
                             Ok(PanelRunResult::Finished(outcome)) => format!("{app}: {outcome}"),
                             Ok(PanelRunResult::StoppedBeforeStart) => {
                                 format!("{app}: stopped before launch; no action taken")
@@ -926,9 +939,10 @@ enum PanelRunResult {
 }
 
 #[cfg(windows)]
-fn stream_run(
+fn stream_run<T>(
     mut command: std::process::Command,
     stop: &AtomicBool,
+    prepare: impl FnOnce() -> T,
     mut publish: impl FnMut(&str) + Send,
 ) -> Result<PanelRunResult, &'static str> {
     use std::io::{BufRead, BufReader};
@@ -937,13 +951,18 @@ fn stream_run(
     if stop.load(Ordering::Acquire) {
         return Ok(PanelRunResult::StoppedBeforeStart);
     }
+    let _cleanup = prepare();
+    if stop.load(Ordering::Acquire) {
+        return Ok(PanelRunResult::StoppedBeforeStart);
+    }
     let mut child = command
-        .stdin(Stdio::null())
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| "could not start the run process")?;
     let stdout = child.stdout.take().expect("piped stdout");
+    let mut control = child.stdin.take();
     std::thread::scope(|scope| {
         let reader = scope.spawn(move || {
             let mut outcome = None;
@@ -957,6 +976,7 @@ fn stream_run(
             }
             Ok::<_, std::io::Error>(outcome)
         });
+        let mut stop_deadline = None;
         let (status, terminated) = loop {
             match child.try_wait() {
                 Ok(Some(status)) => break (Ok(status), false),
@@ -967,8 +987,20 @@ fn stream_run(
                     break (Err(error), false);
                 }
             }
-            if stop.load(Ordering::Acquire) && child.kill().is_ok() {
-                break (child.wait(), true);
+            if stop.load(Ordering::Acquire) {
+                let deadline = stop_deadline.get_or_insert_with(|| {
+                    drop(control.take());
+                    Instant::now() + Duration::from_secs(2)
+                });
+                if Instant::now() >= *deadline {
+                    match child.kill() {
+                        Ok(()) => break (child.wait(), true),
+                        Err(error) => match child.try_wait() {
+                            Ok(Some(status)) => break (Ok(status), false),
+                            _ => break (Err(error), false),
+                        },
+                    }
+                }
             }
             std::thread::sleep(Duration::from_millis(25));
         };
@@ -1175,9 +1207,48 @@ mod tests {
             "-Command",
             "Write-Output 'step 1: started'; Start-Sleep -Seconds 10; Write-Output 'outcome: committed'",
         ]);
+        struct Restore<'a>(&'a AtomicBool);
+        impl Drop for Restore<'_> {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::Release);
+            }
+        }
+        let restored = AtomicBool::new(false);
         assert_eq!(
-            super::stream_run(command, &stop, |_| stop.store(true, Ordering::Release)),
+            super::stream_run(
+                command,
+                &stop,
+                || Restore(&restored),
+                |_| stop.store(true, Ordering::Release)
+            ),
             Ok(super::PanelRunResult::Terminated)
+        );
+        assert!(restored.load(Ordering::Acquire));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn panel_stop_lets_the_child_finish_cleanup_before_reporting_its_outcome() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let stop = AtomicBool::new(false);
+        let mut command = std::process::Command::new("powershell.exe");
+        command.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Write-Output 'step 1: started'; $null = [Console]::In.ReadLine(); Write-Output 'outcome: refused'",
+        ]);
+        assert_eq!(
+            super::stream_run(
+                command,
+                &stop,
+                || (),
+                |_| stop.store(true, Ordering::Release)
+            ),
+            Ok(super::PanelRunResult::Finished(
+                compuse_contracts::OperationOutcome::Refused
+            ))
         );
     }
 
@@ -1187,7 +1258,7 @@ mod tests {
         let stop = std::sync::atomic::AtomicBool::new(true);
         let command = std::process::Command::new("not-a-valid-compuse-command");
         assert_eq!(
-            super::stream_run(command, &stop, |_| panic!("unexpected progress")),
+            super::stream_run(command, &stop, || (), |_| panic!("unexpected progress")),
             Ok(super::PanelRunResult::StoppedBeforeStart)
         );
     }
