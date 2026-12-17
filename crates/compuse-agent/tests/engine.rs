@@ -1,6 +1,7 @@
 mod support;
 
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 
 use compuse_agent::{
     ActionOutcome, Engine, PlanRejection, PlanTrace, PlannerError, Policy, Risk, RunLimits,
@@ -36,6 +37,21 @@ fn run(
 
 fn refusal_code(report: &RunReport) -> Option<&str> {
     report.result.refusal().map(|refusal| refusal.code())
+}
+
+#[test]
+fn step_observer_receives_the_same_steps_as_the_final_report() {
+    let observed = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&observed);
+    let report = engine(
+        FakeApp::new(),
+        &[r#"{"snapshot":"s1","status":"done","actions":[]}"#],
+        false,
+    )
+    .with_step_observer(move |step| sink.lock().unwrap().push(step.clone()))
+    .run("Find my note about rust");
+    assert_eq!(report.steps.len(), 1);
+    assert_eq!(*observed.lock().unwrap(), report.steps);
 }
 
 #[test]

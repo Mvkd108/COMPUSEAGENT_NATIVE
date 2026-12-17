@@ -798,21 +798,23 @@ fn dispatch_panel_input(
                 let outcome = match std::env::current_exe() {
                     Ok(exe) => {
                         let mut cmd = std::process::Command::new(exe);
-                        cmd.args(["run", "--app", &app, "--mode", &mode_arg, "--gui-confirm"]);
+                        cmd.args([
+                            "run",
+                            "--app",
+                            &app,
+                            "--mode",
+                            &mode_arg,
+                            "--gui-confirm",
+                            "--stream",
+                        ]);
                         if let Some(dir) = data_directory() {
                             cmd.arg("--memory").arg(dir.join("memory.json"));
                         }
+                        cmd.arg("--");
                         cmd.arg(&body);
-                        match cmd.output() {
-                            Ok(out) if out.status.success() => format!("Done on {app}: {body}"),
-                            Ok(out) => {
-                                let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-                                if err.is_empty() {
-                                    format!("Stopped on {app}: {body}")
-                                } else {
-                                    format!("Stopped on {app}: {err}")
-                                }
-                            }
+                        match stream_run(cmd, |line| panel_bg.append_line("Run", line)) {
+                            Ok(Some(outcome)) => format!("{app}: {outcome}"),
+                            Ok(None) => format!("Stopped on {app}"),
                             Err(error) => format!("Failed to start: {error}"),
                         }
                     }
@@ -825,6 +827,39 @@ fn dispatch_panel_input(
             });
         }
     }
+}
+
+#[cfg(windows)]
+fn stream_run(
+    mut command: std::process::Command,
+    mut publish: impl FnMut(&str),
+) -> std::io::Result<Option<String>> {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut outcome = None;
+    let stdout = child.stdout.take().expect("piped stdout");
+    let read = (|| {
+        for line in BufReader::new(stdout).lines() {
+            let line = line?;
+            if let Some(value) = line.strip_prefix("outcome: ") {
+                outcome = Some(value.to_owned());
+            } else if line.starts_with("step ") {
+                publish(&line);
+            }
+        }
+        Ok::<_, std::io::Error>(())
+    })();
+    if read.is_err() {
+        let _ = child.kill();
+    }
+    let status = child.wait()?;
+    read?;
+    Ok(if status.success() { outcome } else { None })
 }
 
 #[cfg(windows)]

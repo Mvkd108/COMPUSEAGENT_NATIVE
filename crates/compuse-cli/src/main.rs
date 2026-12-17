@@ -490,6 +490,17 @@ fn run(arguments: &Arguments) -> Result<(), String> {
     if let Some(host) = companion::mcp_host(arguments)? {
         engine = engine.with_tools(Box::new(host));
     }
+    let stream = arguments.value("stream").is_some();
+    if stream {
+        engine = engine.with_step_observer(|step| {
+            let plan = match step.plan {
+                compuse_agent::PlanTrace::Accepted(status) => format!("{status:?}").to_lowercase(),
+                compuse_agent::PlanTrace::Rejected(_) => "rejected".to_owned(),
+            };
+            let mut out = std::io::stdout().lock();
+            let _ = writeln!(out, "step {}: {plan}", step.index).and_then(|()| out.flush());
+        });
+    }
     #[cfg(windows)]
     let _status_pill = if arguments.value("gui-confirm").is_some() {
         let label = format!("Compuse ({}): {primary_app}", mode.as_str());
@@ -503,7 +514,11 @@ fn run(arguments: &Arguments) -> Result<(), String> {
     run_done.store(true, Ordering::SeqCst);
     save_memory(arguments, engine.take_memory().as_ref())?;
     let value = report::run_json(&choice.label, &report, clock.elapsed());
-    print!("{}", report::run_summary(&value));
+    if stream {
+        println!("outcome: {}", report.result.outcome().token());
+    } else {
+        print!("{}", report::run_summary(&value));
+    }
     write_json(arguments, &value)
 }
 

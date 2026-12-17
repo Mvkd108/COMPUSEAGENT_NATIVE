@@ -117,6 +117,8 @@ pub struct RunReport {
     pub steps: Vec<StepTrace>,
 }
 
+type StepObserver = Box<dyn FnMut(&StepTrace) + Send>;
+
 pub struct Engine<B, P, C> {
     backend: B,
     planner: P,
@@ -127,6 +129,7 @@ pub struct Engine<B, P, C> {
     memory: Option<RecipeBook>,
     tools: Option<Box<dyn ToolHost>>,
     catalog: Vec<ToolSpec>,
+    step_observer: Option<StepObserver>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -174,6 +177,7 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             memory: None,
             tools: None,
             catalog: Vec::new(),
+            step_observer: None,
         }
     }
 
@@ -188,6 +192,11 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
 
     pub fn with_memory(mut self, memory: RecipeBook) -> Self {
         self.memory = Some(memory);
+        self
+    }
+
+    pub fn with_step_observer(mut self, observer: impl FnMut(&StepTrace) + Send + 'static) -> Self {
+        self.step_observer = Some(Box::new(observer));
         self
     }
 
@@ -758,7 +767,7 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
     }
 
     fn record_step(
-        &self,
+        &mut self,
         run: &mut Run<'_>,
         index: usize,
         plan: PlanTrace,
@@ -766,7 +775,7 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
         snapshot: &Snapshot,
     ) {
         let source = std::mem::take(&mut run.source);
-        run.steps.push(StepTrace {
+        let step = StepTrace {
             index,
             plan,
             actions,
@@ -775,7 +784,11 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             observed_elements: snapshot.elements().len(),
             tokens: run.tokens.take(),
             from_memory: source.from_memory,
-        });
+        };
+        if let Some(observer) = &mut self.step_observer {
+            observer(&step);
+        }
+        run.steps.push(step);
     }
 }
 
