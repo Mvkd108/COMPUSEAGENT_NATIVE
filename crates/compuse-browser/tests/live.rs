@@ -1,6 +1,8 @@
+use std::io::ErrorKind;
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use compuse_agent::{
@@ -20,14 +22,47 @@ const PAGE: &str = r#"<!doctype html><html><head><title>Notes</title></head><bod
 
 struct Browser {
     child: Child,
-    endpoint: String,
-    _profile: PathBuf,
+    profile: Profile,
 }
 
 impl Drop for Browser {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+struct Profile(PathBuf);
+
+impl Profile {
+    fn create() -> Self {
+        static NEXT_PROFILE: AtomicU64 = AtomicU64::new(0);
+        loop {
+            let id = NEXT_PROFILE.fetch_add(1, Ordering::Relaxed);
+            let path =
+                std::env::temp_dir().join(format!("compuse-chrome-{}-{id}", std::process::id()));
+            match std::fs::create_dir(&path) {
+                Ok(()) => return Self(path),
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+                Err(error) => panic!("could not create Chrome test profile: {error}"),
+            }
+        }
+    }
+
+    fn debug_port(&self) -> Option<u16> {
+        std::fs::read_to_string(self.0.join("DevToolsActivePort"))
+            .ok()?
+            .lines()
+            .next()?
+            .parse()
+            .ok()
+            .filter(|port| *port != 0)
+    }
+}
+
+impl Drop for Profile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -45,53 +80,48 @@ fn chrome_path() -> Option<PathBuf> {
         })
 }
 
-fn launch() -> Browser {
+fn launch() -> (Browser, BrowserBackend) {
     let chrome = chrome_path().expect("set COMPUSE_CHROME to a Chrome or Chromium binary");
-    let port = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let profile =
-        std::env::temp_dir().join(format!("compuse-chrome-{}-{port}", std::process::id()));
+    let profile = Profile::create();
     let child = Command::new(chrome)
         .args([
             "--headless=new",
             "--no-sandbox",
             "--disable-gpu",
             "--no-first-run",
+            "--remote-debugging-port=0",
         ])
-        .arg(format!("--remote-debugging-port={port}"))
-        .arg(format!("--user-data-dir={}", profile.display()))
+        .arg(format!("--user-data-dir={}", profile.0.display()))
         .arg("about:blank")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    let endpoint = format!("http://127.0.0.1:{port}");
+    let mut browser = Browser { child, profile };
     let deadline = Instant::now() + Duration::from_secs(20);
+    let mut last_error = None;
     while Instant::now() < deadline {
-        if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
-            break;
+        if let Some(status) = browser.child.try_wait().unwrap() {
+            panic!("Chrome exited before its DevTools page was ready: {status}");
+        }
+        if let Some(port) = browser.profile.debug_port() {
+            let endpoint = format!("http://127.0.0.1:{port}");
+            match BrowserBackend::connect(&endpoint, Duration::from_secs(1)) {
+                Ok(backend) => return (browser, backend),
+                Err(error) => last_error = Some(error),
+            }
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    std::thread::sleep(Duration::from_millis(300));
-    Browser {
-        child,
-        endpoint,
-        _profile: profile,
-    }
+    panic!("Chrome DevTools page was not ready: {last_error:?}");
 }
 
-fn open_page(browser: &Browser) -> BrowserBackend {
-    let mut backend = BrowserBackend::connect(&browser.endpoint, Duration::from_secs(10)).unwrap();
+fn open_page(backend: &mut BrowserBackend) {
     let url = format!(
         "data:text/html,{}",
         PAGE.replace('#', "%23").replace('\n', "")
     );
     backend.navigate(&url).unwrap();
-    backend
 }
 
 fn reference(text: &str, role: &str, name: &str) -> String {
@@ -148,8 +178,8 @@ impl Confirmer for Decline {
 #[test]
 #[ignore = "launches a local Chrome; run with --ignored (CI sets COMPUSE_CHROME)"]
 fn observation_reads_roles_names_states_and_hides_passwords() {
-    let browser = launch();
-    let mut backend = open_page(&browser);
+    let (_browser, mut backend) = launch();
+    open_page(&mut backend);
     let raw = backend.snapshot().unwrap();
     assert_eq!(raw.application, "web:data");
     let snapshot = Snapshot::build(SnapshotId(1), raw, ObservationBudget::default());
@@ -173,8 +203,8 @@ fn observation_reads_roles_names_states_and_hides_passwords() {
 #[test]
 #[ignore = "launches a local Chrome; run with --ignored (CI sets COMPUSE_CHROME)"]
 fn engine_completes_a_task_in_a_real_browser_and_the_dom_confirms_it() {
-    let browser = launch();
-    let backend = open_page(&browser);
+    let (_browser, mut backend) = launch();
+    open_page(&mut backend);
     let mut engine = Engine::new(
         backend,
         ScriptedSearch { step: 0 },
@@ -224,8 +254,8 @@ fn engine_completes_a_task_in_a_real_browser_and_the_dom_confirms_it() {
 #[test]
 #[ignore = "launches a local Chrome; run with --ignored (CI sets COMPUSE_CHROME)"]
 fn backend_refuses_to_write_password_fields_and_keys_type_text() {
-    let browser = launch();
-    let mut backend = open_page(&browser);
+    let (_browser, mut backend) = launch();
+    open_page(&mut backend);
     let raw = backend.snapshot().unwrap();
     let password = raw
         .elements
@@ -356,9 +386,8 @@ fn navigation_reaches_allowed_pages_and_redirects_off_the_allowlist_are_refused(
         ("/b", "<title>Second</title><h1>Second</h1>".to_owned()),
         ("/hop", "REDIRECT http://localhost:{port}/".to_owned()),
     ]);
-    let browser = launch();
+    let (_browser, mut backend) = launch();
     let site = format!("web:127.0.0.1:{port}");
-    let mut backend = BrowserBackend::connect(&browser.endpoint, Duration::from_secs(10)).unwrap();
     backend
         .navigate(&format!("http://127.0.0.1:{port}/"))
         .unwrap();

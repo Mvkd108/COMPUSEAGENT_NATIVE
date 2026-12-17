@@ -85,3 +85,11 @@ Calculator independently verified AX invoke, Quartz key, and Quartz click throug
 **Decision.** The v2 modes traded one hit each. Pro had 10 gains and 5 losses across both paired samples (two-sided exact McNemar p=0.302); on holdout alone the gain was one hit at +584.1 ms p50 and about 90% more prompt tokens. The effect was not strong enough to justify a macOS default or product-code port. Retain existing capture and crop primitives without a new automatic refine route.
 
 **Milestone commit.** `Record ScreenSpot macOS grounding comparisons`.
+
+## Iteration 6 — browser live-test CI reliability
+
+PR #4 Linux job `154605866717` failed with `Endpoint("io: Connection refused (os error 111)")` at the first DevTools attachment. It did not reach the navigation or redirect logic. A later unchanged Ubuntu job (`154610449537`) passed; the underlying process or port event was not captured in the failing job. See [browser startup research](../research/browser-backend.md).
+
+The live test launcher now gives each browser a fresh profile, lets Chrome allocate the port atomically, and waits for a successful page attachment instead of probing a bare TCP socket and sleeping. All four concurrent live tests passed locally with Chrome 154.0.8037.93. Product browser code and the CI workflow are unchanged.
+
+**Milestone commit.** `Wait for Chrome-owned DevTools endpoints in live tests`.
