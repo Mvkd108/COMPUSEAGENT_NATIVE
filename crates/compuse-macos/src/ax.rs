@@ -843,13 +843,18 @@ mod tests {
     #[test]
     #[ignore = "requires local GUI, Google Chrome, and Accessibility permission"]
     fn chrome_fixture_edit_toggle_drag_and_sensitive_refusal() {
-        let html = r#"<html><title>Compuse AX fixture</title><input aria-label="Fixture edit" value="before"><input type="checkbox" aria-label="Fixture toggle"><input type="password" aria-label="Fixture protected"><input aria-label="Fixture card number"><button id="pad" aria-label="Fixture drag pad" style="display:block;width:360px;height:80px;margin:40px">Drag pad</button><input id="result" aria-label="Fixture result" value="waiting" readonly><script>
+        let html = r#"<html><title>Compuse AX fixture</title><style>
+input[type=range] { appearance:none;display:block;width:360px;height:20px;margin:40px;background:#ddd }
+input[type=range]::-webkit-slider-thumb { appearance:none;width:20px;height:20px;background:#2675bf }
+</style><input aria-label="Fixture edit" value="before"><input type="checkbox" aria-label="Fixture toggle"><input type="password" aria-label="Fixture protected"><input aria-label="Fixture card number"><button id="pad" aria-label="Fixture drag pad" style="display:block;width:360px;height:80px;margin:40px">Drag pad</button><input id="result" aria-label="Fixture result" value="waiting" readonly><input type="range" id="slider" aria-label="Fixture range" value="20"><input id="rangeResult" aria-label="Fixture range result" value="20" readonly><script>
 const pad = document.getElementById('pad');
 let start;
 let moved = false;
 pad.onpointerdown = e => { start = e.clientX; moved = false; pad.setPointerCapture(e.pointerId); };
 pad.onpointermove = e => { if (e.isTrusted && e.buttons === 1 && e.clientX - start > 100) moved = true; };
 pad.onpointerup = e => { if (e.isTrusted && moved) document.getElementById('result').value = 'dragged'; };
+const slider = document.getElementById('slider');
+slider.oninput = e => { if (e.isTrusted) document.getElementById('rangeResult').value = slider.value; };
 </script></html>"#;
         let mut url = "data:text/html,".to_owned();
         for byte in html.bytes() {
@@ -915,7 +920,7 @@ pad.onpointerup = e => { if (e.isTrusted && moved) document.getElementById('resu
                 .ok()?
                 .elements
                 .into_iter()
-                .find(|el| el.is_password)
+                .find(|el| el.is_password && el.name.is_empty())
         });
         assert!(protected.value.is_none());
         let payment = find(&mut backend, "Fixture card number");
@@ -932,32 +937,51 @@ pad.onpointerup = e => { if (e.isTrusted && moved) document.getElementById('resu
             find(&mut backend, "Fixture result").value.as_deref(),
             Some("waiting")
         );
-        let window = backend.capture_bounds().unwrap();
-        let frame = backend.element_bounds(&pad.handle).unwrap();
-        let x = |fraction| {
-            (((frame.origin.x + fraction * frame.size.width - window.origin.x) * 1000.0)
-                / (window.size.width - 1.0_f64)) as u16
+        let drag = |backend: &mut MacBackend, element: &ElementHandle, from: f64, to: f64| {
+            let window = backend.capture_bounds().unwrap();
+            let frame = backend.element_bounds(element).unwrap();
+            let x = |fraction: f64| {
+                (((frame.origin.x + fraction * frame.size.width - window.origin.x) * 1000.0)
+                    / (window.size.width - 1.0_f64))
+                    .round() as u16
+            };
+            let y = (((frame.origin.y + frame.size.height / 2.0 - window.origin.y) * 1000.0)
+                / (window.size.height - 1.0))
+                .round() as u16;
+            let start = Instant::now();
+            backend.begin_plan();
+            backend
+                .perform_confirmed(
+                    None,
+                    &Command::Drag {
+                        from_x: x(from),
+                        from_y: y,
+                        to_x: x(to),
+                        to_y: y,
+                    },
+                )
+                .unwrap();
+            start
         };
-        let y = (((frame.origin.y + frame.size.height / 2.0 - window.origin.y) * 1000.0)
-            / (window.size.height - 1.0)) as u16;
-        let start = Instant::now();
-        backend.begin_plan();
-        backend
-            .perform_confirmed(
-                None,
-                &Command::Drag {
-                    from_x: x(0.2),
-                    from_y: y,
-                    to_x: x(0.8),
-                    to_y: y,
-                },
-            )
-            .unwrap();
+        let start = drag(&mut backend, &pad.handle, 0.2, 0.8);
         wait_for(|| {
             (find(&mut backend, "Fixture result").value.as_deref() == Some("dragged")).then_some(())
         });
         println!(
             "Drag AX verified_ms: {:.2}",
+            start.elapsed().as_secs_f64() * 1000.0
+        );
+        let range = find(&mut backend, "Fixture range");
+        let start = drag(&mut backend, &range.handle, 78.0 / 360.0, 282.0 / 360.0);
+        let result = wait_for(|| {
+            let result = find(&mut backend, "Fixture range result")
+                .value?
+                .parse::<u32>()
+                .ok()?;
+            (result >= 75).then_some(result)
+        });
+        println!(
+            "HTML range 20 -> {result}, AX verified_ms: {:.2}",
             start.elapsed().as_secs_f64() * 1000.0
         );
     }
@@ -1160,7 +1184,10 @@ pad.onpointerup = e => { if (e.isTrusted && moved) document.getElementById('resu
         let crop = crate::capture::capture_window(&mut backend, Some(4096), Some((500, 500, 0.28)))
             .unwrap();
         let mapping = crop.crop.unwrap();
-        assert_eq!((crop.width, crop.height), (mapping.width, mapping.height));
+        assert_eq!(
+            (crop.width, crop.height),
+            (mapping.crop_w as usize, mapping.crop_h as usize)
+        );
         assert_ne!(frame.dhash, crop.dhash);
         assert!(frame.png_bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
         assert!(crop.png_bytes.starts_with(b"\x89PNG\r\n\x1a\n"));

@@ -4,6 +4,7 @@ mod escalate;
 mod keys;
 mod memory;
 mod observation;
+pub mod perception;
 mod plan;
 mod policy;
 mod reflex;

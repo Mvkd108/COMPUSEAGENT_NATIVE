@@ -7,6 +7,8 @@ use std::time::Duration;
 use base64::{Engine, prelude::BASE64_STANDARD};
 use block2::RcBlock;
 use compuse_agent::Backend;
+pub use compuse_agent::perception::CropMapping;
+use compuse_agent::perception::perceptual_dhash;
 use objc2::AnyThread;
 use objc2_core_foundation::{CFMutableData, CFRetained, CFString, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
@@ -23,42 +25,12 @@ use objc2_screen_capture_kit::{
 
 use crate::MacBackend;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Crop {
-    pub x: usize,
-    pub y: usize,
-    pub width: usize,
-    pub height: usize,
-}
-
-impl Crop {
-    pub fn around(width: usize, height: usize, x: u16, y: u16, fraction: f64) -> Option<Self> {
-        if width == 0 || height == 0 || x > 1000 || y > 1000 || !fraction.is_finite() {
-            return None;
-        }
-        let axis = |size: usize, center: u16| {
-            let length = ((size as f64 * fraction.clamp(0.15, 0.85)).round() as usize)
-                .clamp(size.min(64), size);
-            let center = (size as f64 * f64::from(center) / 1000.0).round() as usize;
-            (center.saturating_sub(length / 2).min(size - length), length)
-        };
-        let (x, width) = axis(width, x);
-        let (y, height) = axis(height, y);
-        Some(Self {
-            x,
-            y,
-            width,
-            height,
-        })
-    }
-}
-
 pub struct CapturedFrame {
     pub width: usize,
     pub height: usize,
     pub source_width: usize,
     pub source_height: usize,
-    pub crop: Option<Crop>,
+    pub crop: Option<CropMapping>,
     pub dhash: u64,
     pub png_bytes: Vec<u8>,
 }
@@ -100,20 +72,6 @@ fn render(image: &CGImage, width: usize, height: usize) -> io::Result<CFRetained
     Ok(context)
 }
 
-fn differences(sample: &[u8]) -> u64 {
-    let luminance = |pixel: &[u8]| {
-        77 * u16::from(pixel[0]) + 150 * u16::from(pixel[1]) + 29 * u16::from(pixel[2])
-    };
-    sample
-        .chunks_exact(36)
-        .flat_map(|row| {
-            (0..32)
-                .step_by(4)
-                .map(move |i| luminance(&row[i..]) > luminance(&row[i + 4..]))
-        })
-        .fold(0, |hash, set| (hash << 1) | u64::from(set))
-}
-
 fn encode(
     image: &CGImage,
     max_width: Option<u32>,
@@ -126,45 +84,54 @@ fn encode(
     }
     let crop = zoom
         .map(|(x, y, fraction)| {
-            Crop::around(source_width, source_height, x, y, fraction)
-                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid crop"))
+            if x > 1000 || y > 1000 || !fraction.is_finite() {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid crop"));
+            }
+            let w = u32::try_from(source_width).map_err(io::Error::other)?;
+            let h = u32::try_from(source_height).map_err(io::Error::other)?;
+            Ok(CropMapping::compute(
+                w,
+                h,
+                x,
+                y,
+                fraction.clamp(0.15, 0.85) as f32,
+            ))
         })
         .transpose()?;
     let cropped = crop
         .map(|c| {
             CGImage::with_image_in_rect(
                 Some(image),
-                area(c.x as f64, c.y as f64, c.width as f64, c.height as f64),
+                area(
+                    f64::from(c.x0),
+                    f64::from(c.y0),
+                    f64::from(c.crop_w),
+                    f64::from(c.crop_h),
+                ),
             )
             .ok_or_else(|| io::Error::other("could not crop screenshot"))
         })
         .transpose()?;
     let image = cropped.as_deref().unwrap_or(image);
-    let hash_context = render(image, 9, 8)?;
-    let data = CGBitmapContextGetData(Some(&hash_context));
-    if data.is_null() {
-        return Err(io::Error::other("could not sample screenshot"));
-    }
-    let dhash = differences(unsafe { std::slice::from_raw_parts(data.cast(), 9 * 8 * 4) });
     let input_width = CGImage::width(Some(image));
     let input_height = CGImage::height(Some(image));
     let width = input_width.min(max_width.unwrap_or(768).clamp(1, 4096) as usize);
     let height = (input_height * width / input_width).max(1);
-    let smaller = if width == input_width {
-        None
-    } else {
-        let context = render(image, width, height)?;
-        Some(
-            CGBitmapContextCreateImage(Some(&context))
-                .ok_or_else(|| io::Error::other("could not resize screenshot"))?,
-        )
-    };
+    let context = render(image, width, height)?;
+    let data = CGBitmapContextGetData(Some(&context));
+    if data.is_null() {
+        return Err(io::Error::other("could not sample screenshot"));
+    }
+    let pixels = unsafe { std::slice::from_raw_parts(data.cast(), width * height * 4) };
+    let dhash = perceptual_dhash::<4>(pixels, width, height);
+    let output = CGBitmapContextCreateImage(Some(&context))
+        .ok_or_else(|| io::Error::other("could not create screenshot image"))?;
     let png = CFMutableData::new(None, 0).ok_or_else(|| io::Error::other("no PNG buffer"))?;
     let destination =
         unsafe { CGImageDestination::with_data(&png, &CFString::from_str("public.png"), 1, None) }
             .ok_or_else(|| io::Error::other("could not create PNG encoder"))?;
     unsafe {
-        destination.add_image(smaller.as_deref().unwrap_or(image), None);
+        destination.add_image(&output, None);
         if !destination.finalize() {
             return Err(io::Error::other("could not encode PNG"));
         }
@@ -337,15 +304,16 @@ mod tests {
     #[test]
     fn crop_preserves_native_4k_coordinates_at_edges() {
         assert_eq!(
-            Crop::around(3840, 2160, 1000, 0, 0.28),
-            Some(Crop {
-                x: 2765,
-                y: 0,
-                width: 1075,
-                height: 605,
-            })
+            CropMapping::compute(3840, 2160, 1000, 0, 0.28),
+            CropMapping {
+                x0: 2765,
+                y0: 0,
+                crop_w: 1075,
+                crop_h: 605,
+                src_w: 3840,
+                src_h: 2160
+            }
         );
-        assert!(Crop::around(3840, 2160, 1001, 0, 0.28).is_none());
     }
 
     #[test]
@@ -354,7 +322,7 @@ mod tests {
         for (i, pixel) in sample.chunks_exact_mut(4).enumerate() {
             pixel[..3].fill(255 - ((i % 9) * 20) as u8);
         }
-        assert_eq!(differences(&sample), u64::MAX);
-        assert_eq!(differences(&[128; 9 * 8 * 4]), 0);
+        assert_eq!(perceptual_dhash::<4>(&sample, 9, 8), u64::MAX);
+        assert_eq!(perceptual_dhash::<4>(&[128; 9 * 8 * 4], 9, 8), 0);
     }
 }

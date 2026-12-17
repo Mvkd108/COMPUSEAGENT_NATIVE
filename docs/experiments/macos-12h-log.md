@@ -24,3 +24,13 @@ Calculator independently verified AX invoke, Quartz key, and Quartz click throug
 **Keychain.** Apple's [SecItemCopyMatching](https://developer.apple.com/documentation/security/secitemcopymatching(_:_:)) describes querying stored items; the existing [Keychain research](../research/macos-keychain.md) documents the standalone CLI's older file-based Keychain API. Inspection found that new saves for `config.json`, `world.json`, and `memory.json` already use authenticated, purpose-bound storage on macOS. Windows DPAPI and macOS Keychain have equivalent routing and legacy-read behavior, not interchangeable ciphertext. The live all-store test needs authorization for its executable: macOS presented a login-Keychain password prompt; the test was denied without entering anything and returned `OSStatus -128` before writing config. World and memory round trips and live timings are pending; no plaintext fallback file was created.
 
 **Milestone commit.** `Qualify native macOS observation and action fixtures` on `devin/macos-12h`.
+
+## Iteration 2 — capture parity and range drag
+
+**Question and sources.** Can the native PNG paths share dHash and 4K crop semantics without a full extra image conversion? Apple's [SCScreenshotManager](https://developer.apple.com/documentation/screencapturekit/scscreenshotmanager) and macOS 26 SDK headers, the objc2-screen-capture-kit 0.3.2 binding, and Apple's [CGWindowListCreateImage](https://developer.apple.com/documentation/coregraphics/cgwindowlistcreateimage) availability were checked. The SDK marks CG capture obsolete in macOS 15. A supported comparison with the existing macOS 14 fallback cannot run on this macOS 26 VM.
+
+**Change.** Both backends use the same Windows-compatible 64-bit dHash sampler, quantized luminance, native-pixel `CropMapping`, and normalized back-projection. macOS hashes and encodes one RGB-normalized raster in memory. The shared vectors cover RGB versus padded RGB, ties after quantization, and 3840×2160 geometry; real capture was qualified on Calculator, not on a physical 4K display.
+
+**Live.** Calculator ScreenCaptureKit window PNG p50 was 81.55 → 63.05 ms (ten full captures per build, before and after, including AX checks and PNG encoding), at 230×408 pixels; encoded size was 36,141 → 30,524 bytes. This is a before/after comparison of the existing ScreenCaptureKit path, not a CG comparison. Native crop produced a 64×114 PNG. Chrome's HTML range changed from 20 to 80 in 88.71 ms as observed through AX; the fixture used a deterministic thumb size and started the pointer on the thumb. No drag dispatch changes were required.
+
+**Milestone commit.** `Share native capture hash and crop semantics`.
