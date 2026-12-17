@@ -256,6 +256,12 @@ impl WindowTarget {
         self.bounds == other.bounds && self.same_element(&other.element)
     }
 
+    fn validate_planned_window(&self, current: &Self) -> Result<(), BackendError> {
+        self.matches(current)
+            .then_some(())
+            .ok_or(BackendError::StaleElement)
+    }
+
     fn contains_hit(&self, element: &AXUIElement) -> bool {
         self.same_element(element)
             || copy_attribute(element, "AXWindow")
@@ -429,8 +435,8 @@ impl MacBackend {
             return Err(BackendError::Unavailable);
         }
         let window = self.foreground_window().ok_or(BackendError::Unavailable)?;
-        if expected.is_some_and(|expected| !expected.matches(&window)) {
-            return Err(BackendError::Unavailable);
+        if let Some(expected) = expected {
+            expected.validate_planned_window(&window)?;
         }
         let validate_hit = |point| {
             let hit = hit_at(point)?;
@@ -704,16 +710,25 @@ mod tests {
             bounds,
         };
         assert!(planned.matches(&same));
+        assert_eq!(planned.validate_planned_window(&same), Ok(()));
         let moved = WindowTarget {
             element: same.element,
             bounds: CGRect::new(CGPoint::new(11.0, 20.0), bounds.size),
         };
         assert!(!planned.matches(&moved));
+        assert_eq!(
+            planned.validate_planned_window(&moved),
+            Err(BackendError::StaleElement)
+        );
         let other = WindowTarget {
             element: unsafe { AXUIElement::new_application(101) },
             bounds,
         };
         assert!(!planned.matches(&other));
+        assert_eq!(
+            planned.validate_planned_window(&other),
+            Err(BackendError::StaleElement)
+        );
         assert!(!planned.contains_hit(&other.element));
     }
 
