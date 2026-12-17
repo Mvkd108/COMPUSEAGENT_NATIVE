@@ -42,4 +42,11 @@ PR: https://github.com/Mvkd108/COMPUSEAGENT_NATIVE/pull/6
 ## Milestone 6 — Bonus Track 4: Live Linux X11 Desktop Evaluation (`CompuseOSWorldAgent`)
 - Added `scripts/osworld_linux_live_eval.py` running `benchmarks/osworld/compuse_agent.py` (`CompuseOSWorldAgent` + Fireworks `accounts/fireworks/models/qwen4-max`) against real Google Chrome windows on a live headless X11 (`Xvfb 1280x800x24`) desktop using ImageMagick `import` PNG capture, `xdotool` input injection, and HTTP server-side side-effect verification.
 - Measured Live Linux Desktop Score: **`5 / 5` (100.0%)** — `form_submit` (6 steps, 10.58s), `settings_toggle` (4 steps, 4.94s), `wizard_multistep` (5 steps, 7.41s), `counter_target` (5 steps, 8.69s), `search_open` (3 steps, 3.61s).
-- WAA Run 3 (`CompuseWaaAgent v3`, 52 official WAA tasks across all 12 domains, `per_domain_cap=5`, `max_steps=18`) running live on the Windows 11 KVM VM.
+- Hardened `scripts/osworld_linux_live_eval.py` to spawn its own isolated `Xvfb` display, keep Chrome sandboxed and restricted to `127.0.0.1`, fail fast on API errors, and support `scroll`/`moveTo`/`dragTo`.
+
+## Milestone 7 — Official WAA Run 4 Scaled Hill-Climb (52 Tasks, All 12 Domains: **59.42%**)
+- Diagnosed and fixed two run-level issues from Run 3 (duplicate background runner contention + `_open_setup` missing HTTP timeout on `largefile.txt`).
+- Re-ran clean single-process **52-task official Microsoft WindowsAgentArena evaluation** (`per_domain_cap=5` across all 12 domains, `max_steps=18`, `CompuseWaaAgent v3` with Name Box + range-select-before-`Ctrl+D` Calc rule + Edge default profile compatibility + Fireworks `accounts/fireworks/models/qwen4-max`).
+- Measured Result: **`30.8989 / 52` (59.42%)** — **`+27.99 pp` (`+89.1%` relative)** over Run 1 baseline (`31.43%`) and **`+19.65 pp`** over Run 2 (`39.77%`).
+- Per-domain measured results: `settings` `5/5` (`100.0%`), `microsoft_paint` `3/3` (`100.0%`), `notepad` `2/2` (`100.0%`), `file_explorer` `4/5` (`80.0%`), `libreoffice_calc` `4/5` (`80.0%`, up from `0.0%`), `vs_code` `3/5` (`60.0%`), `chrome` `2.8989/5` (`58.0%`), `clock` `2/4` (`50.0%`), `msedge` `2/5` (`40.0%`, up from `0.0%`), `libreoffice_writer` `2/5` (`40.0%`), `vlc` `1/5` (`20.0%`, up from `0.0%`), `windows_calc` `0/3` (`0.0%`).
+- Recorded exact measured tables in `benchmarks/waa/RESULTS.md` and `README.md`.

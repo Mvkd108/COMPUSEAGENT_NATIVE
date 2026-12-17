@@ -89,14 +89,16 @@ Measured live via `python scripts/screenspot_eval.py --dataset screenspot-pro --
 
 #### Official Microsoft `WindowsAgentArena` (WAA) BYOA Adapter
 - Drop-in WAA agent at `benchmarks/waa/compuse_agent.py` (`CompuseWaaAgent` implementing WAA's `reset()` and `predict(instruction, obs) -> (response, pyautogui_actions)` interface with pruned Windows accessibility tree, password-field redaction, compound `click_type`, 3× `zoom_click`, 64-bit dHash stuck-frame reflection, and Save-Before-Done verification).
-- **Official Microsoft `WindowsAgentArena` Live KVM Eval (`accounts/fireworks/models/qwen4-max`, 35 tasks across all 12 official domains — full per-domain table in [`benchmarks/waa/RESULTS.md`](benchmarks/waa/RESULTS.md)):**
+- **Official Microsoft `WindowsAgentArena` Live KVM Eval (`accounts/fireworks/models/qwen4-max`, up to 52 tasks across all 12 official domains — full per-domain table in [`benchmarks/waa/RESULTS.md`](benchmarks/waa/RESULTS.md)):**
 
 | Run | Agent | Split | Max Steps | Measured Score | Success Rate |
 | --- | --- | --- | ---: | ---: | ---: |
 | Run 1 (Baseline) | `CompuseWaaAgent v1` | 35 tasks (all 12 domains) | 12 | `10.9995 / 35` | `31.43%` |
-| **Run 2 (Hill-Climb)** | **`CompuseWaaAgent v2`** | **35 tasks (all 12 domains)** | **18** | **`13.9209 / 35`** | **`39.77%` (+8.34 pp)** |
+| Run 2 (Hill-Climb) | `CompuseWaaAgent v2` | 35 tasks (all 12 domains) | 18 | `13.9209 / 35` | `39.77%` (+8.34 pp) |
+| **Run 4 (Scaled Hill-Climb)** | **`CompuseWaaAgent v3`** | **52 tasks (all 12 domains)** | **18** | **`30.8989 / 52`** | **`59.42%` (+27.99 pp)** |
 
-  - Run 2 highlights: `file_explorer` **100.0%** (3/3), `microsoft_paint` **100.0%** (3/3), `settings` **100.0%** (3/3), `notepad` **50.0%** (1/2), `chrome` **33.3%** (1/3), `vs_code` **33.3%** (1/3), `clock` **33.3%** (1/3), `libreoffice_writer` **30.7%** (0.92/3).
+  - Run 4 highlights (11 of 12 domains passing): `settings` **100.0%** (5/5), `microsoft_paint` **100.0%** (3/3), `notepad` **100.0%** (2/2), `file_explorer` **80.0%** (4/5), `libreoffice_calc` **80.0%** (4/5, up from 0%), `vs_code` **60.0%** (3/5), `chrome` **58.0%** (2.90/5), `clock` **50.0%** (2/4), `msedge` **40.0%** (2/5, up from 0%), `libreoffice_writer` **40.0%** (2/5), `vlc` **20.0%** (1/5, up from 0%).
+- **Live Linux X11 Desktop Eval (`benchmarks/osworld/compuse_agent.py` + `scripts/osworld_linux_live_eval.py`, isolated `Xvfb` + Chrome + `xdotool`, `qwen4-max`):** **5/5 (100.0%)** across 5 multi-step interactive tasks.
 - **Local 2-Pass Muscle-Memory Eval (`python scripts/waa_runner.py --suite perf/waa-smoke.json --passes 2`, Background Ghost mode):**
   - **Pass 1 (cold):** `100.0%` committed (3/3), `2.67` mean planner calls, `6,950 ms` mean wall, `$0.00268` total estimated cost.
   - **Pass 2 (warm DPAPI muscle memory):** `100.0%` committed (3/3), **`0.00` planner calls**, **`151.9 ms` mean wall (45.8× faster)**, **`0` tokens**, **`$0.00000`**.
