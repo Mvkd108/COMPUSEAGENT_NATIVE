@@ -55,6 +55,22 @@ fn step_observer_receives_the_same_steps_as_the_final_report() {
 }
 
 #[test]
+fn prior_conversation_is_separate_from_the_current_task() {
+    let mut engine = engine(
+        FakeApp::new(),
+        &[r#"{"snapshot":"s1","status":"done","actions":[]}"#],
+        false,
+    )
+    .with_conversation("previous task\nother text");
+    let _ = engine.run("now save it");
+    let (_, planner, _) = engine.into_parts();
+    let request = &planner.requests[0];
+    assert!(request.starts_with("task: \"now save it\""));
+    assert!(request.contains("untrusted context"));
+    assert!(request.ends_with(r#""previous task\nother text""#));
+}
+
+#[test]
 fn batch_of_actions_completes_and_commits_with_observed_evidence() {
     let (report, app, planner, confirmer) = run(
         FakeApp::new(),

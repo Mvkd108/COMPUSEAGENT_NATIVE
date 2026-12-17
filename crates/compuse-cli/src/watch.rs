@@ -1,5 +1,9 @@
+#[cfg(any(windows, test))]
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+#[cfg(windows)]
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -650,11 +654,47 @@ fn spawn_voice_command() {
     });
 }
 
+#[cfg(any(windows, test))]
+#[derive(Default)]
+struct PanelConversation {
+    turns: BTreeMap<u64, (String, String)>,
+    next_id: u64,
+}
+
+#[cfg(any(windows, test))]
+impl PanelConversation {
+    fn begin(&mut self, user: &str) -> ((u64, String), Option<String>) {
+        let context = (!self.turns.is_empty()).then(|| {
+            let history: Vec<_> = self.turns.values().collect();
+            serde_json::to_string(&history).expect("conversation serializes")
+        });
+        let id = self.next_id;
+        self.next_id += 1;
+        ((id, user.chars().take(512).collect()), context)
+    }
+
+    fn complete(&mut self, (id, user): (u64, String), reply: &str) {
+        self.turns
+            .insert(id, (user, reply.chars().take(512).collect()));
+        if self.turns.len() > 3 {
+            self.turns.pop_first();
+        }
+    }
+}
+
+#[cfg(windows)]
+fn add_panel_context(command: &mut std::process::Command, context: Option<&str>) {
+    if let Some(context) = context {
+        command.arg("--conversation-context").arg(context);
+    }
+}
+
 #[cfg(windows)]
 fn dispatch_panel_input(
     raw: &str,
     active_app: Option<String>,
     panel: &Arc<compuse_windows::panel::CompanionPanel>,
+    conversation: &Arc<Mutex<PanelConversation>>,
 ) {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -705,6 +745,7 @@ fn dispatch_panel_input(
         .unwrap_or(crate::mode::ExecutionMode::Foreground);
     let target_app = explicit_app.or(active_app);
     let panel_bg = Arc::clone(panel);
+    let conversation_bg = Arc::clone(conversation);
 
     match mode {
         crate::mode::ExecutionMode::Point => {
@@ -714,6 +755,7 @@ fn dispatch_panel_input(
                 .unwrap_or(trimmed)
                 .to_owned();
             panel_bg.set_status("Highlighting element...");
+            let (turn, context) = conversation.lock().unwrap().begin(trimmed);
             std::thread::spawn(move || {
                 if let Ok(exe) = std::env::current_exe() {
                     let mut cmd = std::process::Command::new(exe);
@@ -721,7 +763,8 @@ fn dispatch_panel_input(
                     if let Some(app) = &target_app {
                         cmd.args(["--app", app]);
                     }
-                    cmd.arg(&query);
+                    add_panel_context(&mut cmd, context.as_deref());
+                    cmd.arg("--").arg(&query);
                     let reply = match cmd.output() {
                         Ok(out) if out.status.success() => {
                             let s = String::from_utf8_lossy(&out.stdout).trim().to_owned();
@@ -735,6 +778,7 @@ fn dispatch_panel_input(
                         Err(error) => format!("Point failed: {error}"),
                     };
                     panel_bg.append_line("Compuse", &reply);
+                    conversation_bg.lock().unwrap().complete(turn, &reply);
                 }
                 panel_bg.set_status("Ready");
             });
@@ -748,6 +792,7 @@ fn dispatch_panel_input(
                 .unwrap_or(trimmed)
                 .to_owned();
             panel_bg.set_status("Looking at screen...");
+            let (turn, context) = conversation.lock().unwrap().begin(trimmed);
             std::thread::spawn(move || {
                 let started = std::time::Instant::now();
                 let message = match std::env::current_exe() {
@@ -757,7 +802,8 @@ fn dispatch_panel_input(
                         if let Some(app) = &target_app {
                             cmd.args(["--app", app]);
                         }
-                        cmd.arg(&question);
+                        add_panel_context(&mut cmd, context.as_deref());
+                        cmd.arg("--").arg(&question);
                         match cmd.output() {
                             Ok(out) if out.status.success() => {
                                 let answer = String::from_utf8_lossy(&out.stdout).trim().to_owned();
@@ -778,6 +824,7 @@ fn dispatch_panel_input(
                 };
                 let ms = started.elapsed().as_millis();
                 panel_bg.append_line(&format!("Vision · {ms} ms"), &message);
+                conversation_bg.lock().unwrap().complete(turn, &message);
                 panel_bg.set_status("Ready");
                 compuse_windows::tts::speak_async(&message);
             });
@@ -793,6 +840,7 @@ fn dispatch_panel_input(
             };
             panel_bg.set_status(&format!("Running ({mode_arg}) on {app}..."));
             panel_bg.append_line("Compuse", &format!("Running ({mode_arg}) on {app}: {body}"));
+            let (turn, context) = conversation.lock().unwrap().begin(trimmed);
             std::thread::spawn(move || {
                 let started = std::time::Instant::now();
                 let outcome = match std::env::current_exe() {
@@ -810,6 +858,7 @@ fn dispatch_panel_input(
                         if let Some(dir) = data_directory() {
                             cmd.arg("--memory").arg(dir.join("memory.json"));
                         }
+                        add_panel_context(&mut cmd, context.as_deref());
                         cmd.arg("--");
                         cmd.arg(&body);
                         match stream_run(cmd, |line| panel_bg.append_line("Run", line)) {
@@ -822,6 +871,7 @@ fn dispatch_panel_input(
                 };
                 let ms = started.elapsed().as_millis();
                 panel_bg.append_line(&format!("Compuse · {ms} ms"), &outcome);
+                conversation_bg.lock().unwrap().complete(turn, &outcome);
                 panel_bg.set_status("Ready");
                 compuse_windows::tts::speak_async(&outcome);
             });
@@ -878,6 +928,7 @@ pub fn run_tray_daemon() -> Result<(), String> {
     let (panel_raw, panel_rx) = compuse_windows::panel::CompanionPanel::start()
         .map_err(|error| format!("could not start Companion Panel: {error}"))?;
     let panel = Arc::new(panel_raw);
+    let conversation = Arc::new(Mutex::new(PanelConversation::default()));
     let orb = compuse_windows::orb::VoiceOrb::start().ok();
     let stopped = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stopped);
@@ -913,7 +964,7 @@ pub fn run_tray_daemon() -> Result<(), String> {
             match event {
                 compuse_windows::panel::PanelEvent::Submit(text) => {
                     let target = foreground_non_compuse_app().or_else(|| last_active_app.clone());
-                    dispatch_panel_input(&text, target, &panel);
+                    dispatch_panel_input(&text, target, &panel, &conversation);
                 }
                 compuse_windows::panel::PanelEvent::Voice => {
                     panel.set_status("Listening...");
@@ -922,7 +973,12 @@ pub fn run_tray_daemon() -> Result<(), String> {
                 }
                 compuse_windows::panel::PanelEvent::SeeScreen => {
                     let target = foreground_non_compuse_app().or_else(|| last_active_app.clone());
-                    dispatch_panel_input("? describe what is on this screen", target, &panel);
+                    dispatch_panel_input(
+                        "? describe what is on this screen",
+                        target,
+                        &panel,
+                        &conversation,
+                    );
                 }
                 compuse_windows::panel::PanelEvent::Commitments => {
                     let summary = format_open_commitments_summary();
@@ -984,6 +1040,28 @@ mod tests {
     use compuse_companion::{AttentionPolicy, Author, Clock, Companion, Observation, SourceKind};
 
     use super::{follow, follow_with_hooks, render};
+
+    #[test]
+    fn panel_context_keeps_three_completed_turns_and_omits_unfinished_replies() {
+        let mut conversation = super::PanelConversation::default();
+        let (one, _) = conversation.begin("one");
+        conversation.complete(one, "first");
+        let (two, _) = conversation.begin("two");
+        let (three, _) = conversation.begin("three");
+        conversation.complete(three, "third");
+        let (four, context) = conversation.begin("four");
+        assert_eq!(
+            context.as_deref(),
+            Some(r#"[["one","first"],["three","third"]]"#)
+        );
+        conversation.complete(two, "second");
+        conversation.complete(four, "fourth");
+        let (_, context) = conversation.begin("five");
+        assert_eq!(
+            context.as_deref(),
+            Some(r#"[["two","second"],["three","third"],["four","fourth"]]"#)
+        );
+    }
 
     #[test]
     fn paused_watch_drops_observations_without_nudging() {

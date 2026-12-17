@@ -491,6 +491,9 @@ fn run(arguments: &Arguments) -> Result<(), String> {
         engine = engine.with_tools(Box::new(host));
     }
     let stream = arguments.value("stream").is_some();
+    if let Some(context) = arguments.value("conversation-context") {
+        engine = engine.with_conversation(context);
+    }
     if stream {
         engine = engine.with_step_observer(|step| {
             let plan = match step.plan {
