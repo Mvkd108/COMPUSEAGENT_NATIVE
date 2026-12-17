@@ -15,6 +15,25 @@ ASSET = "compuse-windows-x86_64.zip"
 
 @unittest.skipUnless(POWERSHELL, "PowerShell is unavailable")
 class WindowsInstallerTests(unittest.TestCase):
+    def test_script_install_takes_precedence_over_msi(self):
+        script = r"""
+$source = Get-Content -Raw -LiteralPath $env:COMPUSE_INSTALL_SCRIPT
+$ast = [System.Management.Automation.Language.Parser]::ParseInput($source, [ref]$null, [ref]$null)
+$function = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Set-CompusePathFirst' }, $false)
+. ([scriptblock]::Create($function.Extent.Text))
+Set-CompusePathFirst 'C:\Users\Alice\AppData\Local\CompuseAgent\;C:\Other;C:\Users\Alice\AppData\Local\compuse\bin' 'C:\Users\Alice\AppData\Local\compuse\bin' 'C:\Users\Alice\AppData\Local\CompuseAgent'
+"""
+        result = subprocess.run(
+            [POWERSHELL, "-NoProfile", "-NonInteractive", "-EncodedCommand",
+             base64.b64encode(script.encode("utf-16-le")).decode("ascii")],
+            env={**os.environ, "COMPUSE_INSTALL_SCRIPT": str(INSTALLER)},
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.strip(), r"C:\Users\Alice\AppData\Local\compuse\bin;C:\Other")
+
     def verify(self, manifest: str) -> subprocess.CompletedProcess[str]:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)

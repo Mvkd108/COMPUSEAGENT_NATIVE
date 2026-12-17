@@ -6,6 +6,14 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+function Set-CompusePathFirst($PathValue, $ScriptDir, $MsiDir) {
+    $Parts = @(([string]$PathValue).Split(";") | Where-Object {
+        $Dir = $_.Trim().Trim('"').TrimEnd('\', '/')
+        $Dir -and $Dir -notin @($ScriptDir, $MsiDir)
+    })
+    (@($ScriptDir) + $Parts) -join ";"
+}
+
 $InstallDir = Join-Path $env:LOCALAPPDATA "compuse\bin"
 $TargetExe = Join-Path $InstallDir "compuse.exe"
 
@@ -75,16 +83,13 @@ if ($FromSource) {
 }
 
 $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
-$Parts = @()
-if ($UserPath) {
-    $Parts = $UserPath.Split(";") | Where-Object { $_ -and $_.Trim() -ne "" }
-}
-if (-not ($Parts -contains $InstallDir)) {
-    $NewPath = (@($Parts) + $InstallDir) -join ";"
+$MsiDir = Join-Path $env:LOCALAPPDATA "CompuseAgent"
+$NewPath = Set-CompusePathFirst $UserPath $InstallDir $MsiDir
+if ($NewPath -cne $UserPath) {
     [Environment]::SetEnvironmentVariable("Path", $NewPath, "User")
-    $env:Path = "$InstallDir;$env:Path"
-    Write-Host "Added $InstallDir to user PATH."
+    Write-Host "Moved $InstallDir to the front of user PATH."
 }
+$env:Path = Set-CompusePathFirst $env:Path $InstallDir $MsiDir
 
 Write-Host "Installed $TargetExe"
 & $TargetExe setup
