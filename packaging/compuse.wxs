@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Compuse" Language="1033" Version="$(var.ProductVersion)"
+           Manufacturer="CompuseAgent" UpgradeCode="4E87E52A-FD2C-4736-9B24-B72E6A874ED5">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Compuse is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="MsiInstallDir" Name="CompuseAgent">
+          <Component Id="CompuseBinary" Guid="1EBC20E1-CC83-4726-857D-9A882CCEA3EA" Win64="yes">
+            <File Id="CompuseExe" Name="compuse.exe" Source="$(var.CompuseExe)" />
+            <Environment Id="CompusePath" Name="PATH" Value="[MsiInstallDir]" Part="first" Action="set" />
+            <RemoveFolder Id="RemoveInstallDir" On="uninstall" />
+            <RegistryValue Root="HKCU" Key="Software\CompuseAgent\Installer" Name="Installed"
+                           Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Compuse" Title="Compuse" Level="1">
+      <ComponentRef Id="CompuseBinary" />
+    </Feature>
+  </Product>
+</Wix>

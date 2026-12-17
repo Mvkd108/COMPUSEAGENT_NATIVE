@@ -7,18 +7,22 @@ use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, CreateEllipticRgn, CreatePen, CreateSolidBrush, DeleteObject, Ellipse, EndPaint,
-    HGDIOBJ, InvalidateRect, PAINTSTRUCT, PS_SOLID, SelectObject, SetWindowRgn,
+    GetMonitorInfoW, HGDIOBJ, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    MonitorFromPoint, PAINTSTRUCT, PS_SOLID, SelectObject, SetWindowRgn,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetMessageW,
-    GetSystemMetrics, GetWindowLongPtrW, KillTimer, MSG, PostMessageW, PostQuitMessage,
-    RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOWNOACTIVATE, SetTimer, SetWindowLongPtrW,
-    ShowWindow, TranslateMessage, WM_APP, WM_CLOSE, WM_DESTROY, WM_LBUTTONUP, WM_PAINT,
-    WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, KillTimer, MSG, PostMessageW,
+    PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SM_SWAPBUTTON, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetTimer, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, TranslateMessage, WM_APP, WM_CLOSE, WM_DESTROY, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP,
 };
 use windows::core::w;
 
@@ -50,6 +54,7 @@ impl OrbMode {
 pub enum OrbEvent {
     Clicked,
     OpenPanel,
+    Repositioned(i32, i32),
 }
 
 struct OrbShared {
@@ -62,6 +67,95 @@ struct OrbWindowState {
     events: Sender<OrbEvent>,
     phase: f32,
     smooth_level: f32,
+    drag: Option<OrbDrag>,
+    movable: bool,
+}
+
+struct OrbDrag {
+    cursor: (i32, i32),
+    origin: (i32, i32),
+    moved: bool,
+}
+
+fn primary_mouse_button(swapped: bool) -> i32 {
+    i32::from(if swapped { VK_RBUTTON.0 } else { VK_LBUTTON.0 })
+}
+
+impl OrbDrag {
+    fn position(&mut self, cursor: (i32, i32)) -> Option<(i32, i32)> {
+        let dx = cursor.0.saturating_sub(self.cursor.0);
+        let dy = cursor.1.saturating_sub(self.cursor.1);
+        self.moved |= dx.unsigned_abs().max(dy.unsigned_abs()) >= 4;
+        self.moved.then(|| {
+            (
+                self.origin.0.saturating_add(dx),
+                self.origin.1.saturating_add(dy),
+            )
+        })
+    }
+}
+
+fn clamp_to_work_area((x, y): (i32, i32), work: RECT) -> (i32, i32) {
+    (
+        x.clamp(
+            work.left,
+            work.right.saturating_sub(ORB_SIZE).max(work.left),
+        ),
+        y.clamp(work.top, work.bottom.saturating_sub(ORB_SIZE).max(work.top)),
+    )
+}
+
+fn visible_position(position: (i32, i32), monitor_point: (i32, i32)) -> (i32, i32) {
+    let monitor = unsafe {
+        MonitorFromPoint(
+            POINT {
+                x: monitor_point.0,
+                y: monitor_point.1,
+            },
+            MONITOR_DEFAULTTONEAREST,
+        )
+    };
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool() {
+        clamp_to_work_area(position, info.rcWork)
+    } else {
+        position
+    }
+}
+
+fn update_drag(hwnd: HWND, state: &mut OrbWindowState, released: bool) {
+    let Some(drag) = &mut state.drag else { return };
+    if let Some(cursor) = crate::desktop::cursor_position()
+        && let Some(position) = drag.position(cursor)
+    {
+        let (x, y) = visible_position(position, cursor);
+        let _ = unsafe {
+            SetWindowPos(
+                hwnd,
+                None,
+                x,
+                y,
+                0,
+                0,
+                SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER,
+            )
+        };
+    }
+    if released && let Some(drag) = state.drag.take() {
+        let event = if drag.moved {
+            let mut rect = RECT::default();
+            if unsafe { GetWindowRect(hwnd, &mut rect) }.is_err() {
+                return;
+            }
+            OrbEvent::Repositioned(rect.left, rect.top)
+        } else {
+            OrbEvent::Clicked
+        };
+        let _ = state.events.send(event);
+    }
 }
 
 pub struct VoiceOrb {
@@ -71,7 +165,10 @@ pub struct VoiceOrb {
 }
 
 impl VoiceOrb {
-    pub fn start() -> io::Result<(Self, Receiver<OrbEvent>)> {
+    pub fn start(
+        position: Option<(i32, i32)>,
+        movable: bool,
+    ) -> io::Result<(Self, Receiver<OrbEvent>)> {
         let shared = Arc::new(OrbShared {
             mode: AtomicU8::new(OrbMode::Idle as u8),
             level_bits: AtomicU32::new(0.0f32.to_bits()),
@@ -81,7 +178,7 @@ impl VoiceOrb {
         let shared_bg = Arc::clone(&shared);
         let thread = thread::Builder::new()
             .name("compuse-orb".to_owned())
-            .spawn(move || run_orb_loop(shared_bg, events_tx, ready_tx))?;
+            .spawn(move || run_orb_loop(shared_bg, events_tx, ready_tx, position, movable))?;
         let hwnd = ready_rx
             .recv()
             .map_err(|_| io::Error::other("orb thread exited before ready"))??;
@@ -138,6 +235,8 @@ fn run_orb_loop(
     shared: Arc<OrbShared>,
     events: Sender<OrbEvent>,
     ready: Sender<io::Result<usize>>,
+    position: Option<(i32, i32)>,
+    movable: bool,
 ) {
     let hinstance = match unsafe { GetModuleHandleW(None) } {
         Ok(h) => h,
@@ -161,6 +260,15 @@ fn run_orb_loop(
     let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
     let x = (screen_w - ORB_SIZE - 26).max(0);
     let y = (screen_h - ORB_SIZE - 68).max(20);
+    let (x, y) = position.map_or((x, y), |(x, y)| {
+        visible_position(
+            (x, y),
+            (
+                x.saturating_add(ORB_SIZE / 2),
+                y.saturating_add(ORB_SIZE / 2),
+            ),
+        )
+    });
 
     let hwnd = match unsafe {
         CreateWindowExW(
@@ -197,6 +305,8 @@ fn run_orb_loop(
         events,
         phase: 0.0,
         smooth_level: 0.0,
+        drag: None,
+        movable,
     });
     let state_ptr = Box::into_raw(state);
     unsafe {
@@ -256,6 +366,11 @@ unsafe extern "system" fn orb_window_proc(
     match msg {
         WM_TIMER => {
             if let Some(state) = unsafe { ptr.as_mut() } {
+                if state.drag.is_some() {
+                    let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
+                    let released = unsafe { GetAsyncKeyState(primary_mouse_button(swapped)) } >= 0;
+                    update_drag(hwnd, state, released);
+                }
                 let target = f32::from_bits(state.shared.level_bits.load(Ordering::Relaxed));
                 state.smooth_level = state.smooth_level * 0.72 + target * 0.28;
                 let mode = OrbMode::from_u8(state.shared.mode.load(Ordering::Relaxed));
@@ -309,9 +424,29 @@ unsafe extern "system" fn orb_window_proc(
             }
             LRESULT(0)
         }
+        WM_LBUTTONDOWN => {
+            if let Some(state) = unsafe { ptr.as_mut() }
+                && state.movable
+                && let Some(cursor) = crate::desktop::cursor_position()
+            {
+                let mut rect = RECT::default();
+                if unsafe { GetWindowRect(hwnd, &mut rect) }.is_ok() {
+                    state.drag = Some(OrbDrag {
+                        cursor,
+                        origin: (rect.left, rect.top),
+                        moved: false,
+                    });
+                }
+            }
+            LRESULT(0)
+        }
         WM_LBUTTONUP => {
-            if let Some(state) = unsafe { ptr.as_ref() } {
-                let _ = state.events.send(OrbEvent::Clicked);
+            if let Some(state) = unsafe { ptr.as_mut() } {
+                if state.movable {
+                    update_drag(hwnd, state, true);
+                } else {
+                    let _ = state.events.send(OrbEvent::Clicked);
+                }
             }
             LRESULT(0)
         }
@@ -334,5 +469,40 @@ unsafe extern "system" fn orb_window_proc(
             LRESULT(0)
         }
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn primary_mouse_button_uses_physical_right_when_swapped() {
+        assert_eq!(primary_mouse_button(false), i32::from(VK_LBUTTON.0));
+        assert_eq!(primary_mouse_button(true), i32::from(VK_RBUTTON.0));
+    }
+
+    #[test]
+    fn drag_distinguishes_click_jitter_and_preserves_pointer_offset() {
+        let mut drag = OrbDrag {
+            cursor: (101, 200),
+            origin: (90, 180),
+            moved: false,
+        };
+        assert_eq!(drag.position((104, 198)), None);
+        assert_eq!(drag.position((50, 240)), Some((39, 220)));
+        assert_eq!(drag.position((101, 200)), Some((90, 180)));
+    }
+
+    #[test]
+    fn orb_remains_inside_negative_coordinate_work_area() {
+        let work = RECT {
+            left: -1920,
+            top: 20,
+            right: 0,
+            bottom: 1080,
+        };
+        assert_eq!(clamp_to_work_area((-2000, 1050), work), (-1920, 1016));
+        assert_eq!(clamp_to_work_area((-5, 5), work), (-64, 20));
     }
 }

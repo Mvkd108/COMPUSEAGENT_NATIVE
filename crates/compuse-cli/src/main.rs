@@ -13,6 +13,8 @@ mod setup;
 mod storage;
 mod vision;
 mod voice;
+#[cfg(windows)]
+mod voice_live;
 mod watch;
 
 use std::io::{BufRead, Write};
@@ -51,8 +53,8 @@ MEMORY:
       Locate a UI element via UIA + model and draw a click-through highlight box over it on screen.
   compuse see [--app APP] [--provider fireworks|openai|ollama] [--model M] [--width N] \"question\"
       Capture the active or named window in memory and ask a multimodal model (defaults to Fireworks deepseek-v4p1-flash).
-  compuse voice [--seconds N] [--dry-run]
-      Record a spoken command via Windows microphone, transcribe with Fireworks Whisper, and route automatically.
+  compuse voice [--live | --offline | --fireworks] [--seconds N] [--dry-run]
+      Route a spoken Windows command using offline recognition by default; --live uses OpenAI Realtime.
   compuse config show | set-key <provider> | startup on|off
       Manage DPAPI-encrypted provider keys and Windows startup registration.
   compuse routines list | discover | export <file> | import <file> [--memory FILE]
@@ -120,6 +122,7 @@ impl Confirmer for TerminalConfirmer {
             .detail
             .map(|detail| format!(" ({})", companion::printable(detail)))
             .unwrap_or_default();
+        #[cfg(windows)]
         let prompt = format!(
             "Allow {} action in {}?\n\n{}{}{}",
             request.risk.as_str(),
@@ -438,6 +441,7 @@ fn run(arguments: &Arguments) -> Result<(), String> {
     let choice = providers::choose(arguments)?;
     let backend = backend(arguments)?;
     let cancelled = Arc::new(AtomicBool::new(false));
+    #[cfg(windows)]
     let primary_app = applications
         .first()
         .cloned()
@@ -490,6 +494,20 @@ fn run(arguments: &Arguments) -> Result<(), String> {
     if let Some(host) = companion::mcp_host(arguments)? {
         engine = engine.with_tools(Box::new(host));
     }
+    let stream = arguments.value("stream").is_some();
+    if let Some(context) = arguments.value("conversation-context") {
+        engine = engine.with_conversation(context);
+    }
+    if stream {
+        engine = engine.with_step_observer(|step| {
+            let plan = match step.plan {
+                compuse_agent::PlanTrace::Accepted(status) => format!("{status:?}").to_lowercase(),
+                compuse_agent::PlanTrace::Rejected(_) => "rejected".to_owned(),
+            };
+            let mut out = std::io::stdout().lock();
+            let _ = writeln!(out, "step {}: {plan}", step.index).and_then(|()| out.flush());
+        });
+    }
     #[cfg(windows)]
     let _status_pill = if arguments.value("gui-confirm").is_some() {
         let label = format!("Compuse ({}): {primary_app}", mode.as_str());
@@ -503,7 +521,11 @@ fn run(arguments: &Arguments) -> Result<(), String> {
     run_done.store(true, Ordering::SeqCst);
     save_memory(arguments, engine.take_memory().as_ref())?;
     let value = report::run_json(&choice.label, &report, clock.elapsed());
-    print!("{}", report::run_summary(&value));
+    if stream {
+        println!("outcome: {}", report.result.outcome().token());
+    } else {
+        print!("{}", report::run_summary(&value));
+    }
     write_json(arguments, &value)
 }
 

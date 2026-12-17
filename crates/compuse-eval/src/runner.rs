@@ -130,7 +130,7 @@ fn evaluate<F: PlannerFactory>(
                 id: task.id,
                 succeeded: app.0.succeeded(),
                 outcome: report.result.outcome().token(),
-                planner_calls: report.steps.iter().filter(|step| !step.from_memory).count(),
+                planner_calls: report.planner_calls,
                 memory_steps: report.steps.iter().filter(|step| step.from_memory).count(),
                 rejected_plans: report
                     .steps

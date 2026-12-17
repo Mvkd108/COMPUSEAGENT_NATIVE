@@ -1,10 +1,10 @@
 # Windows 12-hour experiment log
 
-Branch base: `main` at `088cf897dd1ed250411cad5e10c0356a32e061bf` (v1.3.0).
+The branch started from `main` at `088cf897dd1ed250411cad5e10c0356a32e061bf` (v1.3.0) and incorporates `origin/devin/windows-v2` through `4e4ea398065546450db9998b8bd992a6f8f74768`.
 
 ## Historical reference measurements
 
-These are live measurements from the separate `devin/windows-v2` branch at `4e4ea398065546450db9998b8bd992a6f8f74768`. They are not new runs on this branch. Each iteration must record its own same-input control and trial before claiming a win.
+These are live measurements made on `devin/windows-v2` before the merge. Their code and benchmark artifacts are now included here, but the runs were not repeated on this branch. Each iteration must record its own same-input control and trial before claiming a win.
 
 ### ScreenSpot-Pro Windows
 

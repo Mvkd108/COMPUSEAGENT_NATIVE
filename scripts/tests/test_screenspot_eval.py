@@ -50,6 +50,33 @@ class ScreenSpotEvalTests(unittest.TestCase):
         self.assertEqual(gridded.size, (320, 180))
         self.assertEqual(gridded.mode, "RGB")
 
+    def test_tiled_zoom_maps_tiles_and_refines_a_nearby_alternative(self) -> None:
+        image = Image.new("RGB", (3840, 1080))
+        points = iter([(0.5, 0.5), None, (0.5, 0.5), (0.1, 0.5), (0.6, 0.5), (0.5, 0.5)])
+        sizes = []
+
+        def predict(im, _prompt):
+            sizes.append(im.size)
+            return next(points)
+
+        def choose(board, _prompt):
+            self.assertEqual(board.size, (792, 290))
+            return '{"choice": 2}'
+
+        coarse, final = sse.tiled_zoom(image, "target", 0.26, predict, choose)
+        self.assertEqual(coarse, (0.5, 0.5))
+        self.assertEqual(final, (1920.5 / 3840, 0.5))
+        self.assertEqual(sizes, [(3840, 1080), *[(1455, 1080)] * 3, (1996, 562), (998, 280)])
+
+    def test_tiled_zoom_rejects_a_distant_alternative(self) -> None:
+        image = Image.new("RGB", (3840, 1080))
+        points = iter([(0.1, 0.5), (0.25, 0.5), None, (0.75, 0.5), None])
+        coarse, final = sse.tiled_zoom(
+            image, "target", 0.26, lambda *_: next(points), lambda *_: '{"choice": 2}'
+        )
+        self.assertEqual(coarse, (0.1, 0.5))
+        self.assertEqual(final, (1455 * 0.25 / 3840, 0.5))
+
     def test_summarize_results(self) -> None:
         rows = [
             {
@@ -78,6 +105,21 @@ class ScreenSpotEvalTests(unittest.TestCase):
         self.assertEqual(summary["by_type"]["icon"]["accuracy_pct"], 100.0)
         self.assertEqual(summary["by_type"]["text"]["accuracy_pct"], 0.0)
         self.assertEqual(summary["mean_latency_ms"], 600.0)
+        self.assertEqual(summary["by_platform"]["windows"]["accuracy_pct"], 50.0)
+
+    def test_screenspot_v2_aggregates_web_sources_without_changing_rows(self) -> None:
+        labels = ["forum", "gitlab", "shop", "tool", "ios"]
+        rows = [
+            {"data_source": label, "data_type": "icon", "hit": label != "shop",
+             "latency_ms": 1, "prompt_tokens": 1, "completion_tokens": 1}
+            for label in labels
+        ]
+        summary = sse.summarize_results(rows, "raw", "model", "all")
+        self.assertEqual(summary["by_platform"], {
+            "ios": {"total": 1, "hits": 1, "accuracy_pct": 100.0},
+            "web": {"total": 4, "hits": 3, "accuracy_pct": 75.0},
+        })
+        self.assertEqual([row["data_source"] for row in summary["results"]], labels)
 
 
 if __name__ == "__main__":

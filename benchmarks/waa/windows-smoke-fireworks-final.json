@@ -1,0 +1,90 @@
+{
+  "suite": "perf/waa-smoke.json",
+  "provider": "fireworks",
+  "passes": [
+    {
+      "pass": 1,
+      "summary": {
+        "tasks": 3,
+        "committed": 3,
+        "success_rate": 1.0,
+        "mean_wall_ms": 1626.4,
+        "mean_planner_calls": 2.0,
+        "input_tokens": 2332,
+        "output_tokens": 167,
+        "estimated_usd": 0.000567
+      },
+      "tasks": [
+        {
+          "id": "notepad_draft",
+          "exit_code": 0,
+          "outcome": "committed",
+          "wall_ms": 1474.31,
+          "model_calls": 2,
+          "input_tokens": 1062,
+          "output_tokens": 56
+        },
+        {
+          "id": "notepad_replace",
+          "exit_code": 0,
+          "outcome": "committed",
+          "wall_ms": 1867.48,
+          "model_calls": 2,
+          "input_tokens": 260,
+          "output_tokens": 51
+        },
+        {
+          "id": "cross_app_switch",
+          "exit_code": 0,
+          "outcome": "committed",
+          "wall_ms": 1537.55,
+          "model_calls": 2,
+          "input_tokens": 1010,
+          "output_tokens": 60
+        }
+      ]
+    },
+    {
+      "pass": 2,
+      "summary": {
+        "tasks": 3,
+        "committed": 3,
+        "success_rate": 1.0,
+        "mean_wall_ms": 180.3,
+        "mean_planner_calls": 0.0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "estimated_usd": 0.0
+      },
+      "tasks": [
+        {
+          "id": "notepad_draft",
+          "exit_code": 0,
+          "outcome": "committed",
+          "wall_ms": 171.78,
+          "model_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "id": "notepad_replace",
+          "exit_code": 0,
+          "outcome": "committed",
+          "wall_ms": 177.86,
+          "model_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "id": "cross_app_switch",
+          "exit_code": 0,
+          "outcome": "committed",
+          "wall_ms": 191.18,
+          "model_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    }
+  ]
+}

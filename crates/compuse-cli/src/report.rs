@@ -46,6 +46,7 @@ pub fn run_json(planner: &str, report: &RunReport, wall: std::time::Duration) ->
         "failure": result.failure().map(|failure| failure.code()),
         "evidence": result.evidence().iter().map(|item| item.code()).collect::<Vec<_>>(),
         "wall_ms": milliseconds(wall),
+        "planner_calls": report.planner_calls,
         "steps": steps,
     })
 }
