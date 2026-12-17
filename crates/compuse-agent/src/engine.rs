@@ -276,9 +276,14 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             if remembered.is_none() {
                 run.replay = None;
             }
-            let from_memory = remembered.is_some();
-            run.replay_used |= from_memory;
-            let (reply, request_bytes) = match remembered {
+            let reflex = if remembered.is_none() && step == 1 && run.history.is_empty() {
+                crate::reflex::match_reflex(run.task, &snapshot)
+            } else {
+                None
+            };
+            let from_memory = remembered.is_some() || reflex.is_some();
+            run.replay_used |= remembered.is_some();
+            let (reply, request_bytes) = match remembered.or(reflex) {
                 Some(reply) => (reply, 0),
                 None => {
                     let mut request = build_request_with_tools(

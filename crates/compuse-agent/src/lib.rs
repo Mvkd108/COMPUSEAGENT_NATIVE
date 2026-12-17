@@ -6,6 +6,7 @@ mod memory;
 mod observation;
 mod plan;
 mod policy;
+mod reflex;
 mod request;
 mod schema;
 mod tools;
@@ -27,6 +28,7 @@ pub use plan::{
     site_of,
 };
 pub use policy::{Policy, Risk, derive_risk};
+pub use reflex::match_reflex;
 pub use request::{
     PLANNER_CONTRACT, PLANNER_CONTRACT_WITH_TOOLS, PlannerReply, PlannerRequest, TokenUsage,
     build_request, build_request_with_tools,

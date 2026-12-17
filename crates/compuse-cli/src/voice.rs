@@ -65,6 +65,52 @@ pub fn transcribe_wav_fireworks(wav_bytes: &[u8]) -> Result<String, String> {
 }
 
 #[cfg(windows)]
+pub fn transcribe_wav_offline(wav_bytes: &[u8]) -> Result<String, String> {
+    let tmp_wav = std::env::temp_dir().join(format!("compuse_voice_{}.wav", std::process::id()));
+    std::fs::write(&tmp_wav, wav_bytes)
+        .map_err(|error| format!("could not write temporary audio file: {error}"))?;
+    let result = if let Ok(model_path) = std::env::var("COMPUSE_WHISPER_MODEL")
+        && !model_path.trim().is_empty()
+        && let Ok(out) = std::process::Command::new("whisper-cli")
+            .args(["-m", &model_path, "-f"])
+            .arg(&tmp_wav)
+            .args(["--no-timestamps", "-nt"])
+            .output()
+        && out.status.success()
+    {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    } else {
+        let script = concat!(
+            "Add-Type -AssemblyName System.Speech; ",
+            "$r = New-Object System.Speech.Recognition.SpeechRecognitionEngine; ",
+            "$r.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar)); ",
+            "$r.SetInputToWaveFile($env:COMPUSE_WAV_PATH); ",
+            "$res = $r.Recognize(); ",
+            "if ($res) { Write-Output $res.Text }"
+        );
+        std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                script,
+            ])
+            .env("COMPUSE_WAV_PATH", &tmp_wav)
+            .output()
+            .map_err(|error| format!("offline Windows speech recognition failed: {error}"))
+            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    };
+    let _ = std::fs::remove_file(&tmp_wav);
+    let transcript = result?;
+    if transcript.is_empty() {
+        return Err("no speech detected offline".to_owned());
+    }
+    Ok(transcript)
+}
+
+#[cfg(windows)]
 pub fn run_voice(arguments: &Arguments) -> Result<(), String> {
     compuse_windows::tts::stop_speaking();
     let seconds = arguments.number("seconds")?.unwrap_or(8).clamp(1, 15);
@@ -103,7 +149,13 @@ pub fn run_voice(arguments: &Arguments) -> Result<(), String> {
         o.set_level(0.0);
         o.set_mode(compuse_windows::orb::OrbMode::Thinking);
     }
-    let transcript = transcribe_wav_fireworks(&wav)?;
+    let offline = arguments.value("offline").is_some()
+        || crate::config::stored_key("FIREWORKS_API_KEY").is_none();
+    let transcript = if offline {
+        transcribe_wav_offline(&wav)?
+    } else {
+        transcribe_wav_fireworks(&wav).or_else(|_| transcribe_wav_offline(&wav))?
+    };
     let (active_app, prefetched_frame) = prefetch.join().unwrap_or((None, None));
     if let Some(p) = pill {
         p.close();
