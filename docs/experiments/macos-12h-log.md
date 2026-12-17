@@ -195,3 +195,16 @@ Apply payment cues independent of AX role. Standalone expiry wording is not a cu
 Apple's [AXUIElementCopyMultipleAttributeValues](https://developer.apple.com/documentation/applicationservices/1462051-axuielementcopymultipleattribute) returns several attributes in a single request. The baseline already batches each node. A three-second process sample of the multi-app fixture showed 1,039 samples in the batch call's main path, 1,033 of those waiting in `mach_msg2_trap`. Rather than lower the depth or node budget (which could hide actionable or sensitive elements), request position and size with the root window's existing batch. Keep the revalidation query at dispatch. This removes two AX messages per focused-window snapshot without changing traversal or value coverage.
 
 Three runs per build, 20 Finder snapshots per run, on the same VM: baseline p50s **31.69 / 35.49 / 35.52 ms**, candidate **32.75 / 33.25 / 36.01 ms**. Median run p50 **35.49 → 33.25 ms**; median run p95 **48.89 → 40.89 ms**. Runs were sequential, not interleaved, so the magnitude is noisy. The Calculator, Finder, TextEdit and VS Code observation and switch fixture passed all six runs.
+
+## Expanded ScreenSpot macOS grounding
+
+Use the same benchmark sources and Fireworks model as iteration 5. Run `python scripts/screenspot_eval.py --dataset <screenspot-v2|screenspot-pro> --source macos --limit <9999|120> --mode <raw|grid> --workers 2`. The v2 command exhausts the full 147-row macOS split; Pro uses the first 120 rows of the harness's round-robin app ordering (604 available). The grid overlay is a single-call alternative to adaptive crop refinement. Each paired run used the same row IDs and parsed every reply.
+
+| Dataset | Raw | Grid | p50 raw → grid | Prompt tokens raw → grid |
+|---|---:|---:|---:|---:|
+| ScreenSpot-v2, full macOS split | 131/147 (89.12%) | 133/147 (90.48%) | 994.2 → 1,137.8 ms | 146,058 → 148,410 |
+| ScreenSpot-Pro, 120 macOS rows | 52/120 (43.33%) | 44/120 (36.67%) | 2,933.4 → 2,312.4 ms | 131,225 → 133,145 |
+
+Grid changed six misses to hits and four hits to misses on v2 (two-sided exact McNemar p=0.754), with a 144 ms p50 cost. Pro traded five gains for 13 losses (p=0.096); its latency improvement did not offset the lower accuracy. Modes ran sequentially rather than randomized, so latency is descriptive. Do not adopt the grid in the product.
+
+**Milestone commit.** `Record expanded macOS ScreenSpot baselines`.
