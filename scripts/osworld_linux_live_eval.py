@@ -5,6 +5,7 @@ import http.server
 import json
 import os
 import re
+import shutil
 import socketserver
 import subprocess
 import sys
@@ -115,20 +116,55 @@ TASKS = [
 ]
 
 
-def run_xdotool(cmd_str: str) -> None:
+def start_isolated_xvfb() -> tuple[subprocess.Popen[bytes], str]:
+    xvfb = shutil.which("Xvfb")
+    if not xvfb:
+        raise RuntimeError("Xvfb is required so live evaluation stays isolated from the host desktop")
+    for display_num in range(90, 140):
+        lock = Path(f"/tmp/.X{display_num}-lock")
+        if lock.exists():
+            continue
+        display = f":{display_num}"
+        proc = subprocess.Popen(
+            [xvfb, display, "-screen", "0", "1280x800x24", "-nolisten", "tcp"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        time.sleep(0.5)
+        if proc.poll() is None:
+            return proc, display
+    raise RuntimeError("could not allocate an isolated Xvfb display")
+
+
+def run_xdotool(cmd_str: str, env: dict[str, str]) -> None:
     if cmd_str in ("DONE", "FAIL", "WAIT"):
         return
     m = re.match(r"pyautogui\.click\((\d+),\s*(\d+)\)", cmd_str)
     if m:
-        subprocess.run(["xdotool", "mousemove", m.group(1), m.group(2), "click", "1"], check=False)
+        subprocess.run(["xdotool", "mousemove", m.group(1), m.group(2), "click", "1"], env=env, check=False)
         return
     m = re.match(r"pyautogui\.doubleClick\((\d+),\s*(\d+)\)", cmd_str)
     if m:
-        subprocess.run(["xdotool", "mousemove", m.group(1), m.group(2), "click", "--repeat", "2", "1"], check=False)
+        subprocess.run(["xdotool", "mousemove", m.group(1), m.group(2), "click", "--repeat", "2", "1"], env=env, check=False)
         return
     m = re.match(r"pyautogui\.rightClick\((\d+),\s*(\d+)\)", cmd_str)
     if m:
-        subprocess.run(["xdotool", "mousemove", m.group(1), m.group(2), "click", "3"], check=False)
+        subprocess.run(["xdotool", "mousemove", m.group(1), m.group(2), "click", "3"], env=env, check=False)
+        return
+    m = re.match(r"pyautogui\.moveTo\((\d+),\s*(\d+)\)", cmd_str)
+    if m:
+        subprocess.run(["xdotool", "mousemove", m.group(1), m.group(2)], env=env, check=False)
+        return
+    m = re.match(r"pyautogui\.dragTo\((\d+),\s*(\d+)", cmd_str)
+    if m:
+        subprocess.run(["xdotool", "mousedown", "1", "mousemove", m.group(1), m.group(2), "mouseup", "1"], env=env, check=False)
+        return
+    m = re.match(r"pyautogui\.scroll\((-?\d+)\)", cmd_str)
+    if m:
+        amount = int(m.group(1))
+        button = "4" if amount > 0 else "5"
+        clicks = max(1, min(10, abs(amount)))
+        subprocess.run(["xdotool", "click", "--repeat", str(clicks), button], env=env, check=False)
         return
     m = re.match(r"pyautogui\.write\((.+),\s*interval=", cmd_str)
     if m:
@@ -137,31 +173,39 @@ def run_xdotool(cmd_str: str) -> None:
         except (ValueError, SyntaxError):
             return
         if isinstance(text, str):
-            subprocess.run(["xdotool", "type", "--delay", "15", "--clearmodifiers", "--", text], check=False)
+            subprocess.run(["xdotool", "type", "--delay", "15", "--clearmodifiers", "--", text], env=env, check=False)
         return
     m = re.match(r"pyautogui\.press\('([^']+)'\)", cmd_str)
     if m:
         key_map = {"enter": "Return", "backspace": "BackSpace", "tab": "Tab", "esc": "Escape"}
-        subprocess.run(["xdotool", "key", "--clearmodifiers", key_map.get(m.group(1), m.group(1))], check=False)
+        subprocess.run(["xdotool", "key", "--clearmodifiers", key_map.get(m.group(1), m.group(1))], env=env, check=False)
         return
     m = re.match(r"pyautogui\.hotkey\((.+)\)", cmd_str)
     if m:
         keys = [k.strip().strip("'\"") for k in m.group(1).split(",")]
         key_map = {"ctrl": "ctrl", "shift": "shift", "alt": "alt", "enter": "Return"}
         combo = "+".join(key_map.get(k, k) for k in keys)
-        subprocess.run(["xdotool", "key", "--clearmodifiers", combo], check=False)
+        subprocess.run(["xdotool", "key", "--clearmodifiers", combo], env=env, check=False)
 
 
-def capture_root_png() -> bytes:
-    proc = subprocess.run(["import", "-window", "root", "png:-"], stdout=subprocess.PIPE, check=True)
+def capture_root_png(env: dict[str, str]) -> bytes:
+    proc = subprocess.run(["import", "-window", "root", "png:-"], env=env, stdout=subprocess.PIPE, check=True)
     return proc.stdout
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model", default=osworld.DEFAULT_MODEL)
+    parser.add_argument("--model", default=None)
     parser.add_argument("--max_steps", type=int, default=10)
     args = parser.parse_args()
+
+    agent = osworld.CompuseOSWorldAgent(model=args.model)
+    if agent.base_url.startswith("https://") and not agent.api_key:
+        raise SystemExit("Missing API key for remote OSWorld model endpoint")
+
+    xvfb_proc, isolated_display = start_isolated_xvfb()
+    iso_env = dict(os.environ)
+    iso_env["DISPLAY"] = isolated_display
 
     state: dict[str, dict] = {}
     pages = {t["id"]: t["html"] for t in TASKS}
@@ -197,56 +241,66 @@ def main() -> None:
     port = httpd.server_address[1]
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
 
-    agent = osworld.CompuseOSWorldAgent(model=args.model)
     passed = 0
     results = []
+    try:
+        for task in TASKS:
+            tid = task["id"]
+            state.pop(tid, None)
+            agent.reset()
+            with tempfile.TemporaryDirectory() as profile_dir:
+                chrome = subprocess.Popen(
+                    [
+                        "google-chrome",
+                        f"--user-data-dir={profile_dir}",
+                        "--disable-gpu",
+                        "--no-first-run",
+                        "--no-default-browser-check",
+                        "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+                        "--window-position=0,0",
+                        "--window-size=1280,800",
+                        f"http://127.0.0.1:{port}/{tid}",
+                    ],
+                    env=iso_env,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                time.sleep(2.5)
+                t0 = time.monotonic()
+                steps_taken = 0
+                try:
+                    for step in range(1, args.max_steps + 1):
+                        steps_taken = step
+                        png = capture_root_png(iso_env)
+                        reply, actions = agent.predict(task["instruction"], {"screenshot": png, "accessibility_tree": ""})
+                        if agent.last_error:
+                            raise SystemExit(f"Model API failure during {tid}: {agent.last_error}")
+                        if actions == ["DONE"] or actions == ["FAIL"]:
+                            break
+                        for cmd in actions:
+                            run_xdotool(cmd, iso_env)
+                            time.sleep(0.15)
+                        time.sleep(0.4)
+                finally:
+                    chrome.terminate()
+                    try:
+                        chrome.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        chrome.kill()
+                elapsed = round(time.monotonic() - t0, 2)
+                ok = tid in state and bool(task["check"](state[tid]))
+                if ok:
+                    passed += 1
+                results.append({"id": tid, "passed": ok, "steps": steps_taken, "elapsed_s": elapsed})
+                print(f"[OSWorld-Linux] {tid:18s} passed={ok} steps={steps_taken} elapsed={elapsed}s")
+    finally:
+        httpd.shutdown()
+        xvfb_proc.terminate()
+        try:
+            xvfb_proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            xvfb_proc.kill()
 
-    for task in TASKS:
-        tid = task["id"]
-        state.pop(tid, None)
-        agent.reset()
-        with tempfile.TemporaryDirectory() as profile_dir:
-            chrome = subprocess.Popen(
-                [
-                    "google-chrome",
-                    f"--user-data-dir={profile_dir}",
-                    "--no-sandbox",
-                    "--disable-gpu",
-                    "--no-first-run",
-                    "--no-default-browser-check",
-                    "--window-position=0,0",
-                    "--window-size=1280,800",
-                    f"http://127.0.0.1:{port}/{tid}",
-                ],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            time.sleep(2.5)
-            t0 = time.monotonic()
-            steps_taken = 0
-            for step in range(1, args.max_steps + 1):
-                steps_taken = step
-                png = capture_root_png()
-                _, actions = agent.predict(task["instruction"], {"screenshot": png, "accessibility_tree": ""})
-                if actions == ["DONE"] or actions == ["FAIL"]:
-                    break
-                for cmd in actions:
-                    run_xdotool(cmd)
-                    time.sleep(0.15)
-                time.sleep(0.4)
-            elapsed = round(time.monotonic() - t0, 2)
-            chrome.terminate()
-            try:
-                chrome.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                chrome.kill()
-            ok = tid in state and bool(task["check"](state[tid]))
-            if ok:
-                passed += 1
-            results.append({"id": tid, "passed": ok, "steps": steps_taken, "elapsed_s": elapsed})
-            print(f"[OSWorld-Linux] {tid:18s} passed={ok} steps={steps_taken} elapsed={elapsed}s")
-
-    httpd.shutdown()
     print(f"OSWorld Linux Live Score: {passed}/{len(TASKS)} ({100.0 * passed / len(TASKS):.1f}%)")
 
 

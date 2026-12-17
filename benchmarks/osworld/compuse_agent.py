@@ -189,11 +189,13 @@ class CompuseOSWorldAgent:
         self.history: list[str] = []
         self.last_frame_hash: str = ""
         self.stuck_count: int = 0
+        self.last_error: str | None = None
 
     def reset(self, _logger: Any = None, **_kwargs: Any) -> None:
         self.history.clear()
         self.last_frame_hash = ""
         self.stuck_count = 0
+        self.last_error = None
 
     def predict(self, instruction: str, obs: dict[str, Any]) -> tuple[str, list[str]]:
         raw_png = obs.get("screenshot")
@@ -258,9 +260,14 @@ class CompuseOSWorldAgent:
             },
             method="POST",
         )
+        self.last_error = None
         try:
             with urllib.request.urlopen(req, timeout=60) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             return str(data["choices"][0]["message"]["content"])
-        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, KeyError):
+        except urllib.error.HTTPError as exc:
+            self.last_error = f"http_{exc.code}"
+            return '{"action": "wait"}'
+        except (urllib.error.URLError, TimeoutError, KeyError) as exc:
+            self.last_error = type(exc).__name__
             return '{"action": "wait"}'
