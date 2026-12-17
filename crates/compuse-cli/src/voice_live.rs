@@ -205,8 +205,10 @@ pub fn run(arguments: &Arguments) -> Result<(), String> {
     drop(pill);
     if arguments.value("dry-run").is_some() {
         println!("Heard: {transcript}");
-    } else {
-        crate::watch::dispatch_voice_input(&transcript, active_app);
+    } else if let Some(worker) = crate::watch::dispatch_voice_input(&transcript, active_app) {
+        worker
+            .join()
+            .map_err(|_| "voice command worker stopped unexpectedly".to_owned())?;
     }
     Ok(())
 }

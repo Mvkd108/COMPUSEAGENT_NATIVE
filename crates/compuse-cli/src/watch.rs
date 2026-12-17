@@ -533,14 +533,15 @@ pub fn dispatch_hud_input(raw: &str, active_app: Option<String>) {
         delegate_open_commitment(index);
         return;
     }
-    dispatch_voice_input(trimmed, active_app);
+    let _ = dispatch_voice_input(trimmed, active_app);
 }
 
 #[cfg(windows)]
-pub fn dispatch_voice_input(trimmed: &str, active_app: Option<String>) {
-    let Some((explicit_app, body)) = compuse_windows::hud::parse_command(trimmed) else {
-        return;
-    };
+pub fn dispatch_voice_input(
+    trimmed: &str,
+    active_app: Option<String>,
+) -> Option<std::thread::JoinHandle<()>> {
+    let (explicit_app, body) = compuse_windows::hud::parse_command(trimmed)?;
     let target_is_fg = match (&explicit_app, &active_app) {
         (Some(exp), Some(act)) => Some(exp.eq_ignore_ascii_case(act)),
         (Some(_), None) => Some(false),
@@ -558,7 +559,7 @@ pub fn dispatch_voice_input(trimmed: &str, active_app: Option<String>) {
                 .unwrap_or(trimmed)
                 .to_owned();
             let target_app = explicit_app.or(active_app);
-            std::thread::spawn(move || {
+            Some(std::thread::spawn(move || {
                 let Ok(exe) = std::env::current_exe() else {
                     return;
                 };
@@ -569,7 +570,7 @@ pub fn dispatch_voice_input(trimmed: &str, active_app: Option<String>) {
                 }
                 cmd.args(["--", &query]);
                 let _ = cmd.output();
-            });
+            }))
         }
         crate::mode::ExecutionMode::Vision => {
             let question = trimmed
@@ -582,7 +583,7 @@ pub fn dispatch_voice_input(trimmed: &str, active_app: Option<String>) {
             let target_app = explicit_app.or(active_app);
             let _ =
                 crate::notify::send_notification("Compuse Vision", &format!("Looking: {question}"));
-            std::thread::spawn(move || {
+            Some(std::thread::spawn(move || {
                 let Ok(exe) = std::env::current_exe() else {
                     return;
                 };
@@ -612,7 +613,7 @@ pub fn dispatch_voice_input(trimmed: &str, active_app: Option<String>) {
                 };
                 let _ = crate::notify::send_notification("Compuse Vision", &message);
                 compuse_windows::tts::speak_async(&message);
-            });
+            }))
         }
         crate::mode::ExecutionMode::Background | crate::mode::ExecutionMode::Foreground => {
             let target_app = explicit_app.or(active_app);
@@ -622,7 +623,7 @@ pub fn dispatch_voice_input(trimmed: &str, active_app: Option<String>) {
                     "Compuse",
                     &format!("Running ({mode_arg}) on {app}: {body}"),
                 );
-                std::thread::spawn(move || {
+                Some(std::thread::spawn(move || {
                     let Ok(exe) = std::env::current_exe() else {
                         return;
                     };
@@ -638,12 +639,13 @@ pub fn dispatch_voice_input(trimmed: &str, active_app: Option<String>) {
                         Err(error) => format!("Failed to start: {error}"),
                     };
                     let _ = crate::notify::send_notification("Compuse", &outcome);
-                });
+                }))
             } else {
                 let _ = crate::notify::send_notification(
                     "Compuse",
                     "Prefix with app.exe: task (no foreground window detected)",
                 );
+                None
             }
         }
     }
