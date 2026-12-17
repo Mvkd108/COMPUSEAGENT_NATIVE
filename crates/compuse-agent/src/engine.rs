@@ -37,6 +37,7 @@ pub enum PlannerError {
 
 pub trait Backend {
     fn snapshot(&mut self) -> Result<RawSnapshot, BackendError>;
+    fn begin_plan(&mut self) {}
     fn perform(
         &mut self,
         target: Option<&ElementHandle>,
@@ -70,6 +71,10 @@ impl<P: Planner + ?Sized> Planner for Box<P> {
 impl<B: Backend + ?Sized> Backend for Box<B> {
     fn snapshot(&mut self) -> Result<RawSnapshot, BackendError> {
         (**self).snapshot()
+    }
+
+    fn begin_plan(&mut self) {
+        (**self).begin_plan();
     }
 
     fn perform(
@@ -291,6 +296,7 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             if started.elapsed() > self.limits.deadline {
                 return End::Indeterminate;
             }
+            self.backend.begin_plan();
             let remembered = run
                 .replay
                 .as_mut()

@@ -17,7 +17,7 @@ use objc2_application_services::{
     GetFrontProcess, GetProcessPID,
 };
 use objc2_core_foundation::{
-    CFArray, CFBoolean, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize,
+    CFArray, CFBoolean, CFEqual, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize,
 };
 use objc2_core_graphics::{
     CGEvent, CGEventField, CGEventFlags, CGEventTapLocation, CGEventType, CGMouseButton,
@@ -236,6 +236,35 @@ fn window_point(bounds: CGRect, (x, y): (u16, u16)) -> Option<CGPoint> {
     })
 }
 
+#[derive(Clone)]
+struct WindowTarget {
+    element: CFRetained<AXUIElement>,
+    bounds: CGRect,
+}
+
+impl WindowTarget {
+    fn new(element: CFRetained<AXUIElement>) -> Option<Self> {
+        let bounds = rect_for(&element)?;
+        Some(Self { element, bounds })
+    }
+
+    fn same_element(&self, element: &AXUIElement) -> bool {
+        CFEqual(Some(&self.element), Some(element))
+    }
+
+    fn matches(&self, other: &Self) -> bool {
+        self.bounds == other.bounds && self.same_element(&other.element)
+    }
+
+    fn contains_hit(&self, element: &AXUIElement) -> bool {
+        self.same_element(element)
+            || copy_attribute(element, "AXWindow")
+                .ok()
+                .and_then(|window| window.downcast::<AXUIElement>().ok())
+                .is_some_and(|window| self.same_element(&window))
+    }
+}
+
 pub struct MacBackend {
     application: CFRetained<AXUIElement>,
     pid: libc::pid_t,
@@ -244,6 +273,8 @@ pub struct MacBackend {
     live: HashMap<u64, CFRetained<AXUIElement>>,
     passwords: HashMap<u64, bool>,
     batch: CFRetained<CFArray<CFString>>,
+    observed_window: Option<WindowTarget>,
+    planned_window: Option<WindowTarget>,
 }
 
 impl MacBackend {
@@ -279,6 +310,8 @@ impl MacBackend {
             live: HashMap::new(),
             passwords: HashMap::new(),
             batch: CFArray::from_retained_objects(&names),
+            observed_window: None,
+            planned_window: None,
         })
     }
 
@@ -305,10 +338,14 @@ impl MacBackend {
     }
 
     pub(crate) fn capture_bounds(&self) -> Option<CGRect> {
+        self.foreground_window().map(|window| window.bounds)
+    }
+
+    fn foreground_window(&self) -> Option<WindowTarget> {
         if !self.alive() || frontmost_pid() != Some(self.pid) {
             return None;
         }
-        self.focused_window().as_deref().and_then(rect_for)
+        self.focused_window().and_then(WindowTarget::new)
     }
 
     pub fn element_bounds(&self, handle: &ElementHandle) -> Option<CGRect> {
@@ -382,23 +419,31 @@ impl MacBackend {
         Ok(())
     }
 
-    fn mouse(&self, from: (u16, u16), to: Option<(u16, u16)>) -> Result<(), BackendError> {
+    fn mouse(
+        &self,
+        from: (u16, u16),
+        to: Option<(u16, u16)>,
+        expected: Option<&WindowTarget>,
+    ) -> Result<(), BackendError> {
         if !CGPreflightPostEventAccess() {
             return Err(BackendError::Unavailable);
         }
-        let bounds = self.capture_bounds().ok_or(BackendError::Unavailable)?;
+        let window = self.foreground_window().ok_or(BackendError::Unavailable)?;
+        if expected.is_some_and(|expected| !expected.matches(&window)) {
+            return Err(BackendError::Unavailable);
+        }
         let validate_hit = |point| {
             let hit = hit_at(point)?;
             let mut pid = 0;
             checked(unsafe { hit.pid(NonNull::from(&mut pid)) })?;
-            if pid != self.pid || is_secure(&hit) {
+            if pid != self.pid || is_secure(&hit) || !window.contains_hit(&hit) {
                 return Err(BackendError::Unsupported);
             }
             Ok(())
         };
-        let from = window_point(bounds, from).ok_or(BackendError::Unsupported)?;
+        let from = window_point(window.bounds, from).ok_or(BackendError::Unsupported)?;
         let end = match to {
-            Some(to) => window_point(bounds, to).ok_or(BackendError::Unsupported)?,
+            Some(to) => window_point(window.bounds, to).ok_or(BackendError::Unsupported)?,
             None => from,
         };
         validate_hit(from)?;
@@ -429,7 +474,10 @@ impl MacBackend {
         let mut events = events.iter();
         CGEvent::post(CGEventTapLocation::HIDEventTap, events.next().map(|e| &**e));
         std::thread::sleep(MOUSE_EVENT_INTERVAL);
-        if self.capture_bounds() != Some(bounds) {
+        if !self
+            .foreground_window()
+            .is_some_and(|current| window.matches(&current))
+        {
             return Err(BackendError::Unavailable);
         }
         validate_hit(from)?;
@@ -452,9 +500,9 @@ impl Backend for MacBackend {
         if !self.alive() {
             return Err(BackendError::Unavailable);
         }
-        let root = self
-            .focused_window()
-            .unwrap_or_else(|| self.application.clone());
+        let window = self.focused_window();
+        self.observed_window = window.clone().and_then(WindowTarget::new);
+        let root = window.unwrap_or_else(|| self.application.clone());
         let mut elements = Vec::new();
         let mut live = HashMap::new();
         let mut passwords = HashMap::new();
@@ -530,6 +578,10 @@ impl Backend for MacBackend {
         })
     }
 
+    fn begin_plan(&mut self) {
+        self.planned_window.clone_from(&self.observed_window);
+    }
+
     fn perform(
         &mut self,
         target: Option<&ElementHandle>,
@@ -542,14 +594,14 @@ impl Backend for MacBackend {
             return self.send_keys(chord);
         }
         match command {
-            Command::ClickPoint { x, y } => return self.mouse((*x, *y), None),
+            Command::ClickPoint { x, y } => return self.mouse((*x, *y), None, None),
             Command::Drag {
                 from_x,
                 from_y,
                 to_x,
                 to_y,
             } => {
-                return self.mouse((*from_x, *from_y), Some((*to_x, *to_y)));
+                return self.mouse((*from_x, *from_y), Some((*to_x, *to_y)), None);
             }
             _ => {}
         }
@@ -591,13 +643,34 @@ impl Backend for MacBackend {
         target: Option<&ElementHandle>,
         command: &Command,
     ) -> Result<(), BackendError> {
-        if matches!(
-            command,
-            Command::Key(_) | Command::ClickPoint { .. } | Command::Drag { .. }
-        ) {
-            self.restore_foreground()?;
+        match command {
+            Command::ClickPoint { x, y } => {
+                let window = self
+                    .planned_window
+                    .as_ref()
+                    .ok_or(BackendError::Unavailable)?;
+                self.restore_foreground()?;
+                self.mouse((*x, *y), None, Some(window))
+            }
+            Command::Drag {
+                from_x,
+                from_y,
+                to_x,
+                to_y,
+            } => {
+                let window = self
+                    .planned_window
+                    .as_ref()
+                    .ok_or(BackendError::Unavailable)?;
+                self.restore_foreground()?;
+                self.mouse((*from_x, *from_y), Some((*to_x, *to_y)), Some(window))
+            }
+            Command::Key(_) => {
+                self.restore_foreground()?;
+                self.perform(target, command)
+            }
+            _ => self.perform(target, command),
         }
-        self.perform(target, command)
     }
 
     fn capture_png_data_url(&mut self) -> Option<String> {
@@ -620,6 +693,29 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::*;
+
+    #[test]
+    fn window_target_requires_both_identity_and_frame() {
+        let bounds = CGRect::new(CGPoint::new(10.0, 20.0), CGSize::new(400.0, 300.0));
+        let element = unsafe { AXUIElement::new_application(100) };
+        let planned = WindowTarget { element, bounds };
+        let same = WindowTarget {
+            element: unsafe { AXUIElement::new_application(100) },
+            bounds,
+        };
+        assert!(planned.matches(&same));
+        let moved = WindowTarget {
+            element: same.element,
+            bounds: CGRect::new(CGPoint::new(11.0, 20.0), bounds.size),
+        };
+        assert!(!planned.matches(&moved));
+        let other = WindowTarget {
+            element: unsafe { AXUIElement::new_application(101) },
+            bounds,
+        };
+        assert!(!planned.matches(&other));
+        assert!(!planned.contains_hit(&other.element));
+    }
 
     #[test]
     fn window_points_keep_negative_display_origins_and_reject_invalid_coordinates() {
