@@ -15,6 +15,42 @@ ASSET = "compuse-windows-x86_64.zip"
 
 @unittest.skipUnless(POWERSHELL, "PowerShell is unavailable")
 class WindowsInstallerTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows registry is unavailable")
+    def test_user_path_retains_unexpanded_registry_values(self):
+        script = r"""
+$ErrorActionPreference = 'Stop'
+$source = Get-Content -Raw -LiteralPath $env:COMPUSE_INSTALL_SCRIPT
+$ast = [System.Management.Automation.Language.Parser]::ParseInput($source, [ref]$null, [ref]$null)
+foreach ($name in 'Set-CompusePathFirst', 'Update-CompuseUserPath') {
+    $function = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $false)
+    . ([scriptblock]::Create($function.Extent.Text))
+}
+$registry = [Microsoft.Win32.Registry]::CurrentUser
+$name = 'Software\CompuseTest-' + [guid]::NewGuid()
+$key = $registry.CreateSubKey($name)
+try {
+    $kind = [Microsoft.Win32.RegistryValueKind]::ExpandString
+    $key.SetValue('Path', '%USERPROFILE%\Tools;%LOCALAPPDATA%\CompuseAgent', $kind)
+    Update-CompuseUserPath $key "$env:LOCALAPPDATA\compuse\bin" "$env:LOCALAPPDATA\CompuseAgent"
+    $raw = $key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    if ($raw -cne "$env:LOCALAPPDATA\compuse\bin;%USERPROFILE%\Tools" -or $key.GetValueKind('Path') -ne $kind) {
+        throw "Raw expandable PATH was not preserved"
+    }
+} finally {
+    $key.Dispose()
+    $registry.DeleteSubKey($name)
+}
+"""
+        result = subprocess.run(
+            [POWERSHELL, "-NoProfile", "-NonInteractive", "-EncodedCommand",
+             base64.b64encode(script.encode("utf-16-le")).decode("ascii")],
+            env={**os.environ, "COMPUSE_INSTALL_SCRIPT": str(INSTALLER)},
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_script_install_takes_precedence_over_msi(self):
         script = r"""
 $source = Get-Content -Raw -LiteralPath $env:COMPUSE_INSTALL_SCRIPT

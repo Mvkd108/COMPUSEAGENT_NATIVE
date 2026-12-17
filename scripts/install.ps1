@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 
 function Set-CompusePathFirst($PathValue, $ScriptDir, $MsiDir) {
     $Parts = @(([string]$PathValue).Split(";") | Where-Object {
-        $Dir = $_.Trim().Trim('"').TrimEnd('\', '/')
+        $Dir = [Environment]::ExpandEnvironmentVariables($_.Trim().Trim('"')).TrimEnd('\', '/')
         $Dir -and $Dir -notin @($ScriptDir, $MsiDir)
     })
     (@($ScriptDir) + $Parts) -join ";"
@@ -82,11 +82,30 @@ if ($FromSource) {
     }
 }
 
-$UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
+function Update-CompuseUserPath($Key, $ScriptDir, $MsiDir) {
+    $UserPath = $Key.GetValue("Path", "", [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    $NewPath = Set-CompusePathFirst $UserPath $ScriptDir $MsiDir
+    if ($NewPath -cne $UserPath) {
+        $Key.SetValue("Path", $NewPath, [Microsoft.Win32.RegistryValueKind]::ExpandString)
+        return $true
+    }
+    return $false
+}
+
 $MsiDir = Join-Path $env:LOCALAPPDATA "CompuseAgent"
-$NewPath = Set-CompusePathFirst $UserPath $InstallDir $MsiDir
-if ($NewPath -cne $UserPath) {
-    [Environment]::SetEnvironmentVariable("Path", $NewPath, "User")
+$EnvironmentKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Environment")
+try {
+    $PathChanged = Update-CompuseUserPath $EnvironmentKey $InstallDir $MsiDir
+} finally {
+    $EnvironmentKey.Dispose()
+}
+if ($PathChanged) {
+    Add-Type -Namespace Compuse -Name EnvironmentChange -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wParam, string lParam, uint flags, uint timeout, out UIntPtr result);
+'@
+    $Result = [UIntPtr]::Zero
+    [void][Compuse.EnvironmentChange]::SendMessageTimeout([IntPtr]0xffff, 0x1a, [UIntPtr]::Zero, "Environment", 2, 1000, [ref]$Result)
     Write-Host "Moved $InstallDir to the front of user PATH."
 }
 $env:Path = Set-CompusePathFirst $env:Path $InstallDir $MsiDir
