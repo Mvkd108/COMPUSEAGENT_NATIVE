@@ -210,6 +210,18 @@ pub fn run_voice(arguments: &Arguments) -> Result<(), String> {
         return Ok(());
     }
     compuse_linux::audio::speak_async(&format!("On it. {transcript}"));
+    let exe = std::env::current_exe()
+        .map_err(|error| format!("could not locate compuse binary: {error}"))?;
+    let status = std::process::Command::new(exe)
+        .args(["run", &transcript])
+        .status()
+        .map_err(|error| format!("failed to dispatch spoken command: {error}"))?;
+    if !status.success() {
+        return Err(format!(
+            "spoken command exited with status {}",
+            status.code().unwrap_or(-1)
+        ));
+    }
     Ok(())
 }
 

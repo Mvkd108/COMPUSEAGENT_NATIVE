@@ -4,8 +4,8 @@ use std::process::{Command, Stdio};
 pub const DEFAULT_SERVICE: &str = "compuse";
 
 pub fn is_available() -> bool {
-    let secret_tool = Command::new("secret-tool")
-        .arg("--version")
+    let secret_tool = Command::new("which")
+        .arg("secret-tool")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

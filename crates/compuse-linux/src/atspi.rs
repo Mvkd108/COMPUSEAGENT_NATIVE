@@ -29,16 +29,32 @@ pub fn atspi_bus_address() -> Option<String> {
 }
 
 pub fn parse_single_quoted(text: &str) -> Option<String> {
-    let start = text.find('\'')?;
+    let single = text.find('\'');
+    let double = text.find('"');
+    let (start, quote) = match (single, double) {
+        (Some(s), Some(d)) if s < d => (s, '\''),
+        (Some(_), Some(d)) => (d, '"'),
+        (Some(s), None) => (s, '\''),
+        (None, Some(d)) => (d, '"'),
+        (None, None) => return None,
+    };
     let rest = &text[start + 1..];
     let mut out = String::new();
     let mut chars = rest.chars();
     while let Some(ch) = chars.next() {
         if ch == '\\' {
             if let Some(escaped) = chars.next() {
-                out.push(escaped);
+                match escaped {
+                    'n' => out.push('\n'),
+                    'r' => out.push('\r'),
+                    't' => out.push('\t'),
+                    '\\' => out.push('\\'),
+                    '\'' => out.push('\''),
+                    '"' => out.push('"'),
+                    other => out.push(other),
+                }
             }
-        } else if ch == '\'' {
+        } else if ch == quote {
             return Some(out);
         } else {
             out.push(ch);
@@ -176,7 +192,42 @@ fn get_text_value(address: &str, dest: &str, path: &str) -> Option<String> {
     .filter(|value| !value.is_empty())
 }
 
-pub fn walk_application(app_name: &str) -> Vec<RawElement> {
+pub fn parse_state_bitset(text: &str) -> ElementStates {
+    let words: Vec<u32> = text
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|part| !part.is_empty())
+        .filter_map(|part| part.parse::<u32>().ok())
+        .collect();
+    let low = words.first().copied().unwrap_or(0);
+    let bit = |n: u32| (low & (1u32 << n)) != 0;
+    ElementStates {
+        enabled: bit(7),
+        focused: bit(11),
+        checked: if bit(4) { Some(true) } else { None },
+        expanded: if bit(8) {
+            Some(true)
+        } else if bit(9) {
+            Some(false)
+        } else {
+            None
+        },
+        selected: if bit(24) { Some(true) } else { None },
+    }
+}
+
+fn get_states(address: &str, bus: &str, path: &str) -> ElementStates {
+    call_atspi(
+        address,
+        bus,
+        path,
+        "org.a11y.atspi.Accessible.GetState",
+        &[],
+    )
+    .map(|reply| parse_state_bitset(&reply))
+    .unwrap_or_default()
+}
+
+pub fn walk_application(app_name: &str, window_title: Option<&str>) -> Vec<RawElement> {
     let Some(address) = atspi_bus_address() else {
         return Vec::new();
     };
@@ -196,6 +247,20 @@ pub fn walk_application(app_name: &str) -> Vec<RawElement> {
         return Vec::new();
     };
     let mut elements = Vec::new();
+    if let Some(title) = window_title.map(str::trim).filter(|t| !t.is_empty()) {
+        let title_lower = title.to_ascii_lowercase();
+        let frames = get_children(&address, &app_bus, &app_path);
+        let matched = frames.into_iter().find(|(bus, path)| {
+            let name = get_property(&address, bus, path, "org.a11y.atspi.Accessible", "Name")
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            name == title_lower || name.contains(&title_lower) || title_lower.contains(&name)
+        });
+        if let Some((frame_bus, frame_path)) = matched {
+            walk_node(&address, &frame_bus, &frame_path, 0, &mut elements);
+        }
+        return elements;
+    }
     walk_node(&address, &app_bus, &app_path, 0, &mut elements);
     elements
 }
@@ -215,13 +280,17 @@ fn walk_node(address: &str, bus: &str, path: &str, depth: u16, out: &mut Vec<Raw
     let value = if password {
         None
     } else if matches!(
-        role_name.to_ascii_lowercase().as_str(),
+        role_name
+            .to_ascii_lowercase()
+            .replace(['_', ' '], "-")
+            .as_str(),
         "text" | "entry" | "combo-box" | "spin-button"
     ) {
         get_text_value(address, bus, path)
     } else {
         None
     };
+    let states = get_states(address, bus, path);
     let center_x = bounds.x + bounds.width / 2;
     let center_y = bounds.y + bounds.height / 2;
     let handle = encode_handle(&HandlePayload {
@@ -239,7 +308,7 @@ fn walk_node(address: &str, bus: &str, path: &str, depth: u16, out: &mut Vec<Raw
         name,
         value,
         is_password: password,
-        states: ElementStates::default(),
+        states,
         capabilities: caps,
         bounds,
         automation_id: None,
@@ -252,6 +321,23 @@ fn walk_node(address: &str, bus: &str, path: &str, depth: u16, out: &mut Vec<Raw
             walk_node(address, &child_bus, &child_path, depth + 1, out);
         }
     }
+}
+
+pub fn grab_focus(bus_name: &str, object_path: &str) -> bool {
+    if bus_name.is_empty() || object_path.is_empty() {
+        return false;
+    }
+    let Some(address) = atspi_bus_address() else {
+        return false;
+    };
+    call_atspi(
+        &address,
+        bus_name,
+        object_path,
+        "org.a11y.atspi.Component.GrabFocus",
+        &[],
+    )
+    .is_some_and(|reply| reply.contains("true"))
 }
 
 pub fn do_action(bus_name: &str, object_path: &str, action_index: i32) -> bool {

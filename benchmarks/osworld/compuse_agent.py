@@ -175,12 +175,12 @@ class CompuseOSWorldAgent:
     ) -> None:
         self.model = model or os.environ.get("COMPUSE_OSWORLD_MODEL", DEFAULT_MODEL)
         self.base_url = base_url or os.environ.get("COMPUSE_OSWORLD_BASE_URL", DEFAULT_BASE_URL)
-        self.api_key = (
-            api_key
-            or os.environ.get("FIREWORKS_API_KEY")
-            or os.environ.get("OPENAI_API_KEY")
-            or ""
-        )
+        if api_key:
+            self.api_key = api_key
+        elif "fireworks.ai" in self.base_url.lower():
+            self.api_key = os.environ.get("FIREWORKS_API_KEY") or ""
+        else:
+            self.api_key = os.environ.get("OPENAI_API_KEY") or os.environ.get("FIREWORKS_API_KEY") or ""
         self.reasoning_effort = reasoning_effort
         self.max_history = max_history
         self.action_space = "pyautogui"
@@ -188,7 +188,7 @@ class CompuseOSWorldAgent:
         self.last_frame_hash: str = ""
         self.stuck_count: int = 0
 
-    def reset(self, _logger: Any = None) -> None:
+    def reset(self, _logger: Any = None, **_kwargs: Any) -> None:
         self.history.clear()
         self.last_frame_hash = ""
         self.stuck_count = 0

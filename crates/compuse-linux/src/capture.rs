@@ -101,7 +101,13 @@ pub fn crop_window_region_in_memory(
     crop_frac: f32,
 ) -> io::Result<(CapturedFrame, CropMapping)> {
     let ppm = match DisplayServer::detect() {
-        DisplayServer::Wayland => capture_ppm_wayland().or_else(|_| capture_ppm_x11(window_id))?,
+        DisplayServer::Wayland => {
+            if window_id.is_some() {
+                capture_ppm_x11(window_id)?
+            } else {
+                capture_ppm_wayland().or_else(|_| capture_ppm_x11(None))?
+            }
+        }
         DisplayServer::X11 => capture_ppm_x11(window_id)?,
         DisplayServer::Unknown => {
             return Err(io::Error::new(
@@ -280,7 +286,13 @@ pub fn capture_window_in_memory(
     max_width: u32,
 ) -> io::Result<CapturedFrame> {
     let ppm = match DisplayServer::detect() {
-        DisplayServer::Wayland => capture_ppm_wayland().or_else(|_| capture_ppm_x11(window_id))?,
+        DisplayServer::Wayland => {
+            if window_id.is_some() {
+                capture_ppm_x11(window_id)?
+            } else {
+                capture_ppm_wayland().or_else(|_| capture_ppm_x11(None))?
+            }
+        }
         DisplayServer::X11 => capture_ppm_x11(window_id)?,
         DisplayServer::Unknown => {
             return Err(io::Error::new(
@@ -318,15 +330,6 @@ fn capture_ppm_x11(window_id: Option<&str>) -> io::Result<Vec<u8>> {
         .output()?;
     if output.status.success() && !output.stdout.is_empty() {
         return Ok(output.stdout);
-    }
-    if target != "root" {
-        let root_output = Command::new("import")
-            .args(["-depth", "8", "-window", "root", "ppm:-"])
-            .stdin(Stdio::null())
-            .output()?;
-        if root_output.status.success() && !root_output.stdout.is_empty() {
-            return Ok(root_output.stdout);
-        }
     }
     Err(io::Error::other("import failed to capture X11 window"))
 }

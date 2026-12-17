@@ -34,7 +34,12 @@ pub fn is_password(role: &str) -> bool {
 }
 
 pub fn role_for(role: &str) -> Role {
-    match role.trim().to_ascii_lowercase().replace('_', "-").as_str() {
+    match role
+        .trim()
+        .to_ascii_lowercase()
+        .replace(['_', ' '], "-")
+        .as_str()
+    {
         "frame" | "window" | "dialog" | "alert" | "application" => Role::Window,
         "panel" | "scroll-pane" | "split-pane" | "viewport" | "filler" => Role::Pane,
         "grouping" | "section" | "layered-pane" | "root-pane" => Role::Group,
@@ -73,7 +78,7 @@ pub fn capabilities(
     actions: &[String],
     states: &[String],
 ) -> Capabilities {
-    let normalized = role.trim().to_ascii_lowercase().replace('_', "-");
+    let normalized = role.trim().to_ascii_lowercase().replace(['_', ' '], "-");
     let has_action = |needle: &str| {
         actions
             .iter()

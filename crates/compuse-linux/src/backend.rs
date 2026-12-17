@@ -194,12 +194,31 @@ impl LinuxBackend {
         Err(BackendError::Unavailable)
     }
 
+    fn ensure_target_active(&self) -> Result<(), BackendError> {
+        desktop::activate_window(self.target.window_id()).map_err(|_| BackendError::Unavailable)
+    }
+
+    fn move_pointer(&self, x: i32, y: i32) -> Result<(), BackendError> {
+        self.ensure_target_active()?;
+        let xs = x.to_string();
+        let ys = y.to_string();
+        if run_tool("xdotool", &["mousemove", "--sync", &xs, &ys]) {
+            Ok(())
+        } else {
+            Err(BackendError::Unavailable)
+        }
+    }
+
     fn type_text(&self, text: &str) -> Result<(), BackendError> {
-        let _ = desktop::activate_window(self.target.window_id());
+        self.ensure_target_active()?;
         match self.display {
             DisplayServer::Wayland => {
-                if run_tool("ydotool", &["type", "--", text])
-                    || run_tool("xdotool", &["type", "--clearmodifiers", "--", text])
+                if run_tool_stdin("ydotool", &["type", "--file", "-"], text)
+                    || run_tool_stdin(
+                        "xdotool",
+                        &["type", "--clearmodifiers", "--file", "-"],
+                        text,
+                    )
                 {
                     Ok(())
                 } else {
@@ -207,7 +226,11 @@ impl LinuxBackend {
                 }
             }
             DisplayServer::X11 => {
-                if run_tool("xdotool", &["type", "--clearmodifiers", "--", text]) {
+                if run_tool_stdin(
+                    "xdotool",
+                    &["type", "--clearmodifiers", "--file", "-"],
+                    text,
+                ) {
                     Ok(())
                 } else {
                     Err(BackendError::Unavailable)
@@ -218,7 +241,7 @@ impl LinuxBackend {
     }
 
     fn send_key(&self, chord: KeyChord) -> Result<(), BackendError> {
-        let _ = desktop::activate_window(self.target.window_id());
+        self.ensure_target_active()?;
         match self.display {
             DisplayServer::Wayland => {
                 if let Some(args) = ydotool_key_args(chord) {
@@ -250,6 +273,7 @@ impl LinuxBackend {
     }
 
     fn scroll_direction(&self, direction: Direction) -> Result<(), BackendError> {
+        self.ensure_target_active()?;
         let button = match direction {
             Direction::Up => "4",
             Direction::Down => "5",
@@ -274,6 +298,25 @@ fn run_tool(program: &str, args: &[&str]) -> bool {
         .is_ok_and(|status| status.success())
 }
 
+fn run_tool_stdin(program: &str, args: &[&str], input: &str) -> bool {
+    use std::io::Write;
+    let Ok(mut child) = ProcessCommand::new(program)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    if let Some(mut stdin) = child.stdin.take()
+        && stdin.write_all(input.as_bytes()).is_err()
+    {
+        return false;
+    }
+    child.wait().is_ok_and(|status| status.success())
+}
+
 fn norm_to_pixel(norm: u16, origin: i32, span: i32) -> i32 {
     let clamped = i64::from(norm.min(1000));
     let offset = (clamped * i64::from(span.max(1))) / 1000;
@@ -282,7 +325,8 @@ fn norm_to_pixel(norm: u16, origin: i32, span: i32) -> i32 {
 
 impl Backend for LinuxBackend {
     fn snapshot(&mut self) -> Result<RawSnapshot, BackendError> {
-        let mut elements = atspi::walk_application(self.target.image_name());
+        let mut elements =
+            atspi::walk_application(self.target.image_name(), Some(self.target.title()));
         if elements.is_empty() {
             let bounds = self.bounds();
             let handle = encode_handle(&HandlePayload {
@@ -335,22 +379,25 @@ impl Backend for LinuxBackend {
             }
             Command::Focus | Command::ScrollIntoView => {
                 let p = payload.ok_or(BackendError::StaleElement)?;
-                self.click_coords(p.center_x, p.center_y)
+                if atspi::grab_focus(&p.bus_name, &p.object_path) {
+                    Ok(())
+                } else {
+                    self.ensure_target_active()
+                }
             }
             Command::SetValue(text) => {
                 let p = payload.ok_or(BackendError::StaleElement)?;
                 if p.is_password {
                     return Err(BackendError::Unsupported);
                 }
-                if atspi::set_text_contents(&p.bus_name, &p.object_path, text) {
-                    return Ok(());
+                if !atspi::grab_focus(&p.bus_name, &p.object_path) {
+                    self.click_coords(p.center_x, p.center_y)?;
                 }
-                self.click_coords(p.center_x, p.center_y)?;
                 self.type_text(text)
             }
             Command::Scroll(direction) => {
                 if let Some(p) = payload {
-                    let _ = self.click_coords(p.center_x, p.center_y);
+                    let _ = self.move_pointer(p.center_x, p.center_y);
                 }
                 self.scroll_direction(*direction)
             }

@@ -1,5 +1,35 @@
-use std::io;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn private_audio_temp_path(prefix: &str) -> io::Result<PathBuf> {
+    let base = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+        .unwrap_or_else(std::env::temp_dir);
+    let dir = base.join("compuse-audio");
+    fs::create_dir_all(&dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
+    }
+    let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let path = dir.join(format!("{prefix}_{}_{}.wav", std::process::id(), seq));
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let _ = opts.open(&path)?;
+    Ok(path)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AudioCapabilities {
@@ -86,8 +116,9 @@ pub fn stop_speaking() {
 
 pub fn record_wav(seconds: u64) -> io::Result<Vec<u8>> {
     let secs = seconds.clamp(1, 15);
-    let tmp_wav = std::env::temp_dir().join(format!("compuse_rec_{}.wav", std::process::id()));
+    let tmp_wav = private_audio_temp_path("compuse_rec")?;
     let recorder = detect_recorder().ok_or_else(|| {
+        let _ = fs::remove_file(&tmp_wav);
         io::Error::new(
             io::ErrorKind::NotFound,
             "no Linux audio recorder found (install pulseaudio-utils for parecord or alsa-utils for arecord)",
@@ -126,8 +157,8 @@ pub fn record_wav(seconds: u64) -> io::Result<Vec<u8>> {
             .stderr(Stdio::null())
             .status()?
     };
-    let bytes = std::fs::read(&tmp_wav);
-    let _ = std::fs::remove_file(&tmp_wav);
+    let bytes = fs::read(&tmp_wav);
+    let _ = fs::remove_file(&tmp_wav);
     if !status.success() && bytes.as_ref().map_or(true, Vec::is_empty) {
         return Err(io::Error::other(format!(
             "{recorder} failed to capture audio"
@@ -150,16 +181,24 @@ pub fn transcribe_wav_offline(wav_bytes: &[u8]) -> Result<String, String> {
         })?;
     let engine = detect_stt_engine()
         .ok_or_else(|| "whisper-cli not found in PATH for offline Linux STT".to_owned())?;
-    let tmp_wav = std::env::temp_dir().join(format!("compuse_stt_{}.wav", std::process::id()));
-    std::fs::write(&tmp_wav, wav_bytes)
-        .map_err(|error| format!("could not write temporary audio file: {error}"))?;
+    let tmp_wav = private_audio_temp_path("compuse_stt")
+        .map_err(|error| format!("could not create private temporary audio file: {error}"))?;
+    {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(&tmp_wav)
+            .map_err(|error| format!("could not open private temporary audio file: {error}"))?;
+        file.write_all(wav_bytes)
+            .map_err(|error| format!("could not write temporary audio file: {error}"))?;
+    }
     let output = Command::new(engine)
         .args(["-m", &model_path, "-f"])
         .arg(&tmp_wav)
         .args(["--no-timestamps", "-nt"])
         .stdin(Stdio::null())
         .output();
-    let _ = std::fs::remove_file(&tmp_wav);
+    let _ = fs::remove_file(&tmp_wav);
     let out = output.map_err(|error| format!("{engine} execution failed: {error}"))?;
     if !out.status.success() {
         return Err(format!(
