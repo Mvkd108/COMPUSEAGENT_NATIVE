@@ -10,9 +10,11 @@ use compuse_agent::{
     Backend, BackendError, Bounds, Command, ElementHandle, ElementStates, KeyChord, RawElement,
     RawSnapshot, Risk,
 };
-use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
+use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+#[allow(deprecated)]
 use objc2_application_services::{
     AXCopyMultipleAttributeOptions, AXError, AXIsProcessTrusted, AXUIElement, AXValue, AXValueType,
+    GetFrontProcess, GetProcessPID,
 };
 use objc2_core_foundation::{
     CFArray, CFBoolean, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize,
@@ -197,20 +199,14 @@ fn rect_for(element: &AXUIElement) -> Option<CGRect> {
     Some(CGRect::new(origin, dimensions))
 }
 
+#[allow(deprecated)]
 fn frontmost_pid() -> Option<i32> {
-    NSWorkspace::sharedWorkspace()
-        .frontmostApplication()
-        .map(|app| app.processIdentifier())
-        .filter(|pid| *pid > 0)
-}
-
-fn focused_ax_pid() -> Option<i32> {
-    let system = unsafe { AXUIElement::new_system_wide() };
-    let app = copy_attribute(&system, attribute::FOCUSED_APPLICATION).ok()?;
-    let app = app.downcast_ref::<AXUIElement>()?;
+    let mut process = std::mem::MaybeUninit::uninit();
+    if unsafe { GetFrontProcess(process.as_mut_ptr()) } != 0 {
+        return None;
+    }
     let mut pid = 0;
-    checked(unsafe { app.pid(NonNull::from(&mut pid)) }).ok()?;
-    (pid > 0).then_some(pid)
+    (unsafe { GetProcessPID(process.as_ptr(), &mut pid) } == 0 && pid > 0).then_some(pid)
 }
 
 fn is_secure(element: &AXUIElement) -> bool {
@@ -309,7 +305,7 @@ impl MacBackend {
     }
 
     pub(crate) fn capture_bounds(&self) -> Option<CGRect> {
-        if !self.alive() || focused_ax_pid() != Some(self.pid) {
+        if !self.alive() || frontmost_pid() != Some(self.pid) {
             return None;
         }
         self.focused_window().as_deref().and_then(rect_for)
@@ -327,7 +323,7 @@ impl MacBackend {
         if !self.alive() {
             return Err(BackendError::Unavailable);
         }
-        if focused_ax_pid() == Some(self.pid) {
+        if frontmost_pid() == Some(self.pid) {
             return Ok(());
         }
         let app = NSRunningApplication::runningApplicationWithProcessIdentifier(self.pid)
@@ -336,7 +332,7 @@ impl MacBackend {
             return Err(BackendError::Unavailable);
         }
         let deadline = Instant::now() + Duration::from_millis(500);
-        while focused_ax_pid() != Some(self.pid) {
+        while frontmost_pid() != Some(self.pid) {
             if Instant::now() >= deadline {
                 return Err(BackendError::Unavailable);
             }
@@ -364,7 +360,7 @@ impl MacBackend {
     }
 
     fn send_keys(&self, chord: &KeyChord) -> Result<(), BackendError> {
-        if focused_ax_pid() != Some(self.pid) {
+        if frontmost_pid() != Some(self.pid) {
             return Err(BackendError::Unavailable);
         }
         match copy_attribute(&self.application, "AXFocusedUIElement") {
