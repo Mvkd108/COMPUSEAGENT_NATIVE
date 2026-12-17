@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::args::Arguments;
 use crate::sessions::data_directory;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 const CONFIG_ENTROPY: &[u8] = b"compuse.config.v1";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -27,20 +27,24 @@ fn config_path() -> Result<PathBuf, String> {
 }
 
 pub fn load_config() -> UserConfig {
+    read_config().unwrap_or_default()
+}
+
+fn read_config() -> Result<UserConfig, String> {
     let Ok(path) = config_path() else {
-        return UserConfig::default();
+        return Ok(UserConfig::default());
     };
-    let Ok(raw) = std::fs::read(&path) else {
-        return UserConfig::default();
-    };
-    #[cfg(windows)]
-    let plain = match compuse_windows::dpapi::unseal(&raw, CONFIG_ENTROPY) {
+    let raw = match std::fs::read(&path) {
         Ok(bytes) => bytes,
-        Err(_) => return UserConfig::default(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(UserConfig::default()),
+        Err(error) => return Err(format!("could not read config: {error}")),
     };
-    #[cfg(not(windows))]
+    #[cfg(any(windows, target_os = "macos"))]
+    let plain = crate::storage::unseal(&raw, CONFIG_ENTROPY)
+        .map_err(|error| format!("could not decrypt config: {error}"))?;
+    #[cfg(not(any(windows, target_os = "macos")))]
     let plain = raw;
-    serde_json::from_slice(&plain).unwrap_or_default()
+    serde_json::from_slice(&plain).map_err(|_| "invalid configuration".to_owned())
 }
 
 pub fn save_config(config: &UserConfig) -> Result<(), String> {
@@ -50,10 +54,10 @@ pub fn save_config(config: &UserConfig) -> Result<(), String> {
             .map_err(|error| format!("could not create config directory: {error}"))?;
     }
     let plain = serde_json::to_vec_pretty(config).map_err(|error| error.to_string())?;
-    #[cfg(windows)]
-    let bytes = compuse_windows::dpapi::seal(&plain, CONFIG_ENTROPY)
-        .map_err(|error| format!("DPAPI seal failed: {error}"))?;
-    #[cfg(not(windows))]
+    #[cfg(any(windows, target_os = "macos"))]
+    let bytes = crate::storage::seal(&plain, CONFIG_ENTROPY)
+        .map_err(|error| format!("could not encrypt config: {error}"))?;
+    #[cfg(not(any(windows, target_os = "macos")))]
     let bytes = plain;
     let staging = path.with_extension("json.tmp");
     std::fs::write(&staging, &bytes).map_err(|error| error.to_string())?;
@@ -116,7 +120,7 @@ pub fn save_detected_key(raw_key: &str) -> Result<&'static str, String> {
         return Err("API key cannot be empty".to_owned());
     }
     let (provider, env_name) = detect_provider_for_key(trimmed);
-    let mut cfg = load_config();
+    let mut cfg = read_config()?;
     cfg.keys.insert(env_name.to_owned(), trimmed.to_owned());
     cfg.default_provider = Some(provider.to_owned());
     save_config(&cfg)?;
@@ -152,8 +156,8 @@ pub fn run(arguments: &Arguments) -> Result<(), String> {
 }
 
 fn show() -> Result<(), String> {
-    let config = load_config();
-    println!("Compuse configuration (DPAPI encrypted on Windows):");
+    let config = read_config()?;
+    println!("Compuse configuration (DPAPI on Windows, Keychain on macOS):");
     for provider in ["fireworks", "anthropic", "openai", "deepseek"] {
         let env_name = env_for_provider(provider)?;
         let state = if std::env::var(env_name)
@@ -187,7 +191,7 @@ fn set_key(arguments: &Arguments) -> Result<(), String> {
     let key = if let Some(val) = arguments.value("value") {
         val.trim().to_owned()
     } else {
-        eprint!("Paste {env_name} (saved encrypted via DPAPI): ");
+        eprint!("Paste {env_name}: ");
         let _ = io::stderr().flush();
         let mut line = String::new();
         io::stdin()
@@ -199,7 +203,7 @@ fn set_key(arguments: &Arguments) -> Result<(), String> {
     if key.is_empty() {
         return Err("key cannot be empty".to_owned());
     }
-    let mut config = load_config();
+    let mut config = read_config()?;
     config.keys.insert(env_name.to_owned(), key);
     save_config(&config)?;
     println!("Saved {env_name} securely.");
