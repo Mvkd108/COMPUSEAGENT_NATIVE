@@ -147,3 +147,9 @@ python scripts/screenspot_eval.py --dataset screenspot-v2 --source windows --lim
 **Hypothesis and sources:** Qwen3-VL's documented 0–1000 grid already matched the old conversion, but its native `point_2d` output might avoid the malformed replies produced under the legacy x/y prompt. [Coordinate-format research](../research/local-vlm-coordinate-formats.md) records ten raw Qwen replies with targets and a separate five-row UI-TARS probe verifying its relative scale.
 
 **Verification and decision:** On all 159 Windows rows, Qwen raw rose from 56 to 137 hits (text 23 to 87 of 96), with parsed replies rising from 62 to 157 and median latency moving from 1,643.4 to 1,567.5 ms. Qwen zoom rose from 58 to 140 hits but reached 3,062.8 ms median. UI-TARS raw scored 65/159 at 1,220.6 ms. Keep the opt-in evaluator contract; no new defaults or Rust port. The exact commands and artifact paths are in the research note.
+
+## Track 2 — Resolution cap with Qwen's native point format
+
+**Hypothesis and sources:** Revisit the 1280 px cap now that the [native point prompt](../research/local-vlm-coordinate-formats.md) produces parseable replies. A smaller image could reduce latency, but it might also lose text or icon detail. Repeat the 2560 px raw control before comparing.
+
+**Verification and decision:** On the same 159 rows with seed 42 and one worker, the initial 2560 px run delivered 137 hits at 1,567.5 ms median, the repeat delivered 138 at 1,574.3 ms, and 1280 px delivered 138 at 1,599.9 ms. Both follow-up runs parsed 157 replies and hit 51/63 icons and 87/96 text. Do not change the default: the lower cap matched repeat accuracy but was not faster. Outputs: `.artifacts/12h/qwen-point-159-raw-2560-repeat.json` and `.artifacts/12h/qwen-point-159-raw-1280-trial.json`.
