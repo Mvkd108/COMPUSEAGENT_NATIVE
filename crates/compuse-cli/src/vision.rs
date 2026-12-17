@@ -32,27 +32,35 @@ fn is_sensitive_window(image: &str, title: &str) -> bool {
 
 #[cfg(any(windows, target_os = "macos"))]
 fn vision_config(arguments: &Arguments) -> Result<OpenAiCompatibleConfig, String> {
-    let provider = arguments.value("provider").unwrap_or("fireworks");
-    match provider {
-        "fireworks" => {
-            let key = crate::config::stored_key("FIREWORKS_API_KEY")
-                .ok_or("set FIREWORKS_API_KEY for Fireworks vision")?;
-            let model = arguments
-                .value("model")
-                .unwrap_or("accounts/fireworks/models/deepseek-v4p1-flash");
-            Ok(OpenAiCompatibleConfig::fireworks(key, model))
-        }
-        "openai" => {
-            let key = crate::config::stored_key("OPENAI_API_KEY")
-                .ok_or("set OPENAI_API_KEY for OpenAI vision")?;
-            let model = arguments.value("model").unwrap_or("gpt-5");
-            Ok(OpenAiCompatibleConfig::openai(key, model))
-        }
-        "ollama" => {
-            let model = arguments.value("model").unwrap_or("qwen3-vl");
-            Ok(OpenAiCompatibleConfig::ollama(model))
-        }
-        other => Err(format!(
+    vision_config_with(arguments, crate::config::stored_key)
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn vision_config_with(
+    arguments: &Arguments,
+    mut stored_key: impl FnMut(&str) -> Option<String>,
+) -> Result<OpenAiCompatibleConfig, String> {
+    let model = arguments.value("model");
+    let fireworks = |key| {
+        OpenAiCompatibleConfig::fireworks(
+            key,
+            model.unwrap_or("accounts/fireworks/models/deepseek-v4p1-flash"),
+        )
+    };
+    let openai = |key| OpenAiCompatibleConfig::openai(key, model.unwrap_or("gpt-5"));
+    match arguments.value("provider") {
+        None => stored_key("FIREWORKS_API_KEY")
+            .map(fireworks)
+            .or_else(|| stored_key("OPENAI_API_KEY").map(openai))
+            .ok_or_else(|| "set FIREWORKS_API_KEY or OPENAI_API_KEY for vision".to_owned()),
+        Some("fireworks") => stored_key("FIREWORKS_API_KEY")
+            .map(fireworks)
+            .ok_or_else(|| "set FIREWORKS_API_KEY for Fireworks vision".to_owned()),
+        Some("openai") => stored_key("OPENAI_API_KEY")
+            .map(openai)
+            .ok_or_else(|| "set OPENAI_API_KEY for OpenAI vision".to_owned()),
+        Some("ollama") => Ok(OpenAiCompatibleConfig::ollama(model.unwrap_or("qwen3-vl"))),
+        Some(other) => Err(format!(
             "compuse see supports fireworks, openai, or ollama (got {other})"
         )),
     }
@@ -395,4 +403,42 @@ reply with ONLY a JSON object {\"ref\":\"eN\",\"label\":\"short description\"} n
 #[cfg(not(windows))]
 pub fn point(_arguments: &Arguments) -> Result<(), String> {
     Err("compuse point is currently supported on Windows".to_owned())
+}
+
+#[cfg(all(test, any(windows, target_os = "macos")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn implicit_vision_provider_uses_the_only_configured_key() {
+        let arguments = Arguments::parse(["see"].map(str::to_owned)).unwrap();
+        let config = vision_config_with(&arguments, |name| {
+            (name == "OPENAI_API_KEY").then(|| "fixture-key".to_owned())
+        })
+        .unwrap();
+        assert_eq!(
+            config,
+            OpenAiCompatibleConfig::openai("fixture-key".to_owned(), "gpt-5")
+        );
+    }
+
+    #[test]
+    fn vision_prefers_fireworks_but_respects_explicit_provider() {
+        let arguments = Arguments::parse(["see"].map(str::to_owned)).unwrap();
+        let config = vision_config_with(&arguments, |_| Some("fixture-key".to_owned())).unwrap();
+        assert_eq!(
+            config,
+            OpenAiCompatibleConfig::fireworks(
+                "fixture-key".to_owned(),
+                "accounts/fireworks/models/deepseek-v4p1-flash"
+            )
+        );
+        let arguments =
+            Arguments::parse(["see", "--provider", "fireworks"].map(str::to_owned)).unwrap();
+        let error = vision_config_with(&arguments, |name| {
+            (name == "OPENAI_API_KEY").then(|| "fixture-key".to_owned())
+        })
+        .unwrap_err();
+        assert_eq!(error, "set FIREWORKS_API_KEY for Fireworks vision");
+    }
 }
