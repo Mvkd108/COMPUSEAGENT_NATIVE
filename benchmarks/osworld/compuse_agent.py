@@ -179,8 +179,10 @@ class CompuseOSWorldAgent:
             self.api_key = api_key
         elif "fireworks.ai" in self.base_url.lower():
             self.api_key = os.environ.get("FIREWORKS_API_KEY") or ""
+        elif "openai.com" in self.base_url.lower():
+            self.api_key = os.environ.get("OPENAI_API_KEY") or ""
         else:
-            self.api_key = os.environ.get("OPENAI_API_KEY") or os.environ.get("FIREWORKS_API_KEY") or ""
+            self.api_key = os.environ.get("COMPUSE_OSWORLD_API_KEY") or ""
         self.reasoning_effort = reasoning_effort
         self.max_history = max_history
         self.action_space = "pyautogui"

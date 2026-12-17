@@ -325,8 +325,10 @@ fn norm_to_pixel(norm: u16, origin: i32, span: i32) -> i32 {
 
 impl Backend for LinuxBackend {
     fn snapshot(&mut self) -> Result<RawSnapshot, BackendError> {
-        let mut elements =
-            atspi::walk_application(self.target.image_name(), Some(self.target.title()));
+        let live_title = desktop::window_title(self.target.window_id())
+            .filter(|title| !title.trim().is_empty())
+            .unwrap_or_else(|| self.target.title().to_owned());
+        let mut elements = atspi::walk_application(self.target.image_name(), Some(&live_title));
         if elements.is_empty() {
             let bounds = self.bounds();
             let handle = encode_handle(&HandlePayload {
@@ -393,6 +395,11 @@ impl Backend for LinuxBackend {
                 if !atspi::grab_focus(&p.bus_name, &p.object_path) {
                     self.click_coords(p.center_x, p.center_y)?;
                 }
+                self.ensure_target_active()?;
+                let _ = run_tool(
+                    "xdotool",
+                    &["key", "--clearmodifiers", "ctrl+a", "BackSpace"],
+                );
                 self.type_text(text)
             }
             Command::Scroll(direction) => {

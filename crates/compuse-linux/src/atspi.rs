@@ -194,8 +194,8 @@ fn get_text_value(address: &str, dest: &str, path: &str) -> Option<String> {
 
 pub fn parse_state_bitset(text: &str) -> ElementStates {
     let words: Vec<u32> = text
-        .split(|c: char| !c.is_ascii_digit())
-        .filter(|part| !part.is_empty())
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()))
         .filter_map(|part| part.parse::<u32>().ok())
         .collect();
     let low = words.first().copied().unwrap_or(0);
@@ -249,15 +249,26 @@ pub fn walk_application(app_name: &str, window_title: Option<&str>) -> Vec<RawEl
     let mut elements = Vec::new();
     if let Some(title) = window_title.map(str::trim).filter(|t| !t.is_empty()) {
         let title_lower = title.to_ascii_lowercase();
-        let frames = get_children(&address, &app_bus, &app_path);
-        let matched = frames.into_iter().find(|(bus, path)| {
-            let name = get_property(&address, bus, path, "org.a11y.atspi.Accessible", "Name")
-                .unwrap_or_default()
-                .to_ascii_lowercase();
-            name == title_lower || name.contains(&title_lower) || title_lower.contains(&name)
-        });
-        if let Some((frame_bus, frame_path)) = matched {
-            walk_node(&address, &frame_bus, &frame_path, 0, &mut elements);
+        let frames: Vec<(String, String, String)> = get_children(&address, &app_bus, &app_path)
+            .into_iter()
+            .map(|(bus, path)| {
+                let name = get_property(&address, &bus, &path, "org.a11y.atspi.Accessible", "Name")
+                    .unwrap_or_default()
+                    .trim()
+                    .to_ascii_lowercase();
+                (bus, path, name)
+            })
+            .collect();
+        let matched = frames
+            .iter()
+            .find(|(_, _, name)| !name.is_empty() && *name == title_lower)
+            .or_else(|| {
+                frames
+                    .iter()
+                    .find(|(_, _, name)| !name.is_empty() && title_lower.contains(name.as_str()))
+            });
+        if let Some((frame_bus, frame_path, _)) = matched {
+            walk_node(&address, frame_bus, frame_path, 0, &mut elements);
         }
         return elements;
     }
