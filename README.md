@@ -88,7 +88,15 @@ Measured live via `python scripts/screenspot_eval.py --dataset screenspot-pro --
 | CompuseAgent (`qwen4-max`, single-shot `raw`) | 16 Pro Windows Apps (48) | 75.00% (36/48) | 68.42% (13/19) | 79.31% (23/29) | 2.47 s |
 
 #### Official Microsoft `WindowsAgentArena` (WAA) BYOA Adapter
-- Drop-in WAA agent at `benchmarks/waa/compuse_agent.py` (`CompuseWaaAgent` implementing WAA's `reset()` and `predict(instruction, obs) -> (response, pyautogui_actions)` interface with pruned UIA accessibility tree, password-field redaction, clean screenshots, `reasoning_effort="none"`, and stuck-frame reflection).
+- Drop-in WAA agent at `benchmarks/waa/compuse_agent.py` (`CompuseWaaAgent` implementing WAA's `reset()` and `predict(instruction, obs) -> (response, pyautogui_actions)` interface with pruned Windows accessibility tree, password-field redaction, compound `click_type`, 3× `zoom_click`, 64-bit dHash stuck-frame reflection, and Save-Before-Done verification).
+- **Official Microsoft `WindowsAgentArena` Live KVM Eval (`accounts/fireworks/models/qwen4-max`, 35 tasks across all 12 official domains — full per-domain table in [`benchmarks/waa/RESULTS.md`](benchmarks/waa/RESULTS.md)):**
+
+| Run | Agent | Split | Max Steps | Measured Score | Success Rate |
+| --- | --- | --- | ---: | ---: | ---: |
+| Run 1 (Baseline) | `CompuseWaaAgent v1` | 35 tasks (all 12 domains) | 12 | `10.9995 / 35` | `31.43%` |
+| **Run 2 (Hill-Climb)** | **`CompuseWaaAgent v2`** | **35 tasks (all 12 domains)** | **18** | **`13.9209 / 35`** | **`39.77%` (+8.34 pp)** |
+
+  - Run 2 highlights: `file_explorer` **100.0%** (3/3), `microsoft_paint` **100.0%** (3/3), `settings` **100.0%** (3/3), `notepad` **50.0%** (1/2), `chrome` **33.3%** (1/3), `vs_code` **33.3%** (1/3), `clock` **33.3%** (1/3), `libreoffice_writer` **30.7%** (0.92/3).
 - **Local 2-Pass Muscle-Memory Eval (`python scripts/waa_runner.py --suite perf/waa-smoke.json --passes 2`, Background Ghost mode):**
   - **Pass 1 (cold):** `100.0%` committed (3/3), `2.67` mean planner calls, `6,950 ms` mean wall, `$0.00268` total estimated cost.
   - **Pass 2 (warm DPAPI muscle memory):** `100.0%` committed (3/3), **`0.00` planner calls**, **`151.9 ms` mean wall (45.8× faster)**, **`0` tokens**, **`$0.00000`**.

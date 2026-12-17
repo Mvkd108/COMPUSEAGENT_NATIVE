@@ -31,3 +31,10 @@ PR: https://github.com/Mvkd108/COMPUSEAGENT_NATIVE/pull/6
 - Upgraded `benchmarks/waa/compuse_agent.py` to `v2`: full WAA UIA XML parsing (verified 70+ live elements on Windows 11 VM), compound `click_type`, 2-stage 3x `zoom_click` with labeled coordinate reticle, 64-bit dHash stuck detection, 1-sentence `"thought"` reflection, and Save-Before-Done invariant.
 - Added unit tests in `scripts/tests/test_waa_agent.py` and verified all 5 gates green.
 - Next: Launch WAA Run 2 (`CompuseWaaAgent v2`, `a11y_backend=uia`, `max_steps=20`) on the exact same 35-task split to measure the hill-climbing delta, then scale to 50–154 official tasks.
+
+## Milestone 5 — Official WAA Run 2 Hill-Climbing Win (`31.43%` -> `39.77%`, `+8.34 pp`)
+- Measured latency on live Windows 11 KVM VM: `a11y_backend=uia` took `19.04 s/step` vs `win32` at `3.01 s/step` (`6.3x` faster); ran full 35-task Run 2 on `win32` with `CompuseWaaAgent v2` (`max_steps=18`).
+- Measured Result: **`13.9209 / 35` (39.77%)** — **`+8.34 pp` (`+26.5%` relative)** over Run 1 (`10.9995 / 35`, `31.43%`) on the exact same 35-task 12-domain split.
+- Domain breakthroughs: `microsoft_paint` `33.3% -> 100.0%` (`3/3`), `settings` `66.7% -> 100.0%` (`3/3`), `file_explorer` `100.0%` (`3/3`).
+- Updated `benchmarks/waa/RESULTS.md` and `README.md` with exact measured tables.
+- Next: Upgrade `CompuseWaaAgent v3` (Calc Name Box + formulas + fill-down, Calculator/Notepad save workflow, Edge default profile fix) and scale to a **60-task official WAA split** (`per_domain_cap=5` across all 12 domains).
