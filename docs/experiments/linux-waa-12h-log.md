@@ -38,3 +38,8 @@ PR: https://github.com/Mvkd108/COMPUSEAGENT_NATIVE/pull/6
 - Domain breakthroughs: `microsoft_paint` `33.3% -> 100.0%` (`3/3`), `settings` `66.7% -> 100.0%` (`3/3`), `file_explorer` `100.0%` (`3/3`).
 - Updated `benchmarks/waa/RESULTS.md` and `README.md` with exact measured tables.
 - Next: Upgrade `CompuseWaaAgent v3` (Calc Name Box + formulas + fill-down, Calculator/Notepad save workflow, Edge default profile fix) and scale to a **60-task official WAA split** (`per_domain_cap=5` across all 12 domains).
+
+## Milestone 6 — Bonus Track 4: Live Linux X11 Desktop Evaluation (`CompuseOSWorldAgent`)
+- Added `scripts/osworld_linux_live_eval.py` running `benchmarks/osworld/compuse_agent.py` (`CompuseOSWorldAgent` + Fireworks `accounts/fireworks/models/qwen4-max`) against real Google Chrome windows on a live headless X11 (`Xvfb 1280x800x24`) desktop using ImageMagick `import` PNG capture, `xdotool` input injection, and HTTP server-side side-effect verification.
+- Measured Live Linux Desktop Score: **`5 / 5` (100.0%)** — `form_submit` (6 steps, 10.58s), `settings_toggle` (4 steps, 4.94s), `wizard_multistep` (5 steps, 7.41s), `counter_target` (5 steps, 8.69s), `search_open` (3 steps, 3.61s).
+- WAA Run 3 (`CompuseWaaAgent v3`, 52 official WAA tasks across all 12 domains, `per_domain_cap=5`, `max_steps=18`) running live on the Windows 11 KVM VM.
