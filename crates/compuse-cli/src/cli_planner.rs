@@ -7,6 +7,7 @@ use compuse_agent::{Planner, PlannerError, PlannerReply, PlannerRequest};
 pub enum CliBrain {
     Claude,
     Codex,
+    Gemini,
 }
 
 impl CliBrain {
@@ -14,6 +15,7 @@ impl CliBrain {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
+            Self::Gemini => "gemini",
         }
     }
 
@@ -21,6 +23,7 @@ impl CliBrain {
         match self {
             Self::Claude => "claude-cli",
             Self::Codex => "codex-cli",
+            Self::Gemini => "gemini-cli",
         }
     }
 }
@@ -68,6 +71,12 @@ impl Planner for CliSubprocessPlanner {
                 cmd.args(["exec", "-"]);
                 if let Some(model) = &self.model {
                     cmd.args(["--model", model]);
+                }
+            }
+            CliBrain::Gemini => {
+                cmd.args(["-p", ""]);
+                if let Some(model) = &self.model {
+                    cmd.args(["-m", model]);
                 }
             }
         }

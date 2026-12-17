@@ -79,6 +79,10 @@ pub fn has_any_api_key() -> bool {
         "ANTHROPIC_API_KEY",
         "ANTHROPIC_AUTH_TOKEN",
         "OPENAI_API_KEY",
+        "GEMINI_API_KEY",
+        "OPENROUTER_API_KEY",
+        "GROQ_API_KEY",
+        "XAI_API_KEY",
         "DEEPSEEK_API_KEY",
     ]
     .iter()
@@ -91,6 +95,14 @@ pub fn detect_provider_for_key(raw_key: &str) -> (&'static str, &'static str) {
         ("fireworks", "FIREWORKS_API_KEY")
     } else if trimmed.starts_with("sk-ant-") {
         ("anthropic", "ANTHROPIC_API_KEY")
+    } else if trimmed.starts_with("sk-or-") {
+        ("openrouter", "OPENROUTER_API_KEY")
+    } else if trimmed.starts_with("AIza") {
+        ("gemini", "GEMINI_API_KEY")
+    } else if trimmed.starts_with("gsk_") {
+        ("groq", "GROQ_API_KEY")
+    } else if trimmed.starts_with("xai-") {
+        ("xai", "XAI_API_KEY")
     } else if trimmed.starts_with("sk-") {
         ("openai", "OPENAI_API_KEY")
     } else {
@@ -116,10 +128,14 @@ fn env_for_provider(provider: &str) -> Result<&'static str, String> {
         "fireworks" => Ok("FIREWORKS_API_KEY"),
         "anthropic" => Ok("ANTHROPIC_API_KEY"),
         "openai" => Ok("OPENAI_API_KEY"),
+        "gemini" => Ok("GEMINI_API_KEY"),
+        "openrouter" => Ok("OPENROUTER_API_KEY"),
+        "groq" => Ok("GROQ_API_KEY"),
+        "xai" => Ok("XAI_API_KEY"),
         "deepseek" => Ok("DEEPSEEK_API_KEY"),
         "vllm" => Ok("VLLM_API_KEY"),
         other => Err(format!(
-            "unknown provider {other}; use fireworks, anthropic, openai, deepseek, or vllm"
+            "unknown provider {other}; use fireworks, anthropic, openai, gemini, openrouter, groq, xai, deepseek, or vllm"
         )),
     }
 }

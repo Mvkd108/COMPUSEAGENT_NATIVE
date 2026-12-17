@@ -337,7 +337,7 @@ def call_vision_model(
     image: Image.Image,
     user_prompt: str,
     reasoning_effort: str = "none",
-    retries: int = 2,
+    retries: int = 4,
 ) -> tuple[str, int, int]:
     endpoint = f"{base_url.rstrip('/')}/chat/completions"
     body: dict[str, Any] = {
@@ -492,6 +492,58 @@ def evaluate_sample(
             refined = parse_point(reply2)
             if refined is not None:
                 final_point = map_crop_point(refined[0], refined[1], crop_box, w, h)
+    elif mode == "zoom_verify":
+        stage1_prompt = (
+            f"Target UI element: {instruction}\n"
+            "Return JSON {\"x\": <0..1000>, \"y\": <0..1000>} for its exact center."
+        )
+        reply1, pt1, ct1 = call_vision_model(
+            api_key, base_url, model, image, stage1_prompt, reasoning_effort
+        )
+        prompt_tokens += pt1
+        completion_tokens += ct1
+        coarse_point = parse_point(reply1)
+        final_point = coarse_point
+        for retry_idx in range(2):
+            if coarse_point is None:
+                break
+            crop_box = compute_crop_box(coarse_point[0], coarse_point[1], w, h, crop_frac)
+            cropped = image.crop(crop_box)
+            cw, ch = cropped.size
+            zoomed = cropped.resize((cw * 2, ch * 2), Image.Resampling.LANCZOS) if max(cw, ch) < 1024 else cropped
+            stage2_prompt = (
+                f"This is a zoomed-in crop around the target UI element: {instruction}\n"
+                "First verify if the exact requested element is genuinely visible inside THIS crop. "
+                "If it IS visible, return JSON {\"found\": true, \"x\": <0..1000>, \"y\": <0..1000>} for its center in THIS crop. "
+                "If it is NOT visible here, return JSON {\"found\": false}."
+            )
+            reply2, pt2, ct2 = call_vision_model(
+                api_key, base_url, model, zoomed, stage2_prompt, reasoning_effort
+            )
+            prompt_tokens += pt2
+            completion_tokens += ct2
+            if '"found": false' in reply2.lower() or '"found":false' in reply2.lower():
+                if retry_idx == 0:
+                    bx, by = int(round(coarse_point[0] * 1000)), int(round(coarse_point[1] * 1000))
+                    re_prompt = (
+                        f"Target UI element: {instruction}\n"
+                        f"A zoomed check around ({bx}, {by}) confirmed the element is NOT there. "
+                        "Search the rest of the screenshot carefully (especially opposite toolbars: top vs bottom, left vs right) "
+                        "and return JSON {\"x\": <0..1000>, \"y\": <0..1000>}."
+                    )
+                    reply_re, ptr, ctr = call_vision_model(
+                        api_key, base_url, model, image, re_prompt, reasoning_effort
+                    )
+                    prompt_tokens += ptr
+                    completion_tokens += ctr
+                    coarse_point = parse_point(reply_re)
+                    final_point = coarse_point
+                    continue
+                break
+            refined = parse_point(reply2)
+            if refined is not None:
+                final_point = map_crop_point(refined[0], refined[1], crop_box, w, h)
+            break
     elif mode == "adaptive_zoom":
         stage1_prompt = (
             f"Target UI element: {instruction}\n"
@@ -601,7 +653,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--offset", type=int, default=0)
     parser.add_argument(
         "--mode",
-        choices=["raw", "grid", "zoom", "zoom_raw", "adaptive_zoom"],
+        choices=["raw", "grid", "zoom", "zoom_raw", "zoom_verify", "adaptive_zoom"],
         default="adaptive_zoom",
     )
     parser.add_argument("--model", default=DEFAULT_MODEL)

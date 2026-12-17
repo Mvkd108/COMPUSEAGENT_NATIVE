@@ -5,13 +5,18 @@ use compuse_openai::{OpenAiCompatibleConfig, OpenAiCompatiblePlanner};
 use crate::args::Arguments;
 use crate::cli_planner::{CliBrain, CliSubprocessPlanner};
 
-pub const PROVIDERS: [&str; 8] = [
+pub const PROVIDERS: [&str; 13] = [
     "anthropic",
     "openai",
+    "gemini",
+    "openrouter",
+    "groq",
+    "xai",
     "deepseek",
     "fireworks",
     "claude-cli",
     "codex-cli",
+    "gemini-cli",
     "ollama",
     "vllm",
 ];
@@ -43,11 +48,24 @@ impl ProviderChoice {
 }
 
 pub fn choose(arguments: &Arguments) -> Result<ProviderChoice, String> {
-    let default_provider = if environment("ANTHROPIC_API_KEY").is_none()
-        && environment("ANTHROPIC_AUTH_TOKEN").is_none()
-        && environment("FIREWORKS_API_KEY").is_some()
+    let default_provider = if environment("ANTHROPIC_API_KEY").is_some()
+        || environment("ANTHROPIC_AUTH_TOKEN").is_some()
     {
+        "anthropic"
+    } else if environment("FIREWORKS_API_KEY").is_some() {
         "fireworks"
+    } else if environment("OPENAI_API_KEY").is_some() {
+        "openai"
+    } else if environment("GEMINI_API_KEY").is_some() {
+        "gemini"
+    } else if environment("OPENROUTER_API_KEY").is_some() {
+        "openrouter"
+    } else if environment("GROQ_API_KEY").is_some() {
+        "groq"
+    } else if environment("XAI_API_KEY").is_some() {
+        "xai"
+    } else if environment("DEEPSEEK_API_KEY").is_some() {
+        "deepseek"
     } else {
         "anthropic"
     };
@@ -148,11 +166,63 @@ fn build_one(
         }
         "openai" => {
             let key = environment("OPENAI_API_KEY").ok_or_else(|| missing("OPENAI_API_KEY"))?;
-            let model = model.ok_or("--model is required for --provider openai")?;
+            let model = model.unwrap_or_else(|| "gpt-4.1-mini".to_owned());
             let mut config = OpenAiCompatibleConfig::openai(key, model);
             if let Some(url) = base_url {
                 config.base_url = url;
             }
+            Ok(openai(config))
+        }
+        "gemini" => {
+            let key = environment("GEMINI_API_KEY").ok_or_else(|| missing("GEMINI_API_KEY"))?;
+            let model = model.unwrap_or_else(|| "gemini-2.5-flash".to_owned());
+            let mut config = OpenAiCompatibleConfig::new(
+                base_url.unwrap_or_else(|| {
+                    "https://generativelanguage.googleapis.com/v1beta/openai".to_owned()
+                }),
+                Some(key),
+                model,
+            );
+            config.output = compuse_openai::OutputMode::JsonObject;
+            config.token_field = compuse_openai::TokenField::MaxTokens;
+            Ok(openai(config))
+        }
+        "openrouter" => {
+            let key =
+                environment("OPENROUTER_API_KEY").ok_or_else(|| missing("OPENROUTER_API_KEY"))?;
+            let model = model.unwrap_or_else(|| "qwen/qwen2.5-vl-72b-instruct".to_owned());
+            let mut config = OpenAiCompatibleConfig::new(
+                base_url.unwrap_or_else(|| "https://openrouter.ai/api/v1".to_owned()),
+                Some(key),
+                model,
+            );
+            config.output = compuse_openai::OutputMode::JsonObject;
+            config.token_field = compuse_openai::TokenField::MaxTokens;
+            Ok(openai(config))
+        }
+        "groq" => {
+            let key = environment("GROQ_API_KEY").ok_or_else(|| missing("GROQ_API_KEY"))?;
+            let model =
+                model.unwrap_or_else(|| "meta-llama/llama-4-scout-17b-16e-instruct".to_owned());
+            let mut config = OpenAiCompatibleConfig::new(
+                base_url.unwrap_or_else(|| "https://api.groq.com/openai/v1".to_owned()),
+                Some(key),
+                model,
+            );
+            config.output = compuse_openai::OutputMode::JsonObject;
+            config.token_field = compuse_openai::TokenField::MaxTokens;
+            Ok(openai(config))
+        }
+        "xai" => {
+            let key = environment("XAI_API_KEY").ok_or_else(|| missing("XAI_API_KEY"))?;
+            let model = model.unwrap_or_else(|| "grok-2-vision-1212".to_owned());
+            let mut config = OpenAiCompatibleConfig::new(
+                base_url.unwrap_or_else(|| "https://api.x.ai/v1".to_owned()),
+                Some(key),
+                model,
+            );
+            config.output = compuse_openai::OutputMode::JsonObject;
+            config.token_field = compuse_openai::TokenField::MaxTokens;
             Ok(openai(config))
         }
         "deepseek" => {
@@ -195,6 +265,18 @@ fn build_one(
                 label,
                 build: Box::new(move || {
                     Box::new(CliSubprocessPlanner::new(CliBrain::Codex, model.clone()))
+                }),
+            })
+        }
+        "gemini-cli" => {
+            let label = match &model {
+                Some(m) => format!("{}:{m}", CliBrain::Gemini.label()),
+                None => CliBrain::Gemini.label().to_owned(),
+            };
+            Ok(ProviderChoice {
+                label,
+                build: Box::new(move || {
+                    Box::new(CliSubprocessPlanner::new(CliBrain::Gemini, model.clone()))
                 }),
             })
         }
