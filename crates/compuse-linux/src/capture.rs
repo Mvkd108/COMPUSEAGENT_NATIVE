@@ -23,6 +23,118 @@ impl CapturedFrame {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CropMapping {
+    pub x0: u32,
+    pub y0: u32,
+    pub crop_w: u32,
+    pub crop_h: u32,
+    pub src_w: u32,
+    pub src_h: u32,
+}
+
+impl CropMapping {
+    pub fn compute(src_w: u32, src_h: u32, cx_norm: u16, cy_norm: u16, crop_frac: f32) -> Self {
+        let frac = crop_frac.clamp(0.15, 0.85);
+        let crop_w = ((src_w as f32 * frac).round() as u32).clamp(64.min(src_w), src_w);
+        let crop_h = ((src_h as f32 * frac).round() as u32).clamp(64.min(src_h), src_h);
+        let cx = ((src_w as f32) * (f32::from(cx_norm.min(1000)) / 1000.0)).round() as u32;
+        let cy = ((src_h as f32) * (f32::from(cy_norm.min(1000)) / 1000.0)).round() as u32;
+        let x0 = cx
+            .saturating_sub(crop_w / 2)
+            .min(src_w.saturating_sub(crop_w));
+        let y0 = cy
+            .saturating_sub(crop_h / 2)
+            .min(src_h.saturating_sub(crop_h));
+        Self {
+            x0,
+            y0,
+            crop_w,
+            crop_h,
+            src_w,
+            src_h,
+        }
+    }
+
+    pub fn map_local_to_global(&self, rx_norm: u16, ry_norm: u16) -> (u16, u16) {
+        if self.src_w == 0 || self.src_h == 0 {
+            return (rx_norm.min(1000), ry_norm.min(1000));
+        }
+        let gx = (self.x0 as f64 + (f64::from(rx_norm.min(1000)) / 1000.0) * (self.crop_w as f64))
+            / (self.src_w as f64);
+        let gy = (self.y0 as f64 + (f64::from(ry_norm.min(1000)) / 1000.0) * (self.crop_h as f64))
+            / (self.src_h as f64);
+        (
+            (gx * 1000.0).round().clamp(0.0, 1000.0) as u16,
+            (gy * 1000.0).round().clamp(0.0, 1000.0) as u16,
+        )
+    }
+}
+
+pub fn crop_rgb(rgb: &[u8], mapping: CropMapping) -> Vec<u8> {
+    let cw = mapping.crop_w as usize;
+    let ch = mapping.crop_h as usize;
+    let sw = mapping.src_w as usize;
+    let x0 = mapping.x0 as usize;
+    let y0 = mapping.y0 as usize;
+    let mut out = vec![0u8; cw * ch * 3];
+    for dy in 0..ch {
+        let sy = y0 + dy;
+        for dx in 0..cw {
+            let sx = x0 + dx;
+            let src = (sy * sw + sx) * 3;
+            let dst = (dy * cw + dx) * 3;
+            if src + 2 < rgb.len() {
+                out[dst] = rgb[src];
+                out[dst + 1] = rgb[src + 1];
+                out[dst + 2] = rgb[src + 2];
+            }
+        }
+    }
+    out
+}
+
+pub fn crop_window_region_in_memory(
+    window_id: Option<&str>,
+    cx_norm: u16,
+    cy_norm: u16,
+    crop_frac: f32,
+) -> io::Result<(CapturedFrame, CropMapping)> {
+    let ppm = match DisplayServer::detect() {
+        DisplayServer::Wayland => capture_ppm_wayland().or_else(|_| capture_ppm_x11(window_id))?,
+        DisplayServer::X11 => capture_ppm_x11(window_id)?,
+        DisplayServer::Unknown => {
+            return Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                "no X11 DISPLAY or WAYLAND_DISPLAY active",
+            ));
+        }
+    };
+    let (src_w, src_h, rgb) = parse_ppm_rgb(&ppm).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "could not decode captured PPM stream",
+        )
+    })?;
+    let mapping = CropMapping::compute(src_w, src_h, cx_norm, cy_norm, crop_frac);
+    let cropped = crop_rgb(&rgb, mapping);
+    let dhash = perceptual_dhash_rgb(&cropped, mapping.crop_w, mapping.crop_h);
+    let png_bytes = encode_rgb_png(mapping.crop_w, mapping.crop_h, &cropped);
+    Ok((
+        CapturedFrame {
+            width: mapping.crop_w,
+            height: mapping.crop_h,
+            origin_x: mapping.x0 as i32,
+            origin_y: mapping.y0 as i32,
+            source_width: src_w,
+            source_height: src_h,
+            dhash,
+            png_bytes,
+        },
+        mapping,
+    ))
+}
+
 pub fn perceptual_dhash_rgb(rgb: &[u8], width: u32, height: u32) -> u64 {
     let w = width as usize;
     let h = height as usize;

@@ -197,7 +197,23 @@ pub fn run_voice(arguments: &Arguments) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub fn run_voice(arguments: &Arguments) -> Result<(), String> {
+    compuse_linux::audio::stop_speaking();
+    let seconds = arguments.number("seconds")?.unwrap_or(5).clamp(1, 15);
+    eprintln!("Listening for {seconds} s on Linux audio input...");
+    let wav = compuse_linux::audio::record_wav(seconds)
+        .map_err(|error| format!("microphone capture failed: {error}"))?;
+    let transcript = compuse_linux::audio::transcribe_wav_offline(&wav)?;
+    println!("Heard: {transcript}");
+    if arguments.value("dry-run").is_some() {
+        return Ok(());
+    }
+    compuse_linux::audio::speak_async(&format!("On it. {transcript}"));
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn run_voice(_arguments: &Arguments) -> Result<(), String> {
-    Err("compuse voice is currently supported on Windows".to_owned())
+    Err("compuse voice is currently supported on Windows and Linux".to_owned())
 }
