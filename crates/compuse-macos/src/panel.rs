@@ -122,17 +122,21 @@ define_class!(
                         });
                     }
                 });
-                let answer = audio.map(|recording| {
-                    format!(
-                        "Captured {:.1} seconds. Offline transcription is not available yet.",
-                        recording.samples.len() as f64 / f64::from(recording.sample_rate)
-                    )
+                DispatchQueue::main().exec_async(move || {
+                    CONTROLLER.with_borrow(|controller| {
+                        if let Some(controller) = controller {
+                            controller.ivars().orb.hide();
+                            if controller.ivars().current.get().generation == generation {
+                                controller.ivars().result.setStringValue(&NSString::from_str("Transcribing locally…"));
+                            }
+                        }
+                    });
                 });
+                let answer = audio.and_then(|recording| crate::stt::transcribe_configured(&recording));
                 DispatchQueue::main().exec_async(move || {
                     CONTROLLER.with_borrow(|controller| {
                         if let Some(controller) = controller {
                             controller.ivars().recording.set(false);
-                            controller.ivars().orb.hide();
                             controller.show_answer(generation, answer, false);
                         }
                     });

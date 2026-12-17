@@ -159,3 +159,9 @@ Starting push-to-talk stops and reaps Compuse's managed `say` before opening the
 The transparent, click-through AppKit panel stays above the companion while recording. It draws the orb from current mono RMS and updates on the main queue at most 30 times per second. In live BlackHole tests the orb was visibly larger during `afplay` of synthesized speech than during silence; Calculator remained frontmost in both.
 
 **Milestone commit.** `Show an RMS-driven macOS Voice Orb`.
+
+## Offline macOS transcription
+
+Apple Speech's on-device request failed with “Siri and Dictation are disabled”; see the [research note](../research/macos-desktop-parity.md) for the API and model sources. The tray now uses a local Whisper GGML model when configured. The BlackHole fixture played a synthesized `say -o` clip into CPAL, captured three seconds of virtual loopback audio and verified the expected phrase. Cold model load plus CPU inference took **474.40 ms** for tiny.en; this excludes recording and does not represent physical microphone performance.
+
+**Milestone commit.** `Transcribe macOS voice input with a local Whisper model`.

@@ -25,6 +25,7 @@ objc2-screen-capture-kit = { version = "0.3.2", default-features = false, featur
 libc.workspace = true
 ring = "0.17.14"
 security-framework = { version = "3.7.0", default-features = false }
+whisper-rs = { version = "0.16.0", default-features = false }
 
 [lints.rust]
 unsafe_code = "deny"

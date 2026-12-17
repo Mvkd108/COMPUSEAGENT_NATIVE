@@ -15,6 +15,8 @@ mod orb;
 #[cfg(target_os = "macos")]
 pub mod panel;
 #[cfg(target_os = "macos")]
+pub mod stt;
+#[cfg(target_os = "macos")]
 pub mod tts;
 #[cfg(target_os = "macos")]
 mod watch;

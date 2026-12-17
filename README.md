@@ -278,6 +278,14 @@ compuse mcp call --tool <name> --args '{"key":"value"}' [--read-only <name>] -- 
 compuse run --app notepad.exe --mcp "<server command>" --read-only-tool <server>.<tool> "task"
 ```
 
+For offline dictation in the macOS tray, launch it with
+`COMPUSE_WHISPER_MODEL=/path/to/ggml-tiny.en.bin compuse tray`, then press
+**Command–Option–V**. Allow microphone access if prompted. The tray displays
+the transcript without sending audio to a service or running it as a command.
+Provide a local [Whisper GGML model](https://huggingface.co/ggerganov/whisper.cpp);
+no model is downloaded or bundled. Building from source on macOS also requires
+CMake and Xcode (for the Whisper native dependency).
+
 ## Try it on Windows
 
 Print what the model would see for any window, and measure real observation latency:
