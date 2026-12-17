@@ -576,20 +576,33 @@ fn payment_expiry(label: &str, tokens: &[&str]) -> bool {
         .iter()
         .enumerate()
         .any(|(index, word)| has_word(word, &expiry_words) || thru(index));
-    if explicit_payment || card {
-        return expiry
-            || tokens.iter().any(|word| format_token(word))
-            || (card && tokens.iter().any(|word| has_word(word, &["month", "year"])));
+    if expiry && (explicit_payment || card) {
+        return true;
     }
-    expiry
-        && tokens.iter().enumerate().all(|(index, word)| {
+    if expiry {
+        return tokens.iter().enumerate().all(|(index, word)| {
             has_word(word, &expiry_words)
                 || format_token(word)
-                || has_word(word, &["date", "month", "day", "year"])
+                || has_word(word, &["date", "month", "d", "day", "year"])
                 || word.bytes().all(|byte| byte.is_ascii_digit())
                 || thru(index)
                 || index.checked_sub(1).is_some_and(thru)
-        })
+        });
+    }
+    if tokens
+        .iter()
+        .any(|word| has_word(word, &["d", "dd", "day"]))
+    {
+        return false;
+    }
+    let card_cue = card
+        || tokens
+            .iter()
+            .any(|word| payment_qualifier(word) && !has_word(word, &["billing", "payment"]));
+    card_cue
+        && tokens
+            .iter()
+            .any(|word| format_token(word) || (card && has_word(word, &["month", "year"])))
 }
 
 pub fn is_credential_field(role: Role, label: &str) -> bool {

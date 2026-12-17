@@ -1062,7 +1062,7 @@ mod tests {
     #[ignore = "requires local GUI, Google Chrome, and Accessibility and Screen Recording permission"]
     fn visual_capture_checks_input_roles_not_window_or_button_labels() {
         let mut safe = chrome_fixture(
-            r#"<title>SD Card</title><button>Add card</button><button>Pin message</button><input aria-label="License expiration date" value="fixture license date"><input aria-label="Membership Card No." value="fixture member identifier"><input aria-label="Date (DD/MM/YYYY)" value="fixture generic date"><input aria-label="Billing Address Line 1" value="fixture address line">"#,
+            r#"<title>SD Card</title><button>Add card</button><button>Pin message</button><input aria-label="License expiration date" value="fixture license date"><input aria-label="Membership Card No." value="fixture member identifier"><input aria-label="Date (DD/MM/YYYY)" value="fixture generic date"><input aria-label="Billing Address Line 1" value="fixture address line"><input aria-label="Billing Date (M/D/Y)" value="fixture billing date">"#,
         );
         wait_for(|| safe.watch_matches("pin message").then_some(()));
         assert!(safe.watch_matches("sd card"));
@@ -1070,6 +1070,7 @@ mod tests {
         assert!(safe.watch_matches("fixture member identifier"));
         assert!(safe.watch_matches("fixture generic date"));
         assert!(safe.watch_matches("fixture address line"));
+        assert!(safe.watch_matches("fixture billing date"));
         crate::capture::capture_window(&mut safe, Some(400), None).unwrap();
 
         for label in [
@@ -1077,6 +1078,7 @@ mod tests {
             "Expiration date (MM/YYYY)",
             "Exp. MM/YY",
             "Exp. M/YY",
+            "Exp. M/D/Y",
             "Card Month",
             "MM/YY",
             "MM/YYYY",
