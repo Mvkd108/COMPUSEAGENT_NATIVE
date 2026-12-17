@@ -1,8 +1,8 @@
 mod support;
 
 use compuse_agent::{
-    Backend, Command, ObservationBudget, PlanRejection, PlanStatus, Policy, Snapshot, SnapshotId,
-    parse_plan,
+    Backend, Command, ObservationBudget, PlanRejection, PlanStatus, Policy, Role, Snapshot,
+    SnapshotId, is_credential_field, is_payment_card_field, parse_plan,
 };
 use support::FakeApp;
 
@@ -177,22 +177,50 @@ fn payment_card_fields_reject_writes_but_allow_focus() {
 }
 
 #[test]
-fn expiry_requires_payment_context() {
-    for label in [
-        "License expiration date",
-        "Subscription expiry",
-        "Expiration",
+fn sensitive_labels_depend_on_role_and_whole_tokens() {
+    for (role, label, payment, credential) in [
+        (Role::Text, "License expiration date", false, false),
+        (Role::Text, "Subscription expiry", false, false),
+        (Role::Text, "Expiration", false, false),
+        (Role::Edit, "Expiration date", true, false),
+        (Role::Edit, "CVC2", true, false),
+        (Role::Edit, "CVV2", true, false),
+        (Role::Edit, "Card expiry", true, false),
+        (Role::Edit, "Billing expiration date", true, false),
+        (Role::Edit, "Debit expiry", true, false),
+        (Role::Edit, "EXP date", true, false),
+        (Role::Edit, "MM/YY", true, false),
+        (Role::Edit, "Account PIN", false, true),
+        (Role::Edit, "Shipping address", false, false),
+        (Role::Edit, "Password", false, true),
+        (Role::Edit, "Passcode", false, true),
+        (Role::Edit, "One-time code", false, true),
+        (Role::ComboBox, "Security code", true, false),
+        (Role::Text, "Visa •••• 4242", true, false),
+        (Role::Text, "Card number 4111 1111 1111 1111", true, false),
+        (Role::Text, "4111-1111-1111-1111", true, false),
+        (Role::Text, "4111-1111-1111-1112", false, false),
+        (Role::Text, "12/29", false, false),
+        (Role::Text, "Debit card 12/29", true, false),
+        (Role::Text, "** code 4242", false, false),
+        (Role::Text, "Pin message", false, false),
+        (Role::Window, "SD Card", false, false),
+        (Role::Window, "Card number", false, false),
+        (Role::Button, "Add card", false, false),
+        (Role::Button, "Pin message", false, false),
+        (Role::MenuItem, "Pin message", false, false),
+        (Role::Link, "Reset password", false, false),
     ] {
-        assert!(!compuse_agent::is_payment_card_field(label));
-    }
-    for label in [
-        "Card expiry",
-        "Billing expiration date",
-        "Debit expiry",
-        "Security code",
-        "Visa •••• 4242",
-    ] {
-        assert!(compuse_agent::is_payment_card_field(label));
+        assert_eq!(
+            is_payment_card_field(role, label),
+            payment,
+            "{role:?}: {label}"
+        );
+        assert_eq!(
+            is_credential_field(role, label),
+            credential,
+            "{role:?}: {label}"
+        );
     }
 }
 

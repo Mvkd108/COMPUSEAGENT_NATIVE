@@ -2,7 +2,7 @@ use std::fmt;
 
 use serde::Deserialize;
 
-use crate::element::{Capability, ElementHandle};
+use crate::element::{Capability, ElementHandle, Role};
 use crate::keys::KeyChord;
 use crate::observation::{ElementRef, Snapshot, SnapshotId};
 use crate::policy::{Policy, Risk, derive_risk};
@@ -439,10 +439,10 @@ fn validate_action(
         .and_then(|reference| snapshot.element(reference))
         .ok_or(PlanRejection::UnknownRef { index })?;
     let raw = &element.raw;
-    if raw.is_password && command != Command::Focus {
+    if (raw.is_password || is_credential_field(raw.role, &raw.name)) && command != Command::Focus {
         return Err(PlanRejection::PasswordTarget { index });
     }
-    if is_payment_card_field(&raw.name) && command != Command::Focus {
+    if is_payment_card_field(raw.role, &raw.name) && command != Command::Focus {
         return Err(PlanRejection::PaymentCardTarget { index });
     }
     if !raw.capabilities.contains(capability) {
@@ -459,30 +459,118 @@ fn validate_action(
     })
 }
 
-pub fn is_payment_card_field(name: &str) -> bool {
-    let lower = name.to_lowercase();
-    let mut words = lower
+fn value_input(role: Role) -> bool {
+    matches!(
+        role,
+        Role::Edit | Role::ComboBox | Role::RadioButton | Role::Slider
+    )
+}
+
+fn label_tokens(label: &str) -> Vec<&str> {
+    label
         .split(|ch: char| !ch.is_alphanumeric())
-        .filter(|word| !word.is_empty());
-    let mut previous = "";
-    words.any(|word| {
-        let cue = matches!(
-            word,
-            "card"
-                | "credit"
-                | "debit"
-                | "cvv"
-                | "cvc"
-                | "cardholder"
-                | "billing"
-                | "payment"
-                | "visa"
-                | "mastercard"
-                | "amex"
-        ) || (previous == "security" && word == "code");
-        previous = word;
-        cue
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
+fn phrase(tokens: &[&str], phrase: &[&str]) -> bool {
+    tokens.windows(phrase.len()).any(|window| {
+        window
+            .iter()
+            .zip(phrase)
+            .all(|(a, b)| a.eq_ignore_ascii_case(b))
     })
+}
+
+pub fn is_credential_field(role: Role, label: &str) -> bool {
+    if !value_input(role) {
+        return false;
+    }
+    let tokens = label_tokens(label);
+    ["password", "passcode", "pin", "credential", "credentials"]
+        .iter()
+        .any(|word| phrase(&tokens, &[word]))
+        || phrase(&tokens, &["one", "time", "code"])
+}
+
+pub fn is_payment_card_field(role: Role, label: &str) -> bool {
+    let input = value_input(role);
+    if !input && !matches!(role, Role::Text | Role::Heading) {
+        return false;
+    }
+    let tokens = label_tokens(label);
+    let strict = ["cvv", "cvc", "cvv2", "cvc2"]
+        .iter()
+        .any(|word| phrase(&tokens, &[word]))
+        || [
+            ["card", "number"],
+            ["credit", "card"],
+            ["debit", "card"],
+            ["security", "code"],
+        ]
+        .iter()
+        .any(|cue| phrase(&tokens, cue));
+    if input {
+        strict
+            || ["cardholder", "expiration", "expiry"]
+                .iter()
+                .any(|word| phrase(&tokens, &[word]))
+            || phrase(&tokens, &["exp", "date"])
+            || label
+                .split(|ch: char| !ch.is_ascii_alphabetic() && ch != '/')
+                .any(|word| word.eq_ignore_ascii_case("mm/yy"))
+    } else {
+        strict
+            || phrase(&tokens, &["credit"])
+            || phrase(&tokens, &["debit"])
+            || masked_card_digits(label)
+            || valid_card_number(label)
+    }
+}
+
+fn masked_card_digits(label: &str) -> bool {
+    let mut mask = 0;
+    for (index, ch) in label.char_indices() {
+        if matches!(ch, '•' | '●' | '*' | 'x' | 'X') {
+            mask += 1;
+        } else if !ch.is_whitespace() {
+            if ch.is_ascii_digit()
+                && mask >= 2
+                && label[index..]
+                    .bytes()
+                    .take_while(u8::is_ascii_digit)
+                    .count()
+                    == 4
+            {
+                return true;
+            }
+            mask = 0;
+        }
+    }
+    false
+}
+
+fn valid_card_number(label: &str) -> bool {
+    label
+        .split(|ch: char| !ch.is_ascii_digit() && ch != ' ' && ch != '-')
+        .any(|run| {
+            let digits = || run.bytes().filter(u8::is_ascii_digit);
+            (12..=19).contains(&digits().count())
+                && digits().any(|digit| digit != b'0')
+                && digits()
+                    .rev()
+                    .enumerate()
+                    .map(|(index, digit)| {
+                        let digit = u32::from(digit - b'0');
+                        if index % 2 == 0 {
+                            digit
+                        } else {
+                            (2 * digit) / 10 + (2 * digit) % 10
+                        }
+                    })
+                    .sum::<u32>()
+                    .is_multiple_of(10)
+        })
 }
 
 const MAX_URL_BYTES: usize = 2048;

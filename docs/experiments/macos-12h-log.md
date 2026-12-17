@@ -214,3 +214,11 @@ Grid changed six misses to hits and four hits to misses on v2 (two-sided exact M
 Document the release checksum path and source-build prerequisites, terminal permission attribution, Keychain authorization, the actual drawer and voice shortcuts, and the distinction between the local voice transcript and a provider-backed screen question. Cross-checked the instructions against `scripts/install.sh`, the universal release workflow, and the tray menu. The existing local installer fixture contains both architectures; no new release was published.
 
 **Milestone commit.** `Document macOS setup and companion shortcuts`.
+
+## Role-aware payment and credential classification
+
+Replace role-blind keywords with the shared field classifier described in [ADR 0033](../adr/0033-macos-desktop-integration.md). Live Chrome allowed capture and Job Watch matching for the license expiration label and a window titled “SD Card” containing “Add card” and “Pin message” buttons. It withheld bare “Expiration date” and “CVC2” input values, refused their capture, and refused capture and Job Watch matches for the static card summary. The separate Chrome edit, toggle, drag and sensitive-action refusal fixture also passed.
+
+The native observation harness ran 20 snapshots per app. Relative to the median of the previous three runs of the focused-window batching build, p50/p95 in ms were: Calculator **5.71/8.38 → 6.81/8.54**, Finder **33.25/40.89 → 31.71/40.68**, TextEdit **5.50/8.86 → 5.34/7.99**, and VS Code **28.39/36.12 → 29.14/41.00**. This is one candidate run, not an interleaved comparison; it does not isolate the classifier's timing effect.
+
+**Milestone commit.** `Classify sensitive desktop fields by role and tokens`.

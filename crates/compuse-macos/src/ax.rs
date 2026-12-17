@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use compuse_agent::{
     Backend, BackendError, Bounds, Command, ElementHandle, ElementStates, KeyChord, RawElement,
-    RawSnapshot, Risk, is_payment_card_field,
+    RawSnapshot, Risk, Role, is_credential_field, is_payment_card_field,
 };
 use objc2_app_kit::{
     NSApplicationActivationOptions, NSApplicationActivationPolicy, NSRunningApplication,
@@ -234,27 +234,12 @@ fn is_read_only_label(role: &str) -> bool {
     matches!(role, "AXStaticText" | "AXHeading")
 }
 
-fn may_be_interactive(role: &str) -> bool {
-    !is_read_only_label(role)
-        && !matches!(
-            role,
-            "AXApplication"
-                | "AXWindow"
-                | "AXWebArea"
-                | "AXGroup"
-                | "AXParagraph"
-                | "AXLayoutArea"
-                | "AXScrollArea"
-                | "AXSplitGroup"
-        )
-}
-
-fn is_credential_label(label: &str) -> bool {
-    label.split(|ch: char| !ch.is_alphanumeric()).any(|word| {
-        ["password", "passcode", "pin", "credential", "credentials"]
-            .iter()
-            .any(|cue| word.eq_ignore_ascii_case(cue))
-    })
+fn sensitivity_role(role: &str) -> Role {
+    match role {
+        "AXPopUpButton" => Role::ComboBox,
+        "AXRadioGroup" => Role::RadioButton,
+        _ => mapping::role_for(role),
+    }
 }
 
 fn is_sensitive_field<'a>(
@@ -262,9 +247,11 @@ fn is_sensitive_field<'a>(
     subrole: Option<&str>,
     labels: impl IntoIterator<Item = &'a str>,
 ) -> bool {
+    let role_for_label = sensitivity_role(role);
     is_secure_text(role, subrole)
         || labels.into_iter().any(|label| {
-            is_payment_card_field(label) || (may_be_interactive(role) && is_credential_label(label))
+            is_payment_card_field(role_for_label, label)
+                || is_credential_field(role_for_label, label)
         })
 }
 
@@ -451,10 +438,7 @@ impl MacBackend {
         self.snapshot().is_ok_and(|snapshot| {
             !snapshot.elements.is_empty()
                 && !snapshot.elements.iter().any(|element| element.is_password)
-                && (self
-                    .window_titles()
-                    .iter()
-                    .any(|title| !is_payment_card_field(title) && matches(title))
+                && (self.window_titles().iter().any(|title| matches(title))
                     || snapshot.elements.iter().any(|element| {
                         matches(&element.name) || element.value.as_deref().is_some_and(matches)
                     }))
@@ -699,7 +683,9 @@ impl Backend for MacBackend {
                 .flatten();
             let text_value = value.as_deref().and_then(as_string);
             let payment_text = is_read_only_label(&role)
-                && text_value.as_deref().is_some_and(is_payment_card_field);
+                && text_value
+                    .as_deref()
+                    .is_some_and(|text| is_payment_card_field(sensitivity_role(&role), text));
             let sensitive = sensitive || payment_text;
             let number = value
                 .as_deref()
@@ -717,7 +703,7 @@ impl Backend for MacBackend {
                 handle,
                 depth,
                 role: mapping::role_for(&role),
-                name: if password || payment_text {
+                name: if password || (is_read_only_label(&role) && sensitive) {
                     String::new()
                 } else {
                     label
@@ -934,7 +920,7 @@ mod tests {
     }
 
     #[test]
-    fn payment_context_applies_to_every_role_without_flagging_plain_expiry_labels() {
+    fn ax_roles_distinguish_value_inputs_from_buttons_and_plain_text() {
         let label = "License expiration date";
         let sensitive = is_sensitive_field("AXStaticText", None, [label]);
         assert!(!sensitive);
@@ -948,13 +934,24 @@ mod tests {
             "AXTextArea",
             "AXComboBox",
             "AXPopUpButton",
-            "AXMenuButton",
             "AXRadioGroup",
             "AXIncrementor",
+            "AXSlider",
         ] {
-            assert!(!is_sensitive_field(role, None, [label]));
+            assert!(is_sensitive_field(role, None, ["Expiration date"]));
+            assert!(is_sensitive_field(role, None, ["CVC2"]));
             assert!(is_sensitive_field(role, None, ["Card expiration date"]));
             assert!(is_sensitive_field(role, None, ["Account PIN"]));
+        }
+        for (role, label) in [
+            ("AXWindow", "SD Card"),
+            ("AXButton", "Add card"),
+            ("AXButton", "Pin message"),
+            ("AXMenuItem", "Pin message"),
+            ("AXMenuButton", "Pin message"),
+            ("AXLink", "Reset password"),
+        ] {
+            assert!(!is_sensitive_field(role, None, [label]), "{role}: {label}");
         }
         assert!(is_sensitive_field(
             "AXTextField",
@@ -1059,6 +1056,40 @@ mod tests {
                 .map(|error| error.kind()),
             Some(std::io::ErrorKind::PermissionDenied)
         );
+    }
+
+    #[test]
+    #[ignore = "requires local GUI, Google Chrome, and Accessibility and Screen Recording permission"]
+    fn visual_capture_checks_input_roles_not_window_or_button_labels() {
+        let mut safe = chrome_fixture(
+            "<title>SD Card</title><button>Add card</button><button>Pin message</button>",
+        );
+        wait_for(|| safe.watch_matches("pin message").then_some(()));
+        assert!(safe.watch_matches("sd card"));
+        crate::capture::capture_window(&mut safe, Some(400), None).unwrap();
+
+        for label in ["Expiration date", "CVC2"] {
+            let mut backend = chrome_fixture(&format!(
+                r#"<title>Compuse visual fixture</title><input aria-label="{label}" value="fixture value">"#
+            ));
+            let field = wait_for(|| {
+                backend
+                    .snapshot()
+                    .ok()?
+                    .elements
+                    .into_iter()
+                    .find(|element| element.role == Role::Edit && element.name == label)
+            });
+            assert!(field.is_password);
+            assert!(field.value.is_none());
+            assert!(!backend.watch_matches("fixture value"));
+            assert_eq!(
+                crate::capture::capture_window(&mut backend, Some(400), None)
+                    .err()
+                    .map(|error| error.kind()),
+                Some(std::io::ErrorKind::PermissionDenied)
+            );
+        }
     }
 
     #[test]
