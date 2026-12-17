@@ -37,6 +37,9 @@ pub enum PlannerError {
 
 pub trait Backend {
     fn snapshot(&mut self) -> Result<RawSnapshot, BackendError>;
+    fn foreground_application(&self) -> Option<String> {
+        None
+    }
     fn begin_plan(&mut self) {}
     fn perform(
         &mut self,
@@ -71,6 +74,10 @@ impl<P: Planner + ?Sized> Planner for Box<P> {
 impl<B: Backend + ?Sized> Backend for Box<B> {
     fn snapshot(&mut self) -> Result<RawSnapshot, BackendError> {
         (**self).snapshot()
+    }
+
+    fn foreground_application(&self) -> Option<String> {
+        (**self).foreground_application()
     }
 
     fn begin_plan(&mut self) {
@@ -579,6 +586,11 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             }
             let handle = action.target.as_ref().map(|(_, handle)| handle);
             let clock = Instant::now();
+            let foreground_before = if matches!(action.command, Command::SwitchApp(_)) {
+                self.backend.foreground_application()
+            } else {
+                None
+            };
             let performed = if risk.requires_confirmation() {
                 self.backend.perform_confirmed(handle, &action.command)
             } else {
@@ -640,13 +652,27 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                     return (current, traces, Some(end));
                 }
             };
-            let effect = observed_effect(
-                &action.command,
-                target_element.as_ref(),
-                handle,
-                &current,
-                &after,
-            );
+            let effect = if let Command::SwitchApp(expected) = &action.command {
+                foreground_before
+                    .zip(self.backend.foreground_application())
+                    .and_then(|(before, foreground)| {
+                        (!before.eq_ignore_ascii_case(&foreground)
+                            && foreground.eq_ignore_ascii_case(expected)
+                            && after.application().eq_ignore_ascii_case(expected))
+                        .then_some((
+                            "application_observed",
+                            "The requested application became the foreground application.",
+                        ))
+                    })
+            } else {
+                observed_effect(
+                    &action.command,
+                    target_element.as_ref(),
+                    handle,
+                    &current,
+                    &after,
+                )
+            };
             run.timings.verify += clock.elapsed();
             let outcome = match effect {
                 Some((code, description)) => {
@@ -835,14 +861,6 @@ fn observed_effect(
         Command::Expand => (now?.states.expanded == Some(true)).then_some(state),
         Command::Collapse => (now?.states.expanded == Some(false)).then_some(state),
         Command::Select => (now?.states.selected == Some(true)).then_some(state),
-        Command::SwitchApp(expected) => (!previous
-            .application()
-            .eq_ignore_ascii_case(after.application())
-            && after.application().eq_ignore_ascii_case(expected))
-        .then_some((
-            "application_observed",
-            "The requested application was observed after switching.",
-        )),
         Command::Invoke
         | Command::Focus
         | Command::ScrollIntoView
@@ -854,7 +872,7 @@ fn observed_effect(
             "ui_changed",
             "The application's observed state changed after the action.",
         )),
-        Command::Tool { .. } => None,
+        Command::Tool { .. } | Command::SwitchApp(_) => None,
     }
 }
 

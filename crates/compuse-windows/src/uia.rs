@@ -525,6 +525,10 @@ fn act(element: &IUIAutomationElement, command: &Command) -> Result<(), BackendE
 }
 
 impl Backend for WindowsBackend {
+    fn foreground_application(&self) -> Option<String> {
+        Some(WindowTarget::foreground().ok()?.image_name)
+    }
+
     fn snapshot(&mut self) -> Result<RawSnapshot, BackendError> {
         self.require_target()?;
         let root = unsafe { self.automation.ElementFromHandle(self.target.window()) }

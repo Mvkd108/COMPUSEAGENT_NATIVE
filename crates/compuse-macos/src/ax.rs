@@ -538,6 +538,10 @@ impl MacBackend {
 }
 
 impl Backend for MacBackend {
+    fn foreground_application(&self) -> Option<String> {
+        frontmost_pid().and_then(process_name)
+    }
+
     fn snapshot(&mut self) -> Result<RawSnapshot, BackendError> {
         if !self.alive() {
             return Err(BackendError::Unavailable);
@@ -856,12 +860,14 @@ mod tests {
             );
             if app == "Visual Studio Code" {
                 let original = backend.snapshot().unwrap();
+                assert_eq!(backend.foreground_application().as_deref(), Some("code"));
                 let start = Instant::now();
                 backend
                     .perform(None, &Command::SwitchApp("finder".to_owned()))
                     .unwrap();
                 let switched = backend.snapshot().unwrap();
                 assert_eq!(frontmost_pid(), Some(backend.pid()));
+                assert_eq!(backend.foreground_application().as_deref(), Some("finder"));
                 assert_eq!(
                     switched.application,
                     finder_snapshot.as_ref().unwrap().application

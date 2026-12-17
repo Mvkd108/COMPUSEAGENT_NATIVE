@@ -101,3 +101,11 @@ Added Command–Option–V dispatch and its menu action, while keeping Control�
 **Milestone commit.** `Register the macOS voice shortcut`.
 
 **Next qualification blocker.** On this Mac VM, `system_profiler -json SPAudioDataType` reported no CoreAudio devices and AVFoundation reported no default audio input. The live AVAudioEngine versus CPAL comparison and concurrent-recording timings require a real or host-provided input device; no recorder choice was made from the no-device result.
+
+## Follow-up — verify the foreground app, not the snapshot target
+
+The Windows UIA backend can retarget to a background window after activation fails. Require an independently observed foreground executable change for `switch_app` evidence. The regression fixture retargeted the snapshot to the requested app, kept the previous app foreground, and finished indeterminate. The live macOS fixture observed Visual Studio Code switch to Finder in **1,099.01 ms**, including AX snapshot and foreground checks (earlier iteration: **1,106.83 ms**). The Windows backend cross-checked for x86_64 MSVC; Windows runtime was not exercised.
+
+The same-machine synthetic two-step harness reported **143.92 → 170.50 µs** p50; the second run overlapped compilation and live GUI checks, and the harness does not issue `switch_app`. This pair does not isolate a regression or measure Windows switch latency.
+
+**Milestone commit.** `Verify app switches against the actual foreground app`.
