@@ -489,15 +489,64 @@ fn has_word(word: &str, choices: &[&str]) -> bool {
 }
 
 fn card_number_abbreviation(label: &str, tokens: &[&str]) -> bool {
-    tokens
-        .windows(2)
-        .any(|pair| pair[0].eq_ignore_ascii_case("card") && has_word(pair[1], &["no", "num"]))
-        || label.match_indices('#').any(|(index, _)| {
-            label[..index]
-                .rsplit(|ch: char| !ch.is_alphanumeric())
-                .find(|word| !word.is_empty())
-                .is_some_and(|word| word.eq_ignore_ascii_case("card"))
-        })
+    let payment = tokens.iter().any(|word| payment_qualifier(word));
+    let is_payment_card = |qualifier: Option<&str>| {
+        payment
+            || !qualifier.is_some_and(|word| {
+                has_word(
+                    word,
+                    &[
+                        "membership",
+                        "member",
+                        "loyalty",
+                        "rewards",
+                        "library",
+                        "student",
+                        "insurance",
+                        "sim",
+                        "id",
+                    ],
+                )
+            })
+    };
+    tokens.windows(2).enumerate().any(|(index, pair)| {
+        pair[0].eq_ignore_ascii_case("card")
+            && has_word(pair[1], &["no", "num"])
+            && is_payment_card(index.checked_sub(1).map(|before| tokens[before]))
+    }) || label.match_indices('#').any(|(index, _)| {
+        let mut before = label[..index]
+            .rsplit(|ch: char| !ch.is_alphanumeric())
+            .filter(|word| !word.is_empty());
+        before
+            .next()
+            .is_some_and(|word| word.eq_ignore_ascii_case("card"))
+            && is_payment_card(before.next())
+    })
+}
+
+fn payment_qualifier(word: &str) -> bool {
+    has_word(
+        word,
+        &[
+            "credit",
+            "debit",
+            "billing",
+            "payment",
+            "gift",
+            "visa",
+            "mastercard",
+            "amex",
+        ],
+    )
+}
+
+fn date_component(word: &str) -> bool {
+    has_word(
+        word,
+        &[
+            "m", "mm", "month", "d", "dd", "day", "y", "yy", "yyyy", "year",
+        ],
+    ) || (!word.is_empty() && word.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 fn payment_expiry(tokens: &[&str], label: &str) -> bool {
@@ -505,25 +554,15 @@ fn payment_expiry(tokens: &[&str], label: &str) -> bool {
     let expiry = tokens.iter().any(|word| has_word(word, &expiry_words))
         || label
             .split(|ch: char| !ch.is_alphanumeric() && ch != '/')
-            .any(|word| word.eq_ignore_ascii_case("mm/yy"));
+            .any(|word| word.contains('/') && word.split('/').all(date_component));
     expiry
         && (tokens.iter().all(|word| {
-            has_word(word, &expiry_words) || has_word(word, &["date", "mm", "yy", "month", "year"])
-        }) || tokens.iter().any(|word| {
-            has_word(
-                word,
-                &[
-                    "card",
-                    "credit",
-                    "debit",
-                    "billing",
-                    "payment",
-                    "visa",
-                    "mastercard",
-                    "amex",
-                ],
-            )
-        }))
+            has_word(word, &expiry_words)
+                || word.eq_ignore_ascii_case("date")
+                || date_component(word)
+        }) || tokens
+            .iter()
+            .any(|word| word.eq_ignore_ascii_case("card") || payment_qualifier(word)))
 }
 
 pub fn is_credential_field(role: Role, label: &str) -> bool {

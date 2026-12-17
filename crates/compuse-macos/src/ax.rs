@@ -1062,14 +1062,21 @@ mod tests {
     #[ignore = "requires local GUI, Google Chrome, and Accessibility and Screen Recording permission"]
     fn visual_capture_checks_input_roles_not_window_or_button_labels() {
         let mut safe = chrome_fixture(
-            r#"<title>SD Card</title><button>Add card</button><button>Pin message</button><input aria-label="License expiration date" value="fixture license date">"#,
+            r#"<title>SD Card</title><button>Add card</button><button>Pin message</button><input aria-label="License expiration date" value="fixture license date"><input aria-label="Membership Card No." value="fixture member identifier">"#,
         );
         wait_for(|| safe.watch_matches("pin message").then_some(()));
         assert!(safe.watch_matches("sd card"));
         assert!(safe.watch_matches("fixture license date"));
+        assert!(safe.watch_matches("fixture member identifier"));
         crate::capture::capture_window(&mut safe, Some(400), None).unwrap();
 
-        for label in ["Expiration date", "CVC2", "Card No.", "Card #"] {
+        for label in [
+            "Expiration date",
+            "Expiration date (MM/YYYY)",
+            "CVC2",
+            "Card No.",
+            "Card #",
+        ] {
             let mut backend = chrome_fixture(&format!(
                 r#"<title>Compuse visual fixture</title><input aria-label="{label}" value="fixture value">"#
             ));
