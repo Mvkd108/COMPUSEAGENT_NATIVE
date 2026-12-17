@@ -540,23 +540,26 @@ fn payment_qualifier(word: &str) -> bool {
     )
 }
 
-fn date_component(word: &str) -> bool {
-    has_word(
-        word,
-        &[
-            "m", "mm", "month", "d", "dd", "day", "y", "yy", "yyyy", "year",
-        ],
-    ) || (!word.is_empty() && word.bytes().all(|byte| byte.is_ascii_digit()))
+fn standalone_month_year(label: &str) -> bool {
+    label
+        .trim_matches(|ch: char| !ch.is_alphanumeric() && ch != '/')
+        .split_once('/')
+        .is_some_and(|(month, year)| {
+            month.trim().eq_ignore_ascii_case("mm") && has_word(year.trim(), &["yy", "yyyy"])
+        })
 }
 
-fn payment_expiry(tokens: &[&str]) -> bool {
+fn payment_expiry(label: &str, tokens: &[&str]) -> bool {
+    if standalone_month_year(label) {
+        return true;
+    }
     let expiry_words = ["expiration", "expiry", "exp"];
     let thru = |index: usize| {
         tokens.get(index..index + 2).is_some_and(|pair| {
             has_word(pair[0], &["valid", "good"]) && pair[1].eq_ignore_ascii_case("thru")
         })
     };
-    let date = |word: &str| word.eq_ignore_ascii_case("date") || date_component(word);
+    let format_token = |word: &str| has_word(word, &["mm", "dd", "yy", "yyyy"]);
     let payment = tokens
         .iter()
         .any(|word| word.eq_ignore_ascii_case("card") || payment_qualifier(word));
@@ -565,12 +568,14 @@ fn payment_expiry(tokens: &[&str]) -> bool {
         .enumerate()
         .any(|(index, word)| has_word(word, &expiry_words) || thru(index));
     if payment {
-        return expiry || tokens.iter().any(|word| date(word));
+        return expiry || tokens.iter().any(|word| format_token(word));
     }
     expiry
         && tokens.iter().enumerate().all(|(index, word)| {
             has_word(word, &expiry_words)
-                || date(word)
+                || format_token(word)
+                || has_word(word, &["date", "month", "day", "year"])
+                || word.bytes().all(|byte| byte.is_ascii_digit())
                 || thru(index)
                 || index.checked_sub(1).is_some_and(thru)
         })
@@ -608,7 +613,7 @@ pub fn is_payment_card_field(role: Role, label: &str) -> bool {
         strict
             || phrase(&tokens, &["cardholder"])
             || card_number_abbreviation(label, &tokens)
-            || payment_expiry(&tokens)
+            || payment_expiry(label, &tokens)
     } else {
         strict
             || phrase(&tokens, &["credit"])

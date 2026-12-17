@@ -250,3 +250,5 @@ Use `scripts/screenspot_eval.py --dataset screenspot-pro --source macos --mode r
 | Next 120 rows, concurrent holdout | 45/120 (37.50%) | 47/120 (39.17%) | 7 / 5 | 1,587.7 → 1,621.7 ms | 131,162 → 137,522 |
 
 Exact two-sided paired McNemar p-values were **1.000 / 0.481 / 0.774**. Every point estimate favored the edge prompt, but the small gain was not decisive: on the first 120 rows raw itself varied by six hits, the holdout gained only two, and the prompt adds 53 tokens per request with no latency gain in the concurrent comparisons. Keep raw unchanged. The first latency comparison is not a controlled speed measurement.
+
+Review follow-up: standalone month/year placeholders are the narrow exception to the generic date-format rule. Numeric tokens never establish a date format. Live Chrome withheld `MM/YY`, `MM/YYYY` and `MM / YY`, while `Billing Address Line 1` remained capturable and watchable.
