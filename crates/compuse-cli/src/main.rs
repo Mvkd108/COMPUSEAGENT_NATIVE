@@ -130,8 +130,13 @@ impl Confirmer for TerminalConfirmer {
         );
         #[cfg(windows)]
         if self.gui {
-            return !self.cancelled.load(Ordering::SeqCst)
-                && compuse_windows::desktop::confirm_dialog("Compuse — Confirm Action", &prompt);
+            if self.cancelled.load(Ordering::SeqCst) {
+                return false;
+            }
+            if request.risk == compuse_agent::Risk::Credential {
+                return compuse_windows::handoff::execute_login_handoff(request.application);
+            }
+            return compuse_windows::desktop::confirm_dialog("Compuse — Confirm Action", &prompt);
         }
         let _ = self.gui;
         eprint!(

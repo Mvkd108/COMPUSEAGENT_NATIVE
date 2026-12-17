@@ -7,6 +7,8 @@ pub mod desktop;
 #[cfg(windows)]
 pub mod dpapi;
 #[cfg(windows)]
+pub mod handoff;
+#[cfg(windows)]
 pub mod hud;
 #[cfg(windows)]
 pub mod orb;

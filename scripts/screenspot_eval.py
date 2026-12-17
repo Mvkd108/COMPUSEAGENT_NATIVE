@@ -207,7 +207,7 @@ def overlay_coordinate_grid(image: Image.Image) -> Image.Image:
     return Image.alpha_composite(base, overlay).convert("RGB")
 
 
-def image_to_data_url(image: Image.Image, max_dim: int = 1920) -> str:
+def image_to_data_url(image: Image.Image, max_dim: int = 2560) -> str:
     w, h = image.size
     if max(w, h) > max_dim:
         scale = max_dim / float(max(w, h))
