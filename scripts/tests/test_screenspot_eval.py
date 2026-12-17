@@ -80,7 +80,17 @@ class ScreenSpotEvalTests(unittest.TestCase):
     def test_tiled_zoom_respects_explicit_rejection_but_not_unparseable_reply(self) -> None:
         image = Image.new("RGB", (3840, 1080))
         fallback = ((3840 - 1455 + 1455 * 0.75) / 3840, 0.5)
-        for reply, expected in [('{"choice": 0}', None), ("invalid reply", fallback)]:
+        for reply, expected in [
+            ('{"choice": 0}', None),
+            ('```json\n{"choice": 0}\n```', None),
+            ('{"choice": 0.9}', fallback),
+            ('{"choice": 2.0}', fallback),
+            ('{"choice": 0e1}', fallback),
+            ('{"choice": "0"}', fallback),
+            ('{"choice": false}', fallback),
+            ('{"choice": 100}', fallback),
+            ("invalid reply", fallback),
+        ]:
             with self.subTest(reply=reply):
                 points = iter([(0.1, 0.5), None, None, (0.75, 0.5), None])
                 coarse, final = sse.tiled_zoom(

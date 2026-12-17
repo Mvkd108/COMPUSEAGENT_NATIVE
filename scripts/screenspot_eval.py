@@ -467,11 +467,18 @@ def tiled_zoom(
         'Which marked candidate is the exact target? Reply with JSON {"choice": <label>}, '
         'or {"choice": 0} if none is correct.'
     )
-    match = re.search(r'"choice"\s*:\s*(\d+)', request(board, question))
-    selected = int(match[1]) if match else None
+    reply = request(board, question)
+    match = re.search(r"\{[^{}]*\}", reply)
+    try:
+        choice = json.loads(match[0]) if match else {}
+    except ValueError:
+        choice = {}
+    selected = choice.get("choice")
+    if type(selected) is not int:
+        return coarse, final
     if selected == 0:
         return coarse, None
-    if selected is not None and 1 < selected <= len(candidates):
+    if 1 < selected <= len(candidates):
         alternative = candidates[selected - 1]
         if distance(alternative, final) <= width / 3:
             final = refine(alternative, crop_frac / 2, find_prompt) or alternative
