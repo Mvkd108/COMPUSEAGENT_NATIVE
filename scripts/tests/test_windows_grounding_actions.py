@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 
 SPEC = importlib.util.spec_from_file_location(
@@ -12,6 +13,13 @@ SPEC.loader.exec_module(grounding)
 
 
 class WindowsGroundingActionsTests(unittest.TestCase):
+    def test_decodes_window_list_as_utf8(self):
+        with patch.object(grounding.subprocess, "check_output") as command:
+            grounding.list_windows(Path("compuse.exe"))
+        command.assert_called_once_with(
+            ["compuse.exe", "windows"], encoding="utf-8", errors="replace", timeout=10,
+        )
+
     def test_scores_oracle_success_separately_from_agent_commit(self):
         rows = [
             {"oracle_success": True, "outcome": "committed", "model_calls": 0, "wall_ms": 100},

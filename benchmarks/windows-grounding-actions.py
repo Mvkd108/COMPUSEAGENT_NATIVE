@@ -70,6 +70,12 @@ TARGETS = (("Amber", "uia"), ("Cobalt", "uia"), ("Juniper", "vision"), ("Quartz"
 WINDOW = "Compuse grounding action fixture"
 
 
+def list_windows(binary):
+    return subprocess.check_output(
+        [str(binary), "windows"], encoding="utf-8", errors="replace", timeout=10,
+    )
+
+
 def run_case(binary, name, kind, rotation, model):
     with tempfile.TemporaryDirectory() as directory:
         events = Path(directory) / "events.txt"
@@ -85,7 +91,7 @@ def run_case(binary, name, kind, rotation, model):
                 threading.Thread(target=lambda: ready.put(fixture.stdout.readline()), daemon=True).start()
                 if ready.get(timeout=20).strip() != "ready":
                     raise RuntimeError("Action fixture did not start")
-                windows = subprocess.check_output([str(binary), "windows"], text=True, timeout=10)
+                windows = list_windows(binary)
                 if not any(
                     line.split()[2:3] == [str(fixture.pid)] and WINDOW in line
                     for line in windows.splitlines()
