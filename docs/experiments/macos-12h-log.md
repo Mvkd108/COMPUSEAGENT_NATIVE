@@ -401,3 +401,25 @@ VS Code 1.151.0 on the same VM. Use `cargo test -p compuse-macos --locked --lib 
 | VS Code only, depth cap 8 | 1.02 / 1.16 | 20/20 | 15 | 12 |
 
 The baseline meets the 40/120 ms targets. The depth histogram showed actionable nodes through depth 36 with 388 below the proposed cutoff. The candidate dropped exactly that many and was rejected despite its faster timing. No role pruning was attempted because container roles do not establish descendant safety. Retain the probe, not the cap. One editor state does not characterize all VS Code workspaces or Electron apps.
+
+## Tray startup phase profile and deferred provider lookup
+
+Same M4 Pro VM and native arm64 release configuration as the tray resource run. Temporary stderr markers bounded each operation from process spawn through the first main-queue callback inside the AppKit loop. Time and memory were separate passes: ten launches per run with markers only for timing, and ten with a handshake at each marker to read `ps -o rss` before continuing. The table uses the middle of three timing-run medians and the median RSS level at each listed boundary. RSS differences are not exclusive allocation sizes: the metric includes shared resident pages, and paused runs can settle asynchronously. A separate `DYLD_PRINT_LIBRARIES` / `DYLD_PRINT_INITIALIZERS` trace saw AppKit, CoreAudio, ScreenCaptureKit and Accelerate loaded; launch-to-`main` includes process creation and Rust startup, so it bounds dyld cost rather than measuring individual frameworks.
+
+| Phase (no config file) | Elapsed p50, ms | Cumulative RSS after phase, MiB |
+|---|---:|---:|
+| Spawn to Rust `main` | 6.18 | 9.42 |
+| Provider presence probe | 0.04 | 9.53 |
+| Screen Recording access check | 7.20 | 11.29 |
+| `NSApplication.sharedApplication` | 26.12 | 25.31 |
+| Accessory activation policy | 0.50 | 25.34 |
+| Create status item | 43.30 | 31.59 |
+| Obtain button and set title | 4.53 | 32.58 |
+| Register hotkeys | 5.96 | 35.21 |
+| Enter AppKit loop to readiness marker | 11.80 | 36.14 |
+
+Status-item construction was the largest timed phase without a config; AppKit initialization had the largest measured RSS step (+14.02 MiB). Tested a 72-point fixed item versus the dynamic width, alternating 3 runs of 10 fresh launches per variant. Dynamic readiness p50s were 107.65 / 109.63 / 105.66 ms; fixed was 109.77 / 113.41 / 97.94 ms. Median of the per-run readiness p50s was 107.65 → 109.77 ms, and median of the per-run item-creation p50s was 43.30 → 46.58 ms. Rejected; keep the existing status item.
+
+In the configured fixture with provider environment variables unset, the eager check did not finish within a 10-second watchdog and the SecurityAgent process appeared. A separate `sample` run placed all 691 collected main-thread samples in the startup config read, waiting for Security Server below `SecKeychainFindGenericPassword`. No authorization prompt was accepted or bypassed. The candidate skipped that eager probe and reached readiness **10/10** in 109.42 ms p50 / 126.24 ms p95. That is an authorization-blocked comparison, not an estimate of the cost of an already-authorized Keychain read. Without config, the candidate measured 108.04 / 121.32 ms; the baseline readiness p50s above span this result. Keep the deferral only for removing the startup authorization dependency.
+
+Separate 60-second idle profiles measured 38.02 MiB baseline without config, 37.97 MiB candidate without config, and 37.97 MiB candidate with config (median and max identical within each run). All measured 0.00% idle CPU, at centisecond `ps` precision. No successful configured baseline reached idle, and there is no demonstrated steady-state RSS improvement. The 50 ms and 30 MB budgets remain unmet on this VM. Framework relinking and release-profile changes were not tested.

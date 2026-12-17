@@ -77,7 +77,7 @@ pub fn stored_key(env_name: &str) -> Option<String> {
         .filter(|value| !value.trim().is_empty())
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(windows)]
 pub fn has_any_api_key() -> bool {
     [
         "FIREWORKS_API_KEY",

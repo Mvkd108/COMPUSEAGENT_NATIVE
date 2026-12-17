@@ -466,6 +466,15 @@ mod tests {
     }
 
     #[test]
+    fn implicit_vision_provider_reports_missing_key() {
+        let arguments = Arguments::parse(["see"].map(str::to_owned)).unwrap();
+        assert_eq!(
+            vision_config_with(&arguments, |_| None).unwrap_err(),
+            "set FIREWORKS_API_KEY or OPENAI_API_KEY for vision"
+        );
+    }
+
+    #[test]
     fn vision_prefers_fireworks_but_respects_explicit_provider() {
         let arguments = Arguments::parse(["see"].map(str::to_owned)).unwrap();
         let config = vision_config_with(&arguments, |_| Some("fixture-key".to_owned())).unwrap();

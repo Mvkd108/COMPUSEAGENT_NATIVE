@@ -960,11 +960,6 @@ fn mac_job_watch(needle: &str, timeout: Duration, poll: Duration) -> Result<Stri
 
 #[cfg(target_os = "macos")]
 pub fn run_tray_daemon() -> Result<(), String> {
-    if !crate::config::has_any_api_key() {
-        eprintln!(
-            "Set a provider key with compuse config set-key fireworks to use screen questions."
-        );
-    }
     if !compuse_macos::capture::request_access() {
         eprintln!("Grant Screen Recording access in System Settings, then restart compuse tray.");
     }
