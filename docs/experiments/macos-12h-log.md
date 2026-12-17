@@ -353,3 +353,15 @@ Twenty alternating paired live runs on the same VM, with nearest-rank p95. Dispa
 | Chrome HTML range drag | 81.36 / 87.49 | 60.38 / 69.93 | 20/20 → 20/20 |
 
 Click met the 30 ms p95 budget on this fixture; drag remains above it. Other apps and a physical multi-display system were not qualified. Repeat the existing ignored `calculator_snapshot_ax_press_keyboard_and_mouse` and `chrome_fixture_edit_toggle_drag_and_sensitive_refusal` tests serially with `--nocapture`, putting Calculator in front before its test.
+
+## Quartz drag: retain the final delivery interval
+
+The existing drag already posts a single pressed move (`LeftMouseDragged`) between down and up, so there is no extra interpolation to remove. Dropping that event would turn the sequence into a down/up, and skipping the unpressed cursor move would change the pre-press hover and hit validation. Instead, tested removing 15 ms from the last wait: 20 ms after down, then 5 ms after the single pressed move, without changing event types, hit validation, or window checks.
+
+| Fixture | Current: dispatch p95, verified | Short last wait: successful-only dispatch p95, verified |
+|---|---:|---:|
+| Chrome drag pad | 70.52 ms, 20/20 | 52.12 ms, 18/20 |
+| Chrome range slider | 63.87 ms, 20/20 | 48.45 ms, 18/20; two not reached |
+| Finder icon drop | 103.63 ms, 20/20 | No comparable p95; five verified before the next icon lookup timed out |
+
+The two Chrome failures were timeouts waiting for the trusted pad effect, so those trials did not exercise the range slider. Finder dropped a filesystem alias into the fixture folder rather than moving the source; the corrected fixture checked the created entry, with the initial artifact independently identified as a macOS alias. It does not qualify Finder file moves. Rejected the candidate because the pad did not verify 20/20, regardless of successful-only latency; retained both 20 ms drag waits and shipped no dispatch change.
