@@ -8,7 +8,7 @@ Windows x64 release packaging builds a ZIP and per-user MSI with SHA256SUMS. The
 
 ## Measured Public Benchmarks
 - ScreenSpot-v2, Fireworks `qwen4-max`, raw, `reasoning_effort=none`: 97.09% (1,235/1,272) overall; Android: 97.16% (205/211); iOS: 97.48% (232/238); macOS: 100.00% (147/147); Web: 96.91% (501/517); Windows: 94.34% (150/159).
-- ScreenSpot-Pro Windows `tiles-local`: 89.58% overall, 78.95% icon on 48 rows; 86.00% overall, 72.09% icon on 100. The 100-row set includes the original 48, with no net gain on the 52 added rows. Tiling is evaluator-only.
+- ScreenSpot-Pro Windows `tiles-local` (historical): 89.58% overall, 78.95% icon on 48 rows; 86.00% overall, 72.09% icon on 100. The 100-row set includes the original 48, with no net gain on the 52 added rows. A rerun after honoring explicit chooser rejections matched the 48-row accuracy and measured 84.00% overall, 65.12% icon on 100. Tiling is evaluator-only.
 - Local Windows smoke: 3/3 committed on both passes; 6 planner calls and 1,626.4 ms mean wall time cold, zero calls and 180.3 ms warm.
 - Expanded Windows desktop suite: 5/5 committed on both passes across Notepad, Calculator, File Explorer, and Chrome; 13 planner calls and 2,691.6 ms mean wall time cold, zero calls and 592.5 ms warm. These are local suites, not the official WindowsAgentArena benchmark.
 - Simulated compuse eval with live Fireworks: 11/11 passed on each pass; the warm pass made three planner calls on the password-refusal case, which is not recorded as a recipe.

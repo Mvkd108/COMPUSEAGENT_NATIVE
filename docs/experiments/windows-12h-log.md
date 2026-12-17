@@ -40,3 +40,38 @@ Fireworks `accounts/fireworks/models/qwen4-max`, raw images, `reasoning_effort=n
 - **Before and after:** exact commands, model/settings, split, measured metrics, and artifact paths.
 - **Verification:** five gate results and any regressions or unverified behavior.
 - **Decision:** kept or reverted, why, and commit SHA if kept.
+
+## Track 1 — Grid coverage and candidate context
+
+**Hypothesis and sources:** Nine of twelve icon misses in the previous tiled 100-row run started outside the target at the coarse stage. [Research note](../research/screenspot-pro-100-hill-climb.md) covers Section 4 and Algorithm 1 of ScreenSpot-Pro and two experiments: `tiles-grid` adds upper and lower crops; `tiles-board` widens the reranker closeups from 132 to 200 px on the same board.
+
+**Reproduction:** In the command below substitute `0` for `OFFSET` and each of `zoom_raw`, `tiles-local`, `tiles-grid`, and `tiles-board` for `MODE`; use offset `100` for the two control modes only. The two trial modes were temporary and are no longer available. All runs used the original chooser behavior, the same Windows VM, and default 2560 px cap.
+
+```text
+python scripts/screenspot_eval.py --dataset screenspot-pro --source windows --limit 100 --offset OFFSET --mode MODE --model accounts/fireworks/models/qwen4-max --reasoning-effort none --crop-frac 0.26 --workers 6 --out .artifacts/12h/pro-OFFSET-MODE.json
+```
+
+| Offset | Mode | Overall | Icon | Text | Median latency |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 0 | `zoom_raw` | 82/100 | 27/43 (62.79%) | 55/57 | 4,334.9 ms |
+| 0 | `tiles-local` | 85/100 | 30/43 (69.77%) | 55/57 | 10,064.1 ms |
+| 0 | `tiles-grid` | 84/100 | 28/43 (65.12%) | 56/57 | 13,509.5 ms |
+| 0 | `tiles-board` | 83/100 | 27/43 (62.79%) | 56/57 | 9,640.8 ms |
+| 100 | `zoom_raw` | 84/100 | 30/39 (76.92%) | 54/61 | 3,818.7 ms |
+| 100 | `tiles-local` | 84/100 | 29/39 (74.36%) | 55/61 | 9,857.8 ms |
+
+**Verification and decision:** The prototype passed its nine evaluator tests and comment lint. Both candidates were reverted on development accuracy, before validation or product qualification. The offset-100 control contains no image URLs shared with offset 0; it shows no overall benefit from the existing tiles and a one-hit icon regression. Neither candidate met the 88% overall / 78% icon development target. No Rust changes or product-path measurements.
+
+## Track 1 — Explicit chooser rejection
+
+**Hypothesis and sources:** The evaluator's candidate-board prompt defines `{"choice": 0}` as “none is correct.” The old parser treated that exactly like an unparseable reply and returned candidate one. Keep the fallback for an unparseable reply, but return no prediction for a parsed zero. This implements the existing prompt contract rather than a new accuracy heuristic.
+
+**Reproduction:** Use the previous command with `--mode tiles-local`, setting `OFFSET` and `--limit` to the values in the table. The per-row results are in `benchmarks/screenspot-pro-windows-*choice-0.json`.
+
+| Offset | Rows | Overall | Icon | Text | Median latency |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 48 | 43/48 (89.58%) | 15/19 (78.95%) | 28/29 | 10,037.9 ms |
+| 0 | 100 | 84/100 | 28/43 (65.12%) | 56/57 | 8,054.9 ms |
+| 100 | 100 | 81/100 | 27/39 (69.23%) | 54/61 | 7,813.9 ms |
+
+**Verification and decision:** Kept as an evaluator correctness fix, not an accuracy win. The new test distinguishes explicit zero from an unparseable response. Four held-out rows had no final prediction. These are independent live runs; the measured deltas cannot be attributed solely to the parser change, and the historical tables remain labeled as such. The corrected mode still misses the development target and trails the held-out single-crop control. No Rust port.

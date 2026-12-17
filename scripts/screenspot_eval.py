@@ -468,8 +468,10 @@ def tiled_zoom(
         'or {"choice": 0} if none is correct.'
     )
     match = re.search(r'"choice"\s*:\s*(\d+)', request(board, question))
-    selected = int(match[1]) if match else 0
-    if 1 < selected <= len(candidates):
+    selected = int(match[1]) if match else None
+    if selected == 0:
+        return coarse, None
+    if selected is not None and 1 < selected <= len(candidates):
         alternative = candidates[selected - 1]
         if distance(alternative, final) <= width / 3:
             final = refine(alternative, crop_frac / 2, find_prompt) or alternative

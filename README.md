@@ -95,6 +95,8 @@ compuse mcp serve                                                    # expose me
 
 The 100-row split includes the original 48 and showed no net gain on the 52 added rows. Tiling remains evaluator-only; it does not change the Rust grounder.
 
+Those are historical runs before the chooser began honoring explicit rejections. The [remeasurement](docs/experiments/windows-12h-log.md#track-1--explicit-chooser-rejection) matched the 48-row accuracy and measured 84.00% overall and 65.12% icon on the 100-row development split.
+
 #### Official Microsoft `WindowsAgentArena` (WAA) BYOA Adapter
 - Drop-in WAA agent at `benchmarks/waa/compuse_agent.py` (`CompuseWaaAgent` implementing WAA's `reset()` and `predict(instruction, obs) -> (response, pyautogui_actions)` interface with pruned UIA accessibility tree, password-field redaction, clean screenshots, `reasoning_effort="none"`, and stuck-frame reflection).
 - **Local Windows smoke** ([run output](benchmarks/waa/windows-smoke-fireworks-final.json)): 3/3 committed on both passes; 6 planner calls and 1,626.4 ms mean wall time cold, zero calls and 180.3 ms warm.

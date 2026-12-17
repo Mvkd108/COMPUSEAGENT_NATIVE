@@ -19,7 +19,7 @@ The 48-row control missed seven icons. Six were already outside the target at th
 
 On the 100-row balanced evaluation (six or seven per app), the control had 83/100 overall, 29/43 icon and 54/57 text; the nearby-alternative variant had 86/100 overall, 31/43 icon and 55/57 text. Median latency was 4457.8 ms vs. 9244.2 ms. The 100 rows include the first 48 and are not an independent holdout. On the 52 added rows, the variant gained one hit and lost one hit, so the larger run does not establish a gain on unseen rows. Prompt tokens on the 100 rows increased from 455,308 to 1,030,079.
 
-Run from the repository root with Fireworks credentials set; substitute `100` for `48` and `zoom_raw` for `tiles-local` for the corresponding controls and splits. Per-sample outputs are in `benchmarks/screenspot-pro-windows-*.json`.
+The measurements above predate the fix for explicit chooser rejection. See the [experiment log](../experiments/windows-12h-log.md#track-1--explicit-chooser-rejection) for the corrected evaluator's reruns. To reproduce the historical setup below, use commit `4e4ea398`. Run from the repository root with Fireworks credentials set; substitute `100` for `48` and `zoom_raw` for `tiles-local` for the corresponding controls and splits. Per-sample outputs are in `benchmarks/screenspot-pro-windows-*.json`.
 
 ```text
 python scripts/screenspot_eval.py --dataset screenspot-pro --source windows --offset 0 --limit 48 --mode tiles-local --model accounts/fireworks/models/qwen4-max --reasoning-effort none --crop-frac 0.26 --workers 6

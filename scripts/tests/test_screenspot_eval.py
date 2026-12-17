@@ -77,6 +77,18 @@ class ScreenSpotEvalTests(unittest.TestCase):
         self.assertEqual(coarse, (0.1, 0.5))
         self.assertEqual(final, (1455 * 0.25 / 3840, 0.5))
 
+    def test_tiled_zoom_respects_explicit_rejection_but_not_unparseable_reply(self) -> None:
+        image = Image.new("RGB", (3840, 1080))
+        fallback = ((3840 - 1455 + 1455 * 0.75) / 3840, 0.5)
+        for reply, expected in [('{"choice": 0}', None), ("invalid reply", fallback)]:
+            with self.subTest(reply=reply):
+                points = iter([(0.1, 0.5), None, None, (0.75, 0.5), None])
+                coarse, final = sse.tiled_zoom(
+                    image, "target", 0.26, lambda *_: next(points), lambda *_: reply
+                )
+                self.assertEqual(coarse, (0.1, 0.5))
+                self.assertEqual(final, expected)
+
     def test_summarize_results(self) -> None:
         rows = [
             {
