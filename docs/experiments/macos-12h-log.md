@@ -454,3 +454,44 @@ Used three clean target directories and `cargo build --release --locked -p compu
 | Fat LTO, one codegen unit, stripped | 49.25 s | 4,875,088 | 94.71 / 110.06 ms | 38.03 / 38.14 MiB |
 
 The binaries were 28% and 36% smaller, but the readiness p95 was unchanged and the largest RSS difference was 0.23 MiB. Clean builds took 19% and 76% longer. Do not change `Cargo.toml`. Neither variant meaningfully moves the 50 ms or 30 MB budgets.
+
+## ScreenSpot-Pro: compare Fireworks vision models
+
+Re-ran the same first 120 macOS rows as the prior raw/grid experiment, matching row IDs across both models. Command: `python scripts/screenspot_eval.py --dataset screenspot-pro --source macos --mode raw --limit 120 --workers 2 --reasoning-effort none --model <model>`. Both used the same single-image center-coordinate prompt and prewarmed cache. Scores count unparsed responses as misses.
+
+| Fireworks model | Correct | Parsed | Text | Icon | Reported input / output tokens | Latency p50 / p95 |
+|---|---:|---:|---:|---:|---:|---:|
+| `deepseek-v4p1-flash` | 50/120 (41.67%) | 120/120 | 46/88 | 4/32 | 131,225 / 1,562 | 1,389.8 / 2,442.4 ms |
+| `qwen4-max` | 105/120 (87.50%) | 119/120 | 81/88 | 24/32 | 479,068 / 1,859 | 1,947.5 / 3,861.3 ms |
+
+Qwen gained 57 rows and lost 2 (exact paired two-sided p = 6.14e-15), a net 45.83 percentage points. Median latency went up 40%, and input tokens were 3.65× higher. Adopt Qwen for implicit and explicit Fireworks provider selection in macOS `see` and the tray screen question, unless a model is explicitly requested. Keep the AX text planner, existing vision fallback, and Windows routes unchanged. A live `compuse see` with no model override returned the expected Calculator display value, verified independently over AX. This is one sample of coordinate grounding and one native smoke check, not a full-split or open-ended QA benchmark.
+
+## Native macOS CLI task qualification
+
+Used the M4 Pro macOS 26.6.2 VM and `compuse run --backend macos --mode foreground --delay 0 --provider fireworks --model accounts/fireworks/models/deepseek-v4p1-flash --max-steps 12 --json <trace>` with only the stated apps allowlisted, no memory, disposable fixture files and folders, and no blanket approval. `compuse-eval` ships simulated apps, so the native runner used the real CLI and checked AX or the filesystem independently of planner status and action receipts. The three switch tasks required both the correct total and Finder frontmost, with a verified switch action after computing.
+
+The encrypted-config smoke run cleared provider environment variables. It timed out before attaching at the 18 s watchdog. All 557 sampled main-thread stacks were blocked in `SecKeychainFindGenericPassword` via `providers::choose → stored_key → read_config → unseal`. The blocking Security Server call was observed; the exact authorization state was not independently verified. No ACL or authorization changes were attempted. The table below is a real-provider **environment-key fallback**, not a Keychain qualification.
+
+| Native task (3 trials each) | Baseline externally verified | After snapshot fix | After runtime outcome | After wall p50 / p95 |
+|---|---:|---:|---|---:|
+| Calculator compute | 0/3 | 3/3 | 3 committed | 2,573.00 / 2,637.79 ms |
+| Calculate, then switch to Finder | 0/3 | 3/3 | 3 committed | 2,240.40 / 2,655.21 ms |
+| TextEdit type and save a disposable file | 0/3 | 0/3 | 3 refused | 1,031.89 / 1,178.46 ms |
+| Finder create a named folder | 0/3 | 0/3 | 3 refused | 584.47 / 609.79 ms |
+| Read System Settings Appearance selection | 0/3 | 0/3 | 2 indeterminate; 1 committed for an unrelated UI change | 575.00 / 3,356.08 ms |
+
+Externally verified task success rose **0/15 → 6/15 (40%)**; the raw runtime outcomes are not the success oracle. Before the change, all six Calculator/switch runs stalled at the 12-step limit and none dispatched a switch. Calculator's unnamed AX display had an `AXValue` but was filtered out of the model observation. Retaining nonempty, non-sensitive unnamed `Role::Text` values within the existing label budget made all six runs succeed, with displayed totals independently checked. The paired subset median task wall time fell from 7,626.16 to 2,573.00 ms for Calculator, and 7,718.44 to 2,240.40 ms for the switch task.
+
+TextEdit and Finder hit the conservative confirmation gate for command shortcuts; unattended stdin declined, and no saved text or requested folder was observed. The System Settings plan protocol has no answer field and the CLI run summary cannot relay a read-only answer. One final Settings run invoked a control and returned a generic `ui_changed` receipt, not an answer; the particular state change was not independently checked. The task is unverified, not a committed read. A baseline TextEdit run similarly reported a commit for observed in-memory text, not a verified file save. Do not loosen confirmation or promote generic UI changes to verified task outcomes. An answer channel with a read-only execution policy and task-specific evidence for file persistence remain follow-ups.
+
+| Per-step telemetry, p50 / p95 | Baseline, all 87 steps | After, all 34 steps |
+|---|---:|---:|
+| Observe | 0.00 / 43.51 ms | 0.00 / 134.91 ms |
+| Plan | 567.29 / 692.90 ms | 477.90 / 1,553.08 ms |
+| Act | 26.62 / 51.04 ms | 1.18 / 47.00 ms |
+| Verify | 41.70 / 51.87 ms | 6.02 / 148.79 ms |
+| Input tokens | 636 / 983 | 574 / 1,261 |
+| Output tokens | 49 / 49 | 27 / 49 |
+| Cache-read tokens | 292 / 330 | 302 / 1,402 |
+
+The engine carries the verified observation into the next step and accounts for that work under verify. On the 15 steps with nonzero standalone observe in each suite, the p50/p95 was 12.09/170.68 ms before and 10.66/251.05 ms after. On the 19 after-steps with nonzero act/verify, p50/p95 was 15.21/649.53 ms and 34.77/1,524.80 ms, respectively. These are CLI step totals (up to three actions), not single-action latencies. The step/task mix changed, samples are small, and provider timings vary; the table does not establish within-phase performance improvements.

@@ -1,7 +1,7 @@
 use std::fmt::{self, Write};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use crate::element::{ElementHandle, RawElement, RawSnapshot};
+use crate::element::{ElementHandle, RawElement, RawSnapshot, Role};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SnapshotId(pub u32);
@@ -48,7 +48,16 @@ impl Snapshot {
         let relevant: Vec<RawElement> = raw
             .elements
             .into_iter()
-            .filter(|element| !element.capabilities.is_empty() || !element.name.trim().is_empty())
+            .filter(|element| {
+                !element.capabilities.is_empty()
+                    || !element.name.trim().is_empty()
+                    || (element.role == Role::Text
+                        && !element.is_password
+                        && element
+                            .value
+                            .as_deref()
+                            .is_some_and(|value| !value.trim().is_empty()))
+            })
             .collect();
         let interactive = relevant
             .iter()
