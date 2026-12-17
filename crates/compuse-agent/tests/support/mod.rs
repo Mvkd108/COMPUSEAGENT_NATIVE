@@ -18,6 +18,7 @@ pub struct FakeApp {
     pub snapshots_taken: usize,
     pub fail_perform: bool,
     pub inert_search: bool,
+    pub inert_desktop: bool,
     pub injected_label: Option<String>,
     pub search_label: &'static str,
 }
@@ -34,6 +35,7 @@ impl FakeApp {
             snapshots_taken: 0,
             fail_perform: false,
             inert_search: false,
+            inert_desktop: false,
             injected_label: None,
             search_label: "Search",
         }
@@ -153,9 +155,21 @@ impl Backend for FakeApp {
                 self.results = Some(format!("{} results for {}", self.query.len(), self.query));
             }
             (Some(DELETE), Command::Invoke) => self.account_deleted = true,
+            (None, Command::SwitchApp(app)) if !self.inert_desktop => {
+                self.application = app.clone()
+            }
+            (None, Command::ClickPoint { .. } | Command::Drag { .. }) if !self.inert_desktop => {
+                self.remember = !self.remember;
+            }
             (Some(SEARCH), Command::Invoke)
             | (Some(QUERY), Command::Focus)
-            | (None, Command::Key(_)) => {}
+            | (
+                None,
+                Command::Key(_)
+                | Command::ClickPoint { .. }
+                | Command::Drag { .. }
+                | Command::SwitchApp(_),
+            ) => {}
             _ => return Err(BackendError::Unsupported),
         }
         Ok(())

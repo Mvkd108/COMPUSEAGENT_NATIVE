@@ -835,19 +835,26 @@ fn observed_effect(
         Command::Expand => (now?.states.expanded == Some(true)).then_some(state),
         Command::Collapse => (now?.states.expanded == Some(false)).then_some(state),
         Command::Select => (now?.states.selected == Some(true)).then_some(state),
+        Command::SwitchApp(expected) => (!previous
+            .application()
+            .eq_ignore_ascii_case(after.application())
+            && after.application().eq_ignore_ascii_case(expected))
+        .then_some((
+            "application_observed",
+            "The requested application was observed after switching.",
+        )),
         Command::Invoke
         | Command::Focus
         | Command::ScrollIntoView
         | Command::Scroll(_)
         | Command::Key(_)
+        | Command::ClickPoint { .. }
+        | Command::Drag { .. }
         | Command::Navigate(_) => (previous.fingerprint() != after.fingerprint()).then_some((
             "ui_changed",
             "The application's observed state changed after the action.",
         )),
-        Command::Tool { .. }
-        | Command::ClickPoint { .. }
-        | Command::Drag { .. }
-        | Command::SwitchApp(_) => None,
+        Command::Tool { .. } => None,
     }
 }
 

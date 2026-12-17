@@ -104,6 +104,51 @@ fn done_before_any_action_is_indeterminate() {
 }
 
 #[test]
+fn desktop_actions_require_an_observed_change_to_commit() {
+    for (plan, code) in [
+        (
+            r#"{"snapshot":"s1","status":"continue","actions":[{"do":"click_point","x":100,"y":200}]}"#,
+            "ui_changed",
+        ),
+        (
+            r#"{"snapshot":"s1","status":"continue","actions":[{"do":"drag","from_x":100,"from_y":200,"to_x":300,"to_y":400}]}"#,
+            "ui_changed",
+        ),
+        (
+            r#"{"snapshot":"s1","status":"continue","actions":[{"do":"switch_app","app":"Other.exe"}]}"#,
+            "application_observed",
+        ),
+    ] {
+        for inert in [false, true] {
+            let mut app = FakeApp::new();
+            app.inert_desktop = inert;
+            let mut engine = Engine::new(
+                app,
+                ScriptedPlanner::new(&[plan, r#"{"snapshot":"s2","status":"done","actions":[]}"#]),
+                RecordingConfirmer::answering(true),
+                Policy::new(["Notes.exe", "Other.exe"]),
+                RunLimits::default(),
+            );
+            let report = engine.run("Use the desktop fixture");
+            assert_eq!(
+                report.result.outcome(),
+                if inert {
+                    OperationOutcome::Indeterminate
+                } else {
+                    OperationOutcome::Committed
+                }
+            );
+            assert_eq!(
+                report.result.evidence().iter().any(|item| item.kind()
+                    == VerificationEvidenceKind::ExternalSideEffectObservation
+                    && item.code() == code),
+                !inert,
+            );
+        }
+    }
+}
+
+#[test]
 fn toggle_is_verified_by_state() {
     let (report, app, ..) = run(
         FakeApp::new(),
