@@ -122,6 +122,7 @@ impl Confirmer for TerminalConfirmer {
             .detail
             .map(|detail| format!(" ({})", companion::printable(detail)))
             .unwrap_or_default();
+        #[cfg(windows)]
         let prompt = format!(
             "Allow {} action in {}?\n\n{}{}{}",
             request.risk.as_str(),
@@ -440,6 +441,7 @@ fn run(arguments: &Arguments) -> Result<(), String> {
     let choice = providers::choose(arguments)?;
     let backend = backend(arguments)?;
     let cancelled = Arc::new(AtomicBool::new(false));
+    #[cfg(windows)]
     let primary_app = applications
         .first()
         .cloned()
