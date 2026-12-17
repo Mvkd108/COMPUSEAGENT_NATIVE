@@ -260,7 +260,19 @@ pub fn see(arguments: &Arguments) -> Result<(), String> {
 fn mac_focus_delay(arguments: &Arguments) -> Result<Option<u64>, String> {
     arguments
         .number("delay")
-        .map(|delay| delay.or_else(|| arguments.value("app").map(|_| 3)))
+        .map(|delay| delay.or_else(|| (!arguments.values("app").is_empty()).then_some(3)))
+}
+
+#[cfg(target_os = "macos")]
+fn validate_mac_capture_app(arguments: &Arguments, image_name: &str) -> Result<(), String> {
+    let apps = arguments.values("app");
+    if !apps.is_empty() && !apps.iter().any(|app| image_name.eq_ignore_ascii_case(app)) {
+        return Err(format!(
+            "focus an allowed app before capture: {}",
+            apps.join(", ")
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "macos")]
@@ -280,11 +292,7 @@ pub(crate) fn ask_mac_window(
     }
     let mut backend =
         compuse_macos::MacBackend::attach_frontmost().map_err(|error| error.to_string())?;
-    if let Some(app) = arguments.value("app")
-        && !backend.image_name().eq_ignore_ascii_case(app)
-    {
-        return Err(format!("focus the named app before capture: {app}"));
-    }
+    validate_mac_capture_app(arguments, backend.image_name())?;
     let zoom = arguments.value("zoom").map(parse_zoom).transpose()?;
     let width = arguments
         .number("width")?
@@ -429,6 +437,19 @@ mod tests {
             let arguments = Arguments::parse(args.iter().map(|arg| (*arg).to_owned())).unwrap();
             assert_eq!(mac_focus_delay(&arguments), Ok(expected));
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_capture_matches_any_allowed_app() {
+        let arguments =
+            Arguments::parse(["see", "--app", "TextEdit", "--app", "Finder"].map(str::to_owned))
+                .unwrap();
+        assert!(validate_mac_capture_app(&arguments, "textedit").is_ok());
+        assert!(validate_mac_capture_app(&arguments, "finder").is_ok());
+        assert!(validate_mac_capture_app(&arguments, "terminal").is_err());
+        let unrestricted = Arguments::parse(["see"].map(str::to_owned)).unwrap();
+        assert!(validate_mac_capture_app(&unrestricted, "terminal").is_ok());
     }
 
     #[test]
