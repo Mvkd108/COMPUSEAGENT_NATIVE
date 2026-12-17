@@ -70,6 +70,10 @@ pub fn run_voice(arguments: &Arguments) -> Result<(), String> {
     let seconds = arguments.number("seconds")?.unwrap_or(8).clamp(1, 15);
     eprintln!("Listening (auto-stops on silence, max {seconds} s)...");
     let pill = compuse_windows::pill::StatusPill::show("Compuse: Listening...").ok();
+    let orb = compuse_windows::orb::VoiceOrb::start().ok();
+    if let Some((ref o, _)) = orb {
+        o.set_mode(compuse_windows::orb::OrbMode::Listening);
+    }
 
     let prefetch = std::thread::spawn(|| {
         let win = compuse_windows::desktop::list_windows()
@@ -82,15 +86,31 @@ pub fn run_voice(arguments: &Arguments) -> Result<(), String> {
         (Some(win.image_name), frame)
     });
 
-    let wav = compuse_windows::voice::record_wav(seconds * 1000)
-        .map_err(|error| format!("microphone capture failed: {error}"))?;
+    let wav = compuse_windows::voice::record_wav_with_level(
+        seconds * 1000,
+        compuse_windows::voice::VadConfig::default(),
+        |rms| {
+            if let Some((ref o, _)) = orb {
+                o.set_level(compuse_windows::orb::rms_to_orb_level(rms));
+            }
+        },
+    )
+    .map_err(|error| format!("microphone capture failed: {error}"))?;
     if let Some(p) = &pill {
         p.set_text("Compuse: Transcribing...");
+    }
+    if let Some((ref o, _)) = orb {
+        o.set_level(0.0);
+        o.set_mode(compuse_windows::orb::OrbMode::Thinking);
     }
     let transcript = transcribe_wav_fireworks(&wav)?;
     let (active_app, prefetched_frame) = prefetch.join().unwrap_or((None, None));
     if let Some(p) = pill {
         p.close();
+    }
+    if let Some((o, _)) = orb {
+        o.set_mode(compuse_windows::orb::OrbMode::Done);
+        o.stop();
     }
     println!("Heard: {transcript}");
     if arguments.value("dry-run").is_some() {

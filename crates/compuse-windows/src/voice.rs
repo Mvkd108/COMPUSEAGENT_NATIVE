@@ -81,10 +81,21 @@ pub fn rms_pcm16(pcm: &[u8]) -> f32 {
 }
 
 pub fn record_wav(max_duration_ms: u64) -> io::Result<Vec<u8>> {
-    record_wav_vad(max_duration_ms, VadConfig::default())
+    record_wav_with_level(max_duration_ms, VadConfig::default(), |_| {})
 }
 
 pub fn record_wav_vad(max_duration_ms: u64, vad_config: VadConfig) -> io::Result<Vec<u8>> {
+    record_wav_with_level(max_duration_ms, vad_config, |_| {})
+}
+
+pub fn record_wav_with_level<F>(
+    max_duration_ms: u64,
+    vad_config: VadConfig,
+    mut on_rms: F,
+) -> io::Result<Vec<u8>>
+where
+    F: FnMut(f32),
+{
     let clamped_ms = max_duration_ms.clamp(1000, 15_000);
     let block_align = CHANNELS * (BITS_PER_SAMPLE / 8);
     let avg_bytes_per_sec = SAMPLE_RATE * u32::from(block_align);
@@ -163,8 +174,12 @@ pub fn record_wav_vad(max_duration_ms: u64, vad_config: VadConfig) -> io::Result
     while started.elapsed() < Duration::from_millis(clamped_ms) {
         thread::sleep(Duration::from_millis(tick_ms));
         let end = (cursor + bytes_per_tick).min(pcm.len());
-        if end > cursor && tracker.feed(&pcm[cursor..end], tick_ms) {
-            break;
+        if end > cursor {
+            let chunk = &pcm[cursor..end];
+            on_rms(rms_pcm16(chunk));
+            if tracker.feed(chunk, tick_ms) {
+                break;
+            }
         }
         cursor = end;
     }

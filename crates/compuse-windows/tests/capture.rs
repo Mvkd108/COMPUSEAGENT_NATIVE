@@ -112,3 +112,12 @@ fn perceptual_dhash_distinguishes_different_frames_and_matches_similar_ones() {
     assert_eq!(compuse_windows::capture::hamming_distance(h1, h1), 0);
     assert!(compuse_windows::capture::hamming_distance(h1, h2) >= 32);
 }
+
+#[test]
+fn orb_rms_level_clamps_smoothly_to_unit_interval() {
+    assert_eq!(compuse_windows::orb::rms_to_orb_level(0.0), 0.0);
+    assert_eq!(compuse_windows::orb::rms_to_orb_level(100.0), 0.0);
+    let mid = compuse_windows::orb::rms_to_orb_level(1900.0);
+    assert!(mid > 0.4 && mid < 0.6);
+    assert_eq!(compuse_windows::orb::rms_to_orb_level(20_000.0), 1.0);
+}

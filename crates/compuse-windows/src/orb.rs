@@ -1,0 +1,338 @@
+#![allow(unsafe_code)]
+
+use std::ffi::c_void;
+use std::io;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread::{self, JoinHandle};
+
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    BeginPaint, CreateEllipticRgn, CreatePen, CreateSolidBrush, DeleteObject, Ellipse, EndPaint,
+    HGDIOBJ, InvalidateRect, PAINTSTRUCT, PS_SOLID, SelectObject, SetWindowRgn,
+};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetMessageW,
+    GetSystemMetrics, GetWindowLongPtrW, KillTimer, MSG, PostMessageW, PostQuitMessage,
+    RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOWNOACTIVATE, SetTimer, SetWindowLongPtrW,
+    ShowWindow, TranslateMessage, WM_APP, WM_CLOSE, WM_DESTROY, WM_LBUTTONUP, WM_PAINT,
+    WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+};
+use windows::core::w;
+
+const ORB_SIZE: i32 = 64;
+const TIMER_ID: usize = 1;
+const WM_ORB_QUIT: u32 = WM_APP + 30;
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrbMode {
+    Idle = 0,
+    Listening = 1,
+    Thinking = 2,
+    Done = 3,
+}
+
+impl OrbMode {
+    fn from_u8(val: u8) -> Self {
+        match val {
+            1 => Self::Listening,
+            2 => Self::Thinking,
+            3 => Self::Done,
+            _ => Self::Idle,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrbEvent {
+    Clicked,
+    OpenPanel,
+}
+
+struct OrbShared {
+    mode: AtomicU8,
+    level_bits: AtomicU32,
+}
+
+struct OrbWindowState {
+    shared: Arc<OrbShared>,
+    events: Sender<OrbEvent>,
+    phase: f32,
+    smooth_level: f32,
+}
+
+pub struct VoiceOrb {
+    hwnd: usize,
+    shared: Arc<OrbShared>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl VoiceOrb {
+    pub fn start() -> io::Result<(Self, Receiver<OrbEvent>)> {
+        let shared = Arc::new(OrbShared {
+            mode: AtomicU8::new(OrbMode::Idle as u8),
+            level_bits: AtomicU32::new(0.0f32.to_bits()),
+        });
+        let (events_tx, events_rx) = mpsc::channel();
+        let (ready_tx, ready_rx) = mpsc::channel::<io::Result<usize>>();
+        let shared_bg = Arc::clone(&shared);
+        let thread = thread::Builder::new()
+            .name("compuse-orb".to_owned())
+            .spawn(move || run_orb_loop(shared_bg, events_tx, ready_tx))?;
+        let hwnd = ready_rx
+            .recv()
+            .map_err(|_| io::Error::other("orb thread exited before ready"))??;
+        Ok((
+            Self {
+                hwnd,
+                shared,
+                thread: Some(thread),
+            },
+            events_rx,
+        ))
+    }
+
+    pub fn set_mode(&self, mode: OrbMode) {
+        self.shared.mode.store(mode as u8, Ordering::Relaxed);
+    }
+
+    pub fn set_level(&self, normalized_level: f32) {
+        let clamped = normalized_level.clamp(0.0, 1.0);
+        self.shared
+            .level_bits
+            .store(clamped.to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn stop(mut self) {
+        self.shutdown();
+    }
+
+    fn shutdown(&mut self) {
+        if self.hwnd != 0 {
+            let hwnd = HWND(self.hwnd as *mut c_void);
+            unsafe {
+                let _ = PostMessageW(Some(hwnd), WM_ORB_QUIT, WPARAM(0), LPARAM(0));
+            }
+            self.hwnd = 0;
+        }
+        if let Some(handle) = self.thread.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl Drop for VoiceOrb {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+pub fn rms_to_orb_level(rms: f32) -> f32 {
+    ((rms - 150.0).max(0.0) / 3500.0).clamp(0.0, 1.0)
+}
+
+fn run_orb_loop(
+    shared: Arc<OrbShared>,
+    events: Sender<OrbEvent>,
+    ready: Sender<io::Result<usize>>,
+) {
+    let hinstance = match unsafe { GetModuleHandleW(None) } {
+        Ok(h) => h,
+        Err(error) => {
+            let _ = ready.send(Err(io::Error::other(error.to_string())));
+            return;
+        }
+    };
+    let class_name = w!("CompuseVoiceOrb");
+    let wc = WNDCLASSW {
+        lpfnWndProc: Some(orb_window_proc),
+        hInstance: hinstance.into(),
+        lpszClassName: class_name,
+        ..Default::default()
+    };
+    unsafe {
+        let _ = RegisterClassW(&wc);
+    }
+
+    let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+    let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+    let x = (screen_w - ORB_SIZE - 26).max(0);
+    let y = (screen_h - ORB_SIZE - 68).max(20);
+
+    let hwnd = match unsafe {
+        CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            class_name,
+            w!("Compuse Orb"),
+            WS_POPUP,
+            x,
+            y,
+            ORB_SIZE,
+            ORB_SIZE,
+            None,
+            None,
+            Some(hinstance.into()),
+            None,
+        )
+    } {
+        Ok(h) => h,
+        Err(error) => {
+            let _ = ready.send(Err(io::Error::other(error.to_string())));
+            return;
+        }
+    };
+
+    let rgn = unsafe { CreateEllipticRgn(0, 0, ORB_SIZE + 1, ORB_SIZE + 1) };
+    if !rgn.is_invalid() {
+        unsafe {
+            let _ = SetWindowRgn(hwnd, Some(rgn), true);
+        }
+    }
+
+    let state = Box::new(OrbWindowState {
+        shared,
+        events,
+        phase: 0.0,
+        smooth_level: 0.0,
+    });
+    let state_ptr = Box::into_raw(state);
+    unsafe {
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, state_ptr as isize);
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        let _ = SetTimer(Some(hwnd), TIMER_ID, 33, None);
+    }
+
+    let _ = ready.send(Ok(hwnd.0 as usize));
+
+    let mut msg = MSG::default();
+    while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
+        unsafe {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+
+    unsafe {
+        let _ = KillTimer(Some(hwnd), TIMER_ID);
+        drop(Box::from_raw(state_ptr));
+    }
+}
+
+fn palette(mode: OrbMode) -> (COLORREF, COLORREF, COLORREF) {
+    match mode {
+        OrbMode::Idle => (
+            COLORREF(0x0024_1914),
+            COLORREF(0x00C8_6428),
+            COLORREF(0x00F6_B26B),
+        ),
+        OrbMode::Listening => (
+            COLORREF(0x002A_220E),
+            COLORREF(0x00EE_D322),
+            COLORREF(0x00FF_F499),
+        ),
+        OrbMode::Thinking => (
+            COLORREF(0x002E_1626),
+            COLORREF(0x00EC_4899),
+            COLORREF(0x00F9_A8D4),
+        ),
+        OrbMode::Done => (
+            COLORREF(0x001B_2A14),
+            COLORREF(0x0081_B910),
+            COLORREF(0x00A7_F3D0),
+        ),
+    }
+}
+
+unsafe extern "system" fn orb_window_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut OrbWindowState;
+    match msg {
+        WM_TIMER => {
+            if let Some(state) = unsafe { ptr.as_mut() } {
+                let target = f32::from_bits(state.shared.level_bits.load(Ordering::Relaxed));
+                state.smooth_level = state.smooth_level * 0.72 + target * 0.28;
+                let mode = OrbMode::from_u8(state.shared.mode.load(Ordering::Relaxed));
+                let step = match mode {
+                    OrbMode::Idle => 0.06,
+                    OrbMode::Listening => 0.18,
+                    OrbMode::Thinking => 0.22,
+                    OrbMode::Done => 0.10,
+                };
+                state.phase = (state.phase + step) % std::f32::consts::TAU;
+                unsafe {
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_PAINT => {
+            let mut ps = PAINTSTRUCT::default();
+            let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
+            let (mode, phase, level) = if let Some(state) = unsafe { ptr.as_ref() } {
+                (
+                    OrbMode::from_u8(state.shared.mode.load(Ordering::Relaxed)),
+                    state.phase,
+                    state.smooth_level,
+                )
+            } else {
+                (OrbMode::Idle, 0.0, 0.0)
+            };
+            let (outer_bg, mid_ring, core_glow) = palette(mode);
+            let breathe = (phase.sin() * 0.5 + 0.5) * 4.0;
+            let amp = (level * 12.0).min(12.0);
+            let mid_inset = (10.0 - breathe * 0.6 - amp * 0.5).clamp(3.0, 14.0) as i32;
+            let core_inset = (20.0 - breathe * 0.4 - amp * 0.4).clamp(10.0, 23.0) as i32;
+
+            unsafe {
+                let draw_circle = |inset: i32, fill: COLORREF, border: COLORREF| {
+                    let brush = CreateSolidBrush(fill);
+                    let pen = CreatePen(PS_SOLID, 2, border);
+                    let ob = SelectObject(hdc, HGDIOBJ(brush.0));
+                    let op = SelectObject(hdc, HGDIOBJ(pen.0));
+                    let _ = Ellipse(hdc, inset, inset, ORB_SIZE - inset, ORB_SIZE - inset);
+                    let _ = SelectObject(hdc, ob);
+                    let _ = SelectObject(hdc, op);
+                    let _ = DeleteObject(HGDIOBJ(brush.0));
+                    let _ = DeleteObject(HGDIOBJ(pen.0));
+                };
+                draw_circle(0, outer_bg, mid_ring);
+                draw_circle(mid_inset, mid_ring, core_glow);
+                draw_circle(core_inset, core_glow, core_glow);
+                let _ = EndPaint(hwnd, &ps);
+            }
+            LRESULT(0)
+        }
+        WM_LBUTTONUP => {
+            if let Some(state) = unsafe { ptr.as_ref() } {
+                let _ = state.events.send(OrbEvent::Clicked);
+            }
+            LRESULT(0)
+        }
+        WM_RBUTTONUP => {
+            if let Some(state) = unsafe { ptr.as_ref() } {
+                let _ = state.events.send(OrbEvent::OpenPanel);
+            }
+            LRESULT(0)
+        }
+        WM_ORB_QUIT | WM_CLOSE => {
+            unsafe {
+                let _ = DestroyWindow(hwnd);
+            }
+            LRESULT(0)
+        }
+        WM_DESTROY => {
+            unsafe {
+                PostQuitMessage(0);
+            }
+            LRESULT(0)
+        }
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}

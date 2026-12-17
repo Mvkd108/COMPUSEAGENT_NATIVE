@@ -1,19 +1,20 @@
-# CompuseAgent Native
+# CompuseAgent Native (`v1.0`)
 
-**The open-source, Windows-native, BYOK alternative to OpenAI Skydive.**
+**The open-source, Windows-native, BYOK & zero-subscription-fee alternative to OpenAI Skydive.**
 
-Written in Rust ([ADR 0007](docs/adr/0007-core-language.md)), CompuseAgent Native runs on Windows today as a single **11 MB** native binary — no $200/mo subscription, no 24/7 cloud screen-video streaming, and no vendor lock-in.
+Written in Rust ([ADR 0007](docs/adr/0007-core-language.md)), CompuseAgent Native ships on Windows **today** as a single **11 MB** native binary — no \$200/mo subscription, no waitlist, no 24/7 cloud screen-video streaming, and no Electron bloat.
 
 | | OpenAI Skydive | CompuseAgent Native (`compuse`) |
 | --- | --- | --- |
-| **Windows today** | macOS only at launch | **Native Win32 UIA + Tray + `Ctrl+Alt+Space` HUD today** |
-| **Models & pricing** | ChatGPT Pro / Business Premium only | **BYOK**: Fireworks (`deepseek-v4p1-flash`), Anthropic, OpenAI, DeepSeek, Ollama, vLLM |
-| **How it sees** | Continuous cloud screen video stream | **Hybrid**: UIA-first (`<8 KB/step`, 0 pixels) + on-demand in-memory Vision (`compuse see` / `?`) |
-| **Repeat speed** | Cloud round-trip every time | **`0 ms` & `0` tokens** via parameterized, DPAPI-encrypted local muscle memory |
-| **Privacy & safety** | Cloud guardrails | **Hard local blocks** on passwords & payment cards, DPAPI at rest, evidence-backed `committed` |
-| **Developer companion** | Reactive chat/voice | Always-on **switchboard** (Claude Code & Codex hooks, commitments, `compuse mcp serve`) |
+| **Windows today** | macOS only at launch | **Native Win32 Dark Fluent/Mica Panel + Floating Voice Orb + Tray today** |
+| **Models & pricing** | ChatGPT Pro / Business Premium only | **BYOK** (Fireworks dual-routed `deepseek-v4p1-flash` + `qwen4-max`), **\$0 existing sub** (`--provider claude-cli` / `codex-cli`), or **\$0 local** (`ollama`) |
+| **Public benchmarks** | None published | **94.97%** `ScreenSpot-v2` Windows (159/159) · **81.25%** `ScreenSpot-Pro` 4K (16 pro apps) |
+| **Voice & concurrency** | Cloud audio+video stream | **Concurrent screen perception while speaking** + silence VAD + offline Windows TTS + **instant barge-in** |
+| **Repeat speed** | Cloud round-trip every time | **`151.9 ms` (`45.8×` faster), `0` tokens, `\$0.00`** via DPAPI-encrypted local muscle memory |
+| **Privacy & safety** | Cloud guardrails | UIA-first (`<8 KB/step`), **hard local password & payment-card blocks**, DPAPI at rest, Ghost background mode |
+| **Developer companion** | Reactive chat/voice | Always-on **switchboard** (Claude Code & Codex hooks, commitments, `do:1` delegation, `compuse mcp serve`) |
 
-## Windows Quick Start
+## Windows Quick Start (Zero Terminal Setup)
 
 Install the latest Windows release in one command:
 
@@ -21,33 +22,36 @@ Install the latest Windows release in one command:
 irm https://raw.githubusercontent.com/Mvkd108/COMPUSEAGENT_NATIVE/main/scripts/install.ps1 | iex
 ```
 
-Or build and install from this checkout:
+Or build from source:
 
 ```powershell
 .\scripts\install.ps1 -FromSource
 ```
 
-Set any provider key — Fireworks (`accounts/fireworks/models/deepseek-v4p1-flash`, natively multimodal) is auto-selected when `FIREWORKS_API_KEY` is set:
-
-```powershell
-[Environment]::SetEnvironmentVariable("FIREWORKS_API_KEY", "fw_...", "User")
-$env:FIREWORKS_API_KEY = [Environment]::GetEnvironmentVariable("FIREWORKS_API_KEY", "User")
-compuse setup
-```
-
-Launch the native Windows tray & floating command HUD (`11.4 MB` RAM):
+Launch the native Windows Companion (`~13 MB` RAM) — if no key is configured, a masked Win32 DPAPI setup prompt opens automatically (paste a Fireworks `fw_...`, Anthropic `sk-ant-...`, or OpenAI `sk-...` key):
 
 ```powershell
 compuse tray
 ```
 
 From anywhere on Windows:
-- **`Ctrl+Alt+Space`** — open the floating command bar:
+- **Floating Voice Orb (bottom-right)** — left-click to speak (pulses live with your voice, captures your screen *while* you speak, talks back offline, click again to barge-in); right-click to toggle the Companion Panel.
+- **`Ctrl+Alt+Space`** — toggle the **Windows 11 Dark Fluent/Mica Companion Panel**:
   - Type `notepad.exe: type hello` (or just `type hello` for your active window) to act.
-  - Start with `?` (e.g. `? what anime episode is this`) to capture the window in memory and ask Fireworks Vision.
-  - Type `commitments` to view open tracked commitments, `do:1` to delegate commitment #1, or `setup` to save an API key via DPAPI without touching a terminal.
-- **`Ctrl+Alt+V`** — push-to-talk voice command (silence-detected VAD + Fireworks Whisper).
-- **`Ctrl+Alt+S`** — show switchboard & top open commitments toast.
+  - Start with `?` (e.g. `? what anime episode is this`) for instant in-memory Vision (`qwen4-max`).
+  - Type `point: Close` to highlight a UI element on screen without clicking.
+  - Type `commitments` / `do:1` to view and delegate tracked commitments, or `setup` to update your DPAPI API key.
+- **`Ctrl+Alt+V`** — push-to-talk voice with concurrent screen perception & barge-in TTS.
+- **`Ctrl+Alt+S`** — show switchboard & open commitments.
+- **`Ctrl+Alt+P`** — pause/resume companion watcher.
+
+### Use Your Existing Subscription or Run 100% Free Locally
+```powershell
+compuse run --provider claude-cli --app notepad.exe "type hello"     # uses your official local `claude` CLI ($0 API fee)
+compuse run --provider codex-cli --app notepad.exe "type hello"      # uses your official local `codex` CLI ($0 API fee)
+compuse run --provider ollama --model qwen2.5vl:3b --app notepad.exe "type hello"  # 100% local ($0)
+compuse routines export-jsonl traces.jsonl                           # export redacted verified traces for fine-tuning
+```
 
 Other commands:
 

@@ -666,6 +666,7 @@ fn dispatch_panel_input(
                 .to_owned();
             panel_bg.set_status("Looking at screen...");
             std::thread::spawn(move || {
+                let started = std::time::Instant::now();
                 let message = match std::env::current_exe() {
                     Ok(exe) => {
                         let mut cmd = std::process::Command::new(exe);
@@ -692,7 +693,8 @@ fn dispatch_panel_input(
                     }
                     Err(error) => format!("Failed to locate compuse: {error}"),
                 };
-                panel_bg.append_line("Vision", &message);
+                let ms = started.elapsed().as_millis();
+                panel_bg.append_line(&format!("Vision · {ms} ms"), &message);
                 panel_bg.set_status("Ready");
                 compuse_windows::tts::speak_async(&message);
             });
@@ -709,6 +711,7 @@ fn dispatch_panel_input(
             panel_bg.set_status(&format!("Running ({mode_arg}) on {app}..."));
             panel_bg.append_line("Compuse", &format!("Running ({mode_arg}) on {app}: {body}"));
             std::thread::spawn(move || {
+                let started = std::time::Instant::now();
                 let outcome = match std::env::current_exe() {
                     Ok(exe) => {
                         let mut cmd = std::process::Command::new(exe);
@@ -732,7 +735,8 @@ fn dispatch_panel_input(
                     }
                     Err(error) => format!("Failed to locate compuse: {error}"),
                 };
-                panel_bg.append_line("Compuse", &outcome);
+                let ms = started.elapsed().as_millis();
+                panel_bg.append_line(&format!("Compuse · {ms} ms"), &outcome);
                 panel_bg.set_status("Ready");
                 compuse_windows::tts::speak_async(&outcome);
             });
@@ -756,18 +760,37 @@ pub fn run_tray_daemon() -> Result<(), String> {
     let (panel_raw, panel_rx) = compuse_windows::panel::CompanionPanel::start()
         .map_err(|error| format!("could not start Companion Panel: {error}"))?;
     let panel = Arc::new(panel_raw);
+    let orb = compuse_windows::orb::VoiceOrb::start().ok();
     let stopped = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stopped);
     let _ = ctrlc::set_handler(move || flag.store(true, Ordering::SeqCst));
     let _ = crate::notify::send_notification(
         "Compuse Ready",
-        "Ctrl+Alt+Space: open Companion Panel | Ctrl+Alt+V: voice talk-back.",
+        "Click the Voice Orb or press Ctrl+Alt+Space (Panel) / Ctrl+Alt+V (Voice).",
     );
     if !crate::config::has_any_api_key() {
         prompt_and_save_api_key();
     }
     let mut last_active_app: Option<String> = foreground_non_compuse_app();
     while !stopped.load(Ordering::SeqCst) {
+        if let Some((ref _orb_handle, ref orb_rx)) = orb {
+            while let Ok(orb_ev) = orb_rx.try_recv() {
+                match orb_ev {
+                    compuse_windows::orb::OrbEvent::Clicked => {
+                        compuse_windows::tts::stop_speaking();
+                        panel.set_status("Listening...");
+                        spawn_voice_command();
+                    }
+                    compuse_windows::orb::OrbEvent::OpenPanel => {
+                        compuse_windows::tts::stop_speaking();
+                        if let Some(app) = foreground_non_compuse_app() {
+                            last_active_app = Some(app);
+                        }
+                        panel.toggle();
+                    }
+                }
+            }
+        }
         while let Ok(event) = panel_rx.try_recv() {
             match event {
                 compuse_windows::panel::PanelEvent::Submit(text) => {
