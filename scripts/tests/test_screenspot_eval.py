@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
+import json
 import sys
 import unittest
+from unittest.mock import MagicMock, patch
 from pathlib import Path
 
 from PIL import Image
@@ -13,6 +15,22 @@ import screenspot_eval as sse
 
 
 class ScreenSpotEvalTests(unittest.TestCase):
+    def test_vision_requests_keep_zero_temperature_and_pass_optional_seed(self) -> None:
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = (
+            b'{"choices":[{"message":{"content":"{}"}}]}'
+        )
+        with patch.object(sse.urllib.request, "urlopen", return_value=response) as open_request:
+            for seed in (None, 0, 42):
+                sse.call_vision_model(
+                    "test", "https://example.invalid/v1", "model", Image.new("RGB", (8, 8)),
+                    "locate", seed=seed,
+                )
+                body = json.loads(open_request.call_args.args[0].data)
+                self.assertEqual(body["temperature"], 0.0)
+                self.assertEqual("seed" in body, seed is not None)
+                self.assertEqual(body.get("seed"), seed)
+
     def test_parse_point_json_and_fenced(self) -> None:
         self.assertEqual(sse.parse_point('{"x": 500, "y": 250}'), (0.5, 0.25))
         self.assertEqual(

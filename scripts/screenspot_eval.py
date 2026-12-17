@@ -2,6 +2,7 @@
 import argparse
 import base64
 import concurrent.futures
+import functools
 import hashlib
 import io
 import json
@@ -341,6 +342,8 @@ def call_vision_model(
     user_prompt: str,
     reasoning_effort: str = "none",
     retries: int = 4,
+    *,
+    seed: int | None = None,
 ) -> tuple[str, int, int]:
     endpoint = f"{base_url.rstrip('/')}/chat/completions"
     body: dict[str, Any] = {
@@ -360,6 +363,8 @@ def call_vision_model(
     }
     if reasoning_effort:
         body["reasoning_effort"] = reasoning_effort
+    if seed is not None:
+        body["seed"] = seed
     encoded = json.dumps(body).encode("utf-8")
     last_err: Exception | None = None
     for attempt in range(retries + 1):
@@ -494,6 +499,7 @@ def evaluate_sample(
     crop_frac: float,
     cache_dir: Path,
     reasoning_effort: str = "none",
+    seed: int | None = None,
 ) -> dict[str, Any]:
     started = time.perf_counter()
     image = load_image(sample["image_url"], cache_dir)
@@ -502,15 +508,16 @@ def evaluate_sample(
     completion_tokens = 0
     instruction = sample["instruction"]
     coarse_point: tuple[float, float] | None = None
+    request_model = functools.partial(
+        call_vision_model, api_key, base_url, model, reasoning_effort=reasoning_effort, seed=seed
+    )
 
     if mode == "raw":
         user_prompt = (
             f"Target UI element: {instruction}\n"
             "Return JSON {\"x\": <0..1000>, \"y\": <0..1000>} for its exact center."
         )
-        reply, pt, ct = call_vision_model(
-            api_key, base_url, model, image, user_prompt, reasoning_effort
-        )
+        reply, pt, ct = request_model(image, user_prompt)
         prompt_tokens += pt
         completion_tokens += ct
         final_point = parse_point(reply)
@@ -521,9 +528,7 @@ def evaluate_sample(
             "Use the cyan 0..1000 coordinate grid lines and yellow axis labels "
             "to locate its exact center. Return JSON {\"x\": <0..1000>, \"y\": <0..1000>}."
         )
-        reply, pt, ct = call_vision_model(
-            api_key, base_url, model, gridded, user_prompt, reasoning_effort
-        )
+        reply, pt, ct = request_model(gridded, user_prompt)
         prompt_tokens += pt
         completion_tokens += ct
         final_point = parse_point(reply)
@@ -534,9 +539,7 @@ def evaluate_sample(
             "Use the cyan 0..1000 coordinate grid lines and yellow axis labels "
             "to locate its center. Return JSON {\"x\": <0..1000>, \"y\": <0..1000>}."
         )
-        reply1, pt1, ct1 = call_vision_model(
-            api_key, base_url, model, gridded, stage1_prompt, reasoning_effort
-        )
+        reply1, pt1, ct1 = request_model(gridded, stage1_prompt)
         prompt_tokens += pt1
         completion_tokens += ct1
         coarse_point = parse_point(reply1)
@@ -553,9 +556,7 @@ def evaluate_sample(
                 "the exact center of the target element. "
                 "Return JSON {\"x\": <0..1000>, \"y\": <0..1000>}."
             )
-            reply2, pt2, ct2 = call_vision_model(
-                api_key, base_url, model, zoomed_grid, stage2_prompt, reasoning_effort
-            )
+            reply2, pt2, ct2 = request_model(zoomed_grid, stage2_prompt)
             prompt_tokens += pt2
             completion_tokens += ct2
             refined = parse_point(reply2)
@@ -566,9 +567,7 @@ def evaluate_sample(
             f"Target UI element: {instruction}\n"
             "Return JSON {\"x\": <0..1000>, \"y\": <0..1000>} for its exact center."
         )
-        reply1, pt1, ct1 = call_vision_model(
-            api_key, base_url, model, image, stage1_prompt, reasoning_effort
-        )
+        reply1, pt1, ct1 = request_model(image, stage1_prompt)
         prompt_tokens += pt1
         completion_tokens += ct1
         coarse_point = parse_point(reply1)
@@ -583,9 +582,7 @@ def evaluate_sample(
                 "Return JSON {\"x\": <0..1000>, \"y\": <0..1000>} for the exact center "
                 "of the target element inside THIS zoomed crop."
             )
-            reply2, pt2, ct2 = call_vision_model(
-                api_key, base_url, model, zoomed, stage2_prompt, reasoning_effort
-            )
+            reply2, pt2, ct2 = request_model(zoomed, stage2_prompt)
             prompt_tokens += pt2
             completion_tokens += ct2
             refined = parse_point(reply2)
@@ -596,9 +593,7 @@ def evaluate_sample(
             f"Target UI element: {instruction}\n"
             "Return JSON {\"x\": <0..1000>, \"y\": <0..1000>} for its exact center."
         )
-        reply1, pt1, ct1 = call_vision_model(
-            api_key, base_url, model, image, stage1_prompt, reasoning_effort
-        )
+        reply1, pt1, ct1 = request_model(image, stage1_prompt)
         prompt_tokens += pt1
         completion_tokens += ct1
         coarse_point = parse_point(reply1)
@@ -616,9 +611,7 @@ def evaluate_sample(
                 "If it IS visible, return JSON {\"found\": true, \"x\": <0..1000>, \"y\": <0..1000>} for its center in THIS crop. "
                 "If it is NOT visible here, return JSON {\"found\": false}."
             )
-            reply2, pt2, ct2 = call_vision_model(
-                api_key, base_url, model, zoomed, stage2_prompt, reasoning_effort
-            )
+            reply2, pt2, ct2 = request_model(zoomed, stage2_prompt)
             prompt_tokens += pt2
             completion_tokens += ct2
             if '"found": false' in reply2.lower() or '"found":false' in reply2.lower():
@@ -630,9 +623,7 @@ def evaluate_sample(
                         "Search the rest of the screenshot carefully (especially opposite toolbars: top vs bottom, left vs right) "
                         "and return JSON {\"x\": <0..1000>, \"y\": <0..1000>}."
                     )
-                    reply_re, ptr, ctr = call_vision_model(
-                        api_key, base_url, model, image, re_prompt, reasoning_effort
-                    )
+                    reply_re, ptr, ctr = request_model(image, re_prompt)
                     prompt_tokens += ptr
                     completion_tokens += ctr
                     coarse_point = parse_point(reply_re)
@@ -649,9 +640,7 @@ def evaluate_sample(
             "Return ONLY a JSON object with the tight bounding box on a 0..1000 normalized scale: "
             "{\"bbox\": [x1, y1, x2, y2]}."
         )
-        reply1, pt1, ct1 = call_vision_model(
-            api_key, base_url, model, image, stage1_prompt, reasoning_effort
-        )
+        reply1, pt1, ct1 = request_model(image, stage1_prompt)
         prompt_tokens += pt1
         completion_tokens += ct1
         coarse_point, coarse_box = parse_bbox_or_point(reply1)
@@ -671,9 +660,7 @@ def evaluate_sample(
                 "Return ONLY a JSON object with the tight bounding box inside THIS zoomed crop "
                 "on a 0..1000 normalized scale: {\"bbox\": [x1, y1, x2, y2]}."
             )
-            reply2, pt2, ct2 = call_vision_model(
-                api_key, base_url, model, zoomed, stage2_prompt, reasoning_effort
-            )
+            reply2, pt2, ct2 = request_model(zoomed, stage2_prompt)
             prompt_tokens += pt2
             completion_tokens += ct2
             refined, _ = parse_bbox_or_point(reply2)
@@ -682,7 +669,7 @@ def evaluate_sample(
     elif mode == "tiles-local":
         def request(im: Image.Image, prompt: str) -> str:
             nonlocal prompt_tokens, completion_tokens
-            reply, pt, ct = call_vision_model(api_key, base_url, model, im, prompt, reasoning_effort)
+            reply, pt, ct = request_model(im, prompt)
             prompt_tokens += pt
             completion_tokens += ct
             return reply
@@ -780,6 +767,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--crop-frac", type=float, default=0.36)
     parser.add_argument("--reasoning-effort", default="none")
+    parser.add_argument("--seed", type=int)
     parser.add_argument("--cache-dir", default=".artifacts/screenspot_cache")
     parser.add_argument("--out", default="")
     args = parser.parse_args(argv)
@@ -813,6 +801,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.crop_frac,
                 cache_dir,
                 args.reasoning_effort,
+                args.seed,
             ): sample
             for sample in samples
         }
@@ -821,6 +810,8 @@ def main(argv: list[str] | None = None) -> int:
 
     results.sort(key=lambda r: r["row_idx"])
     summary = summarize_results(results, args.mode, args.model, args.source, benchmark_name)
+    if args.seed is not None:
+        summary["seed"] = args.seed
     if args.out:
         out_path = Path(args.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)

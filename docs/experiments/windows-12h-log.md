@@ -75,3 +75,19 @@ python scripts/screenspot_eval.py --dataset screenspot-pro --source windows --li
 | 100 | 100 | 81/100 | 27/39 (69.23%) | 54/61 | 7,813.9 ms |
 
 **Verification and decision:** Kept as an evaluator correctness fix, not an accuracy win. The new test distinguishes explicit zero from an unparseable response. Four held-out rows had no final prediction. These are independent live runs; the measured deltas cannot be attributed solely to the parser change, and the historical tables remain labeled as such. The corrected mode still misses the development target and trails the held-out single-crop control. No Rust port.
+
+## Track 1 — Seeded control repeatability
+
+**Hypothesis and sources:** [Fireworks sampling parameters and repeatability protocol](../research/screenspot-pro-repeatability.md). Compare the existing zero-temperature protocol with adding a fixed seed. A live image request accepted the additional seed; this does not imply determinism.
+
+```text
+python scripts/screenspot_eval.py --dataset screenspot-pro --source windows --limit 100 --offset 0 --mode zoom_raw --model accounts/fireworks/models/qwen4-max --reasoning-effort none --crop-frac 0.26 --workers 6 --seed 42 --out .artifacts/12h/pro-noise-RUN.json
+```
+
+| Repeat | Overall | Icon | Text | Median latency |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 85/100 | 30/43 | 55/57 | 4,021.6 ms |
+| 2 | 84/100 | 28/43 | 56/57 | 3,952.3 ms |
+| 3 | 82/100 | 27/43 | 55/57 | 4,114.9 ms |
+
+**Verification and decision:** Overall and icon both spanned three hits; sample standard deviation was 1.53 hits for each. A 1–3 hit change is not enough to retain a candidate. Keep the optional seed control for reproducibility, not as an accuracy claim. The next candidate must beat the control by more than the measured variation on both disjoint splits.

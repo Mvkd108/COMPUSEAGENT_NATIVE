@@ -1,0 +1,5 @@
+# ScreenSpot-Pro repeatability
+
+Does sending a fixed seed eliminate enough of the variation to distinguish a grounding improvement from a change in replies? The [Fireworks Chat Completions API reference](https://docs.fireworks.ai/api-reference/post-chatcompletions), accessed December 2026, documents both temperature and a random seed for deterministic sampling. The evaluator already sent temperature 0. A synthetic image request to `accounts/fireworks/models/qwen4-max` accepted temperature 0 and seed 42 (HTTP 200). This verifies acceptance, not a determinism guarantee.
+
+The three seeded repeats of the same 100-row single-crop control still spanned three hits in overall accuracy and three hits in icon accuracy. This is an empirical range, not a bound on future runs. Use fixed temperature and seed on both sides of comparisons, and require an improvement strictly larger than the observed control range on both development and holdout. Measure a separate repeated control on the holdout before declaring a winner there; use the larger of the two ranges as the threshold for each metric. Three runs are too few to justify a formal significance claim.
