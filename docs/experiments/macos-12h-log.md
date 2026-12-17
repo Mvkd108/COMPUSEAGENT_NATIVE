@@ -208,3 +208,9 @@ Use the same benchmark sources and Fireworks model as iteration 5. Run `python s
 Grid changed six misses to hits and four hits to misses on v2 (two-sided exact McNemar p=0.754), with a 144 ms p50 cost. Pro traded five gains for 13 losses (p=0.096); its latency improvement did not offset the lower accuracy. Modes ran sequentially rather than randomized, so latency is descriptive. Do not adopt the grid in the product.
 
 **Milestone commit.** `Record expanded macOS ScreenSpot baselines`.
+
+## macOS quick-start documentation
+
+Document the release checksum path and source-build prerequisites, terminal permission attribution, Keychain authorization, the actual drawer and voice shortcuts, and the distinction between the local voice transcript and a provider-backed screen question. Cross-checked the instructions against `scripts/install.sh`, the universal release workflow, and the tray menu. The existing local installer fixture contains both architectures; no new release was published.
+
+**Milestone commit.** `Document macOS setup and companion shortcuts`.
