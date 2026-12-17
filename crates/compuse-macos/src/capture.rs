@@ -255,6 +255,7 @@ pub fn capture_window(
     ]
     .into_iter()
     .any(|word| image_name.contains(word) || lower_title.contains(word))
+        || compuse_agent::is_payment_card_field(&title)
         || !backend.snapshot().is_ok_and(|snap| {
             !snap.elements.is_empty() && !snap.elements.iter().any(|el| el.is_password)
         })

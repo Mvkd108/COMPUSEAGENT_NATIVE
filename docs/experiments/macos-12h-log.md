@@ -185,3 +185,7 @@ Payment and credential cues remain protected for interactive controls, including
 Whisper now selects automatic language detection from the loaded model's multilingual capability, not its filename. For English-only models it retains the existing English default. `whisper-rs` 0.16.0 accepts a null language to detect then transcribe; its underlying `detect_language` flag returns after detection instead.
 
 The live BlackHole fixture matched synthesized French with tiny in **340.44 ms** and English with tiny.en in **216.63 ms** (cold load and recognition, excluding capture).
+
+## Fail closed on payment summaries
+
+Apply payment cues independent of AX role. Standalone expiry wording is not a cue. The Apple AX value documentation distinguishes an element's value from its label; titleless static text can carry the entire label in AXValue, so inspect that text locally and omit it when it identifies payment. If a window has a sensitive element, skip the entire Job Watch poll and refuse visual capture. Chrome can echo the same text through a separately mapped Edit element, so skipping only the marked element would leave a second matching route.

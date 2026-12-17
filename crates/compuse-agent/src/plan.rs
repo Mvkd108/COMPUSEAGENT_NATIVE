@@ -459,21 +459,30 @@ fn validate_action(
     })
 }
 
-const PAYMENT_CARD_FIELDS: [&str; 9] = [
-    "card number",
-    "credit card",
-    "debit card",
-    "cvc",
-    "cvv",
-    "security code",
-    "expiry",
-    "expiration date",
-    "cardholder",
-];
-
 pub fn is_payment_card_field(name: &str) -> bool {
     let lower = name.to_lowercase();
-    PAYMENT_CARD_FIELDS.iter().any(|cue| lower.contains(cue))
+    let mut words = lower
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|word| !word.is_empty());
+    let mut previous = "";
+    words.any(|word| {
+        let cue = matches!(
+            word,
+            "card"
+                | "credit"
+                | "debit"
+                | "cvv"
+                | "cvc"
+                | "cardholder"
+                | "billing"
+                | "payment"
+                | "visa"
+                | "mastercard"
+                | "amex"
+        ) || (previous == "security" && word == "code");
+        previous = word;
+        cue
+    })
 }
 
 const MAX_URL_BYTES: usize = 2048;

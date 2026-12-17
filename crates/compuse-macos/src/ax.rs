@@ -249,10 +249,9 @@ fn is_sensitive_field<'a>(
     labels: impl IntoIterator<Item = &'a str>,
 ) -> bool {
     is_secure_text(role, subrole)
-        || (may_be_interactive(role)
-            && labels
-                .into_iter()
-                .any(|label| is_payment_card_field(label) || is_credential_label(label)))
+        || labels.into_iter().any(|label| {
+            is_payment_card_field(label) || (may_be_interactive(role) && is_credential_label(label))
+        })
 }
 
 fn is_sensitive(element: &AXUIElement) -> bool {
@@ -264,13 +263,9 @@ fn is_sensitive(element: &AXUIElement) -> bool {
         .ok()
         .and_then(|value| as_string(&value));
     let labels = [attribute::TITLE, attribute::DESCRIPTION].map(|name| {
-        may_be_interactive(&role)
-            .then(|| {
-                copy_attribute(element, name)
-                    .ok()
-                    .and_then(|value| as_string(&value))
-            })
-            .flatten()
+        copy_attribute(element, name)
+            .ok()
+            .and_then(|value| as_string(&value))
     });
     is_sensitive_field(
         &role,
@@ -431,6 +426,21 @@ impl MacBackend {
                     .and_then(|value| as_string(&value))
             })
             .collect()
+    }
+
+    pub fn watch_matches(&mut self, folded: &str) -> bool {
+        let matches = |text: &str| text.to_lowercase().contains(folded);
+        self.snapshot().is_ok_and(|snapshot| {
+            !snapshot.elements.is_empty()
+                && !snapshot.elements.iter().any(|element| element.is_password)
+                && (self
+                    .window_titles()
+                    .iter()
+                    .any(|title| !is_payment_card_field(title) && matches(title))
+                    || snapshot.elements.iter().any(|element| {
+                        matches(&element.name) || element.value.as_deref().is_some_and(matches)
+                    }))
+        })
     }
 
     pub(crate) fn capture_bounds(&self) -> Option<CGRect> {
@@ -657,6 +667,9 @@ impl Backend for MacBackend {
                 .then(|| copy_attribute(&element, attribute::VALUE).ok())
                 .flatten();
             let text_value = value.as_deref().and_then(as_string);
+            let payment_text = is_read_only_label(&role)
+                && text_value.as_deref().is_some_and(is_payment_card_field);
+            let sensitive = sensitive || payment_text;
             let number = value
                 .as_deref()
                 .and_then(|value| value.downcast_ref::<CFNumber>())
@@ -673,7 +686,11 @@ impl Backend for MacBackend {
                 handle,
                 depth,
                 role: mapping::role_for(&role),
-                name: if password { String::new() } else { label },
+                name: if password || payment_text {
+                    String::new()
+                } else {
+                    label
+                },
                 value: snapshot_text_value(&role, sensitive, text_value),
                 is_password: sensitive,
                 states: ElementStates {
@@ -886,7 +903,7 @@ mod tests {
     }
 
     #[test]
-    fn sensitive_label_cues_exempt_read_only_labels_not_interactive_controls() {
+    fn payment_context_applies_to_every_role_without_flagging_plain_expiry_labels() {
         let label = "License expiration date";
         let sensitive = is_sensitive_field("AXStaticText", None, [label]);
         assert!(!sensitive);
@@ -904,7 +921,8 @@ mod tests {
             "AXRadioGroup",
             "AXIncrementor",
         ] {
-            assert!(is_sensitive_field(role, None, [label]));
+            assert!(!is_sensitive_field(role, None, [label]));
+            assert!(is_sensitive_field(role, None, ["Card expiration date"]));
             assert!(is_sensitive_field(role, None, ["Account PIN"]));
         }
         assert!(is_sensitive_field(
@@ -913,6 +931,7 @@ mod tests {
             []
         ));
         assert!(is_sensitive_field("AXSecureTextField", None, []));
+        assert!(is_sensitive_field("AXStaticText", None, ["Visa •••• 4242"]));
     }
 
     #[test]
@@ -960,6 +979,33 @@ mod tests {
                 .then_some(())
         });
         crate::capture::capture_window(&mut backend, Some(400), None).unwrap();
+        assert!(backend.watch_matches("license expiration date"));
+    }
+
+    #[test]
+    #[ignore = "requires local GUI, Google Chrome, and Accessibility permission"]
+    fn visual_capture_and_watch_refuse_a_static_card_summary() {
+        let mut backend = chrome_fixture(
+            "<title>Compuse visual fixture</title><p>Card number 4111 1111 1111 1111</p><p>Visa •••• 4242</p>",
+        );
+        wait_for(|| {
+            backend
+                .snapshot()
+                .ok()?
+                .elements
+                .iter()
+                .any(|element| element.role == compuse_agent::Role::Text && element.is_password)
+                .then_some(())
+        });
+        assert!(!backend.watch_matches("4111"));
+        assert!(!backend.watch_matches("4242"));
+        assert!(!backend.watch_matches("compuse visual fixture"));
+        assert_eq!(
+            crate::capture::capture_window(&mut backend, Some(400), None)
+                .err()
+                .map(|error| error.kind()),
+            Some(std::io::ErrorKind::PermissionDenied)
+        );
     }
 
     #[test]

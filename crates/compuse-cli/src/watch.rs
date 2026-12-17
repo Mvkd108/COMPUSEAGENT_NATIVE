@@ -939,25 +939,15 @@ pub fn run_tray_daemon() -> Result<(), String> {
 
 #[cfg(target_os = "macos")]
 fn mac_job_watch(needle: &str, timeout: Duration, poll: Duration) -> Result<String, String> {
-    use compuse_agent::Backend;
-
     if needle.is_empty() {
         return Err("Enter text after watch:.".to_owned());
     }
     let mut backend = compuse_macos::MacBackend::attach_frontmost()
         .map_err(|error| format!("Cannot watch the front app: {error}"))?;
     let folded = needle.to_lowercase();
-    let matches = |text: &str| text.to_lowercase().contains(&folded);
     let deadline = Instant::now() + timeout;
     loop {
-        if backend.window_titles().iter().any(|title| matches(title))
-            || backend.snapshot().is_ok_and(|snapshot| {
-                snapshot.elements.iter().any(|element| {
-                    !element.is_password
-                        && (matches(&element.name) || element.value.as_deref().is_some_and(matches))
-                })
-            })
-        {
+        if backend.watch_matches(&folded) {
             return Ok(format!("Detected \"{needle}\"!"));
         }
         let remaining = deadline.saturating_duration_since(Instant::now());

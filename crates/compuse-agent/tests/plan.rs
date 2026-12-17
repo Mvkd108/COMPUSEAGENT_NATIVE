@@ -177,6 +177,26 @@ fn payment_card_fields_reject_writes_but_allow_focus() {
 }
 
 #[test]
+fn expiry_requires_payment_context() {
+    for label in [
+        "License expiration date",
+        "Subscription expiry",
+        "Expiration",
+    ] {
+        assert!(!compuse_agent::is_payment_card_field(label));
+    }
+    for label in [
+        "Card expiry",
+        "Billing expiration date",
+        "Debit expiry",
+        "Security code",
+        "Visa •••• 4242",
+    ] {
+        assert!(compuse_agent::is_payment_card_field(label));
+    }
+}
+
+#[test]
 fn hybrid_vision_coordinates_and_allowlisted_app_switch_validate_strictly() {
     let raw = FakeApp::new().snapshot().unwrap();
     let snap = Snapshot::build(SnapshotId(1), raw, ObservationBudget::default());
