@@ -67,3 +67,5 @@ Calculator independently verified AX invoke, Quartz key, and Quartz click throug
 **Live.** Five synthetic Control+Option+Space presses opened the dark drawer while Calculator stayed frontmost. Key-down posting to on-screen window detection took 23.53–69.09 ms (p50 47.18 ms). The screenshot also showed the input focused without activating Compuse. This milestone covers the drawer only; voice, job watching and login handoff are not implemented here.
 
 **Milestone commit.** `Use a dark appearance for the macOS companion drawer`.
+
+**Voice follow-up.** The existing live fixture reported `say stop and reap ms: 0.08` after confirming the child was still running. This measures the existing stop primitive, not voice-start barge-in or audible latency. Apple on-device speech, the native audio tap, CPAL, and Whisper license constraints are recorded in the [desktop research note](../research/macos-desktop-parity.md); no voice-start workflow or STT latency was qualified.

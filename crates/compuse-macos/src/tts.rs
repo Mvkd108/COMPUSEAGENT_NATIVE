@@ -69,7 +69,12 @@ mod tests {
             let mut speech = SPEECH.lock().unwrap();
             assert!(speech.as_mut().unwrap().try_wait().unwrap().is_none());
         }
+        let start = std::time::Instant::now();
         stop_speaking().unwrap();
+        println!(
+            "say stop and reap ms: {:.2}",
+            start.elapsed().as_secs_f64() * 1000.0
+        );
         assert!(SPEECH.lock().unwrap().is_none());
     }
 }
