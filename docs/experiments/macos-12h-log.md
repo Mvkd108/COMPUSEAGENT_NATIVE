@@ -267,3 +267,20 @@ Recognize single-letter month/year placeholders and split card expiry labels, re
 Review follow-up: a day component distinguishes full dates from month/year placeholders; only explicit expiry language can make a full date an expiry field. Billing and payment alone do not establish expiry for date formats. The live Chrome fixture allows `Billing Date (M/D/Y)` and withholds `Exp. M/D/Y`.
 
 Review follow-up: recognize expiry phrases such as `Valid Until (DD/MM/YYYY)` on inputs, including gift cards. Whole-token matching preserves ordinary billing dates, and the existing qualifier rule keeps a passport validity date non-sensitive. The live Chrome fixture verifies that a bare `Valid Until (DD/MM/YYYY)` input is withheld from capture and Job Watch.
+
+## App-switch request alternatives
+
+Three interleaved VS Code → Finder trials per request. Measure the time until the request returns and separately until the Process Manager reports the target PID. This isolated request probe is not the full backend fixture.
+
+| Method | Median request return | Median observed foreground | Foreground PID |
+|---|---:|---:|---:|
+| AppKit default | 1,012.49 ms | 1,028.20 ms | 3/3 |
+| `AXFrontmost=true` | 18.41 ms | 18.48 ms | 3/3 |
+| `AXRaise` | 15.95 ms | No change within 1,600 ms | 0/3 |
+| AppKit all windows | 1,016.00 ms | 1,031.08 ms | 3/3 |
+| AppKit ignoring other apps | 1,011.47 ms | 1,026.56 ms | 3/3 |
+| AppKit dispatched to worker | 0.02 ms to enqueue; 1,012.80 ms to return | 1,028.60 ms | 3/3 |
+
+The isolated AX request probe saw Finder foreground in all three runs; one immediate post-request snapshot did not meet its additional (>5 elements and foreground) assertion. A separate cooperating foreground AppKit fixture → Finder (not VS Code) verified 3/3 both ways: median foreground latency **29.02 ms** with the default request and **25.04 ms** with yield followed by cooperative activation. The CLI does not own the foreground source app, so the yield result is not an applicable alternative.
+
+Adopt the AX request only for app switches, with a 50 ms foreground check and the existing AppKit fallback. In the full native/Electron backend fixture all three switches verified Finder's foreground PID and AX identity and rejected stale handles. Previous full-path dispatch **1,025.25 / 1,018.75 / 1,027.44 ms** became **6.40 / 9.49 / 6.70 ms**; foreground plus AX total **1,095.33 / 1,096.80 / 1,106.30 ms** became **91.55 / 109.62 / 93.16 ms**. The three trials are not a population p95 and the fallback was not forced live.

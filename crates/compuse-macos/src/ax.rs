@@ -476,14 +476,33 @@ impl MacBackend {
         if !app.activateWithOptions(NSApplicationActivationOptions::empty()) {
             return Err(BackendError::Unavailable);
         }
-        let deadline = Instant::now() + Duration::from_millis(500);
+        self.wait_for_foreground(Duration::from_millis(500))
+            .then_some(())
+            .ok_or(BackendError::Unavailable)
+    }
+
+    fn wait_for_foreground(&self, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
         while frontmost_pid() != Some(self.pid) {
             if Instant::now() >= deadline {
-                return Err(BackendError::Unavailable);
+                return false;
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        Ok(())
+        true
+    }
+
+    fn activate_switch_target(&self) -> Result<(), BackendError> {
+        if !self.alive() {
+            return Err(BackendError::Unavailable);
+        }
+        if frontmost_pid() == Some(self.pid)
+            || (Self::set_bool(&self.application, "AXFrontmost", true).is_ok()
+                && self.wait_for_foreground(Duration::from_millis(50)))
+        {
+            return Ok(());
+        }
+        self.restore_foreground()
     }
 
     fn switch_application(&mut self, image_name: &str) -> Result<(), BackendError> {
@@ -502,7 +521,7 @@ impl MacBackend {
             return self.restore_foreground();
         }
         let mut next = Self::attach(pid).map_err(|_| BackendError::Unavailable)?;
-        next.restore_foreground()?;
+        next.activate_switch_target()?;
         next.registry = std::mem::take(&mut self.registry);
         next.registry.retain(&next.live);
         next.planned_window = self.planned_window.take();
