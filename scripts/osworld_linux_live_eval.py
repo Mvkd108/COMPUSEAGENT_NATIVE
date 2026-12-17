@@ -200,12 +200,12 @@ def main() -> None:
     args = parser.parse_args()
 
     agent = osworld.CompuseOSWorldAgent(model=args.model)
-    if agent.base_url.startswith("https://") and not agent.api_key:
-        raise SystemExit("Missing API key for remote OSWorld model endpoint")
 
     xvfb_proc, isolated_display = start_isolated_xvfb()
     iso_env = dict(os.environ)
     iso_env["DISPLAY"] = isolated_display
+    iso_env.pop("WAYLAND_DISPLAY", None)
+    iso_env["XDG_SESSION_TYPE"] = "x11"
 
     state: dict[str, dict] = {}
     pages = {t["id"]: t["html"] for t in TASKS}
@@ -254,6 +254,7 @@ def main() -> None:
                         "google-chrome",
                         f"--user-data-dir={profile_dir}",
                         "--disable-gpu",
+                        "--ozone-platform=x11",
                         "--no-first-run",
                         "--no-default-browser-check",
                         "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
@@ -266,6 +267,8 @@ def main() -> None:
                     stderr=subprocess.DEVNULL,
                 )
                 time.sleep(2.5)
+                if chrome.poll() is not None:
+                    raise SystemExit(f"Chrome exited prematurely with code {chrome.returncode} during {tid}")
                 t0 = time.monotonic()
                 steps_taken = 0
                 try:
