@@ -69,3 +69,19 @@ Calculator independently verified AX invoke, Quartz key, and Quartz click throug
 **Milestone commit.** `Use a dark appearance for the macOS companion drawer`.
 
 **Voice follow-up.** The existing live fixture reported `say stop and reap ms: 0.08` after confirming the child was still running. This measures the existing stop primitive, not voice-start barge-in or audible latency. Apple on-device speech, the native audio tap, CPAL, and Whisper license constraints are recorded in the [desktop research note](../research/macos-desktop-parity.md); no voice-start workflow or STT latency was qualified.
+
+## Iteration 5 — ScreenSpot macOS grounding
+
+**Question and sources.** Does adaptive native-resolution crop refinement improve macOS grounding enough to justify an extra model call? Used the [ScreenSpot-v2 data card](https://huggingface.co/datasets/HongxinLi/ScreenSpot_v2) and the [ScreenSpot-Pro data card](https://huggingface.co/datasets/likaixin/ScreenSpot-Pro). Pro declares MIT; the v2 card did not declare a license in its metadata. No dataset assets were added to the repo.
+
+**Method.** Ran `python scripts/screenspot_eval.py --dataset <dataset> --source macos --mode <raw|adaptive_zoom> --limit 30 --workers 2` against Fireworks `accounts/fireworks/models/deepseek-v4p1-flash`. Adaptive uses the harness's 0.36 crop fraction and a second call for small predicted boxes. Pro's second pair used `--offset 30`, holding out rows 30–59. Both modes parsed all rows in each pair. These are sample measurements, not full-split scores.
+
+| Dataset and rows | Raw hits | Adaptive hits | p50 raw → adaptive | Prompt tokens raw → adaptive |
+|---|---:|---:|---:|---:|
+| ScreenSpot-v2, first 30 macOS samples | 27/30 (90.00%) | 27/30 (90.00%) | 870.0 → 983.9 ms | 31,099 → 40,590 |
+| ScreenSpot-Pro, first 30 macOS samples | 12/30 (40.00%) | 16/30 (53.33%) | 1,866.5 → 2,544.5 ms | 32,779 → 63,221 |
+| ScreenSpot-Pro, next 30 macOS samples | 12/30 (40.00%) | 13/30 (43.33%) | 1,891.4 → 2,475.5 ms | 32,793 → 62,185 |
+
+**Decision.** The v2 modes traded one hit each. Pro had 10 gains and 5 losses across both paired samples (two-sided exact McNemar p=0.302); on holdout alone the gain was one hit at +584.1 ms p50 and about 90% more prompt tokens. The effect was not strong enough to justify a macOS default or product-code port. Retain existing capture and crop primitives without a new automatic refine route.
+
+**Milestone commit.** `Record ScreenSpot macOS grounding comparisons`.
