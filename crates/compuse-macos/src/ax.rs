@@ -61,9 +61,15 @@ pub(crate) fn copy_attribute(
     element: &AXUIElement,
     attribute: &str,
 ) -> Result<CFRetained<CFType>, i32> {
+    copy_named_attribute(element, &name(attribute))
+}
+
+fn copy_named_attribute(
+    element: &AXUIElement,
+    attribute: &CFString,
+) -> Result<CFRetained<CFType>, i32> {
     let mut value: *const CFType = std::ptr::null();
-    let status =
-        unsafe { element.copy_attribute_value(&name(attribute), NonNull::from(&mut value)) };
+    let status = unsafe { element.copy_attribute_value(attribute, NonNull::from(&mut value)) };
     if status.0 != error::SUCCESS {
         return Err(status.0);
     }
@@ -94,8 +100,7 @@ fn as_elements(value: &CFType) -> Vec<CFRetained<AXUIElement>> {
     };
     let typed: &CFArray<CFType> = unsafe { array.cast_unchecked() };
     typed
-        .to_vec()
-        .into_iter()
+        .iter()
         .filter_map(|item| item.downcast::<AXUIElement>().ok())
         .collect()
 }
@@ -351,6 +356,8 @@ pub struct MacBackend {
     passwords: HashMap<u64, bool>,
     batch: CFRetained<CFArray<CFString>>,
     window_batch: CFRetained<CFArray<CFString>>,
+    focused_window_attribute: CFRetained<CFString>,
+    value_attribute: CFRetained<CFString>,
     observed_window: Option<WindowTarget>,
     planned_window: Option<WindowTarget>,
 }
@@ -392,6 +399,8 @@ impl MacBackend {
             passwords: HashMap::new(),
             batch,
             window_batch: CFArray::from_retained_objects(&names),
+            focused_window_attribute: name(attribute::FOCUSED_WINDOW),
+            value_attribute: name(attribute::VALUE),
             observed_window: None,
             planned_window: None,
         })
@@ -406,7 +415,7 @@ impl MacBackend {
     }
 
     fn focused_window(&self) -> Option<CFRetained<AXUIElement>> {
-        copy_attribute(&self.application, attribute::FOCUSED_WINDOW)
+        copy_named_attribute(&self.application, &self.focused_window_attribute)
             .ok()?
             .downcast::<AXUIElement>()
             .ok()
@@ -684,7 +693,7 @@ impl Backend for MacBackend {
                     bounds,
                 });
             }
-            let role = attributes.role.clone().unwrap_or_default();
+            let role = attributes.role.unwrap_or_default();
             let subrole = attributes.subrole.as_deref();
             let password = is_secure_text(&role, subrole);
             let sensitive = is_sensitive_field(
@@ -698,7 +707,7 @@ impl Backend for MacBackend {
                 .flatten(),
             );
             let value = (!sensitive && mapping::holds_value(&role))
-                .then(|| copy_attribute(&element, attribute::VALUE).ok())
+                .then(|| copy_named_attribute(&element, &self.value_attribute).ok())
                 .flatten();
             let text_value = value.as_deref().and_then(as_string);
             let payment_text = is_read_only_label(&role)
@@ -714,9 +723,8 @@ impl Backend for MacBackend {
             let id = HandleRegistry::<CFRetained<AXUIElement>>::id(&handle).unwrap_or(0);
             let label = attributes
                 .title
-                .clone()
                 .filter(|title| !title.is_empty())
-                .or(attributes.description.clone())
+                .or(attributes.description)
                 .unwrap_or_default();
             elements.push(RawElement {
                 handle,
@@ -743,7 +751,7 @@ impl Backend for MacBackend {
                     attributes.expanded.is_some(),
                 ),
                 bounds: Bounds::default(),
-                automation_id: attributes.identifier.clone(),
+                automation_id: attributes.identifier,
             });
             passwords.insert(id, sensitive);
             live.insert(id, element);
@@ -1128,6 +1136,48 @@ mod tests {
                 Some(std::io::ErrorKind::PermissionDenied)
             );
         }
+    }
+
+    #[test]
+    #[ignore = "requires local Finder and Accessibility permission"]
+    fn finder_observe_latency_probe() {
+        open_fixture("Finder", Some("/Applications"));
+        let mut backend = attached_fixture("finder");
+        let reference = wait_for(|| {
+            let snapshot = backend.snapshot().ok()?;
+            (snapshot.elements.len() > 5).then_some(snapshot)
+        });
+        let shape = |snapshot: &RawSnapshot| {
+            snapshot
+                .elements
+                .iter()
+                .map(|element| {
+                    (
+                        element.depth,
+                        element.role,
+                        element.is_password,
+                        element.value.is_some(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let expected = shape(&reference);
+        let mut times = Vec::new();
+        for _ in 0..120 {
+            let start = Instant::now();
+            let snapshot = backend.snapshot().unwrap();
+            times.push(start.elapsed().as_secs_f64() * 1000.0);
+            assert_eq!(shape(&snapshot), expected);
+            assert_eq!(frontmost_pid(), Some(backend.pid()));
+        }
+        times.sort_by(f64::total_cmp);
+        println!(
+            "Finder nodes={} observe p50={:.2} p95={:.2} n={}",
+            expected.len(),
+            times[59],
+            times[113],
+            times.len()
+        );
     }
 
     #[test]

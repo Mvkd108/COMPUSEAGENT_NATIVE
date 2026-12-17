@@ -308,3 +308,16 @@ Use the barge-in RMS threshold with 150 ms minimum voiced audio, 600 ms trailing
 | Endpointing | 3,609.35 / 3,622.04 / 3,634.30 / 3,683.48 / 3,633.34 | 3,633.34 ms | 5/5 |
 
 Keep endpointing: **621.47 ms (14.6%)** lower median on this fixture. Unit tests cover leading silence, short noise, a sub-threshold pause duration, and the exact endpoint without shortening the recorder cap. No physical microphone or spontaneous speech was tested; longer pauses can end an utterance before the cap.
+
+## Finder observation: remove per-snapshot allocations
+
+Sampled the Finder-only live probe for two seconds; on the main snapshot stack, 1,126 of 1,200 samples were in the Mach wait beneath the batch AX call. Avoiding the calls by reducing tree coverage or batching sensitive values before classification is not safe. The candidate reuses the Core Foundation names for the focused window and value attributes, iterates AX child arrays without an intermediate vector, and moves owned metadata into the result without cloning it. Traversal and value-read guards are unchanged.
+
+Alternated isolated test binaries on the same Mac, 120 timed snapshots of Finder's Applications window per run, excluding the warm-up snapshot and fixture assertions. Each run checked foreground identity and stable role/depth/sensitivity/value-presence shape for all 186 nodes without logging labels or values.
+
+| Build | p50 by run (ms) | p95 by run (ms) | Median run p50 / p95 (ms) | Successful snapshots |
+|---|---|---|---|---:|
+| Baseline | 31.57 / 31.31 / 34.95 | 38.36 / 38.98 / 41.76 | 31.57 / 38.98 | 360/360 |
+| Candidate | 31.17 / 30.98 / 34.96 | 35.95 / 37.69 / 41.47 | 31.17 / 37.69 | 360/360 |
+
+Keep the candidate: p95 improved in each adjacent pair and median run p95 fell **1.29 ms (3.3%)**. Both builds were inside the 40 ms p50 / 120 ms p95 budget. This is a small local result with overlapping run ranges, not a cross-machine speedup claim. To repeat, run `cargo test -p compuse-macos --locked --lib finder_observe_latency_probe -- --ignored --nocapture --test-threads=1`.
