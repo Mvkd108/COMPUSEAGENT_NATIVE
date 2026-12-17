@@ -482,6 +482,50 @@ fn phrase(tokens: &[&str], phrase: &[&str]) -> bool {
     })
 }
 
+fn has_word(word: &str, choices: &[&str]) -> bool {
+    choices
+        .iter()
+        .any(|choice| word.eq_ignore_ascii_case(choice))
+}
+
+fn card_number_abbreviation(label: &str, tokens: &[&str]) -> bool {
+    tokens
+        .windows(2)
+        .any(|pair| pair[0].eq_ignore_ascii_case("card") && has_word(pair[1], &["no", "num"]))
+        || label.match_indices('#').any(|(index, _)| {
+            label[..index]
+                .rsplit(|ch: char| !ch.is_alphanumeric())
+                .find(|word| !word.is_empty())
+                .is_some_and(|word| word.eq_ignore_ascii_case("card"))
+        })
+}
+
+fn payment_expiry(tokens: &[&str], label: &str) -> bool {
+    let expiry_words = ["expiration", "expiry", "exp"];
+    let expiry = tokens.iter().any(|word| has_word(word, &expiry_words))
+        || label
+            .split(|ch: char| !ch.is_alphanumeric() && ch != '/')
+            .any(|word| word.eq_ignore_ascii_case("mm/yy"));
+    expiry
+        && (tokens.iter().all(|word| {
+            has_word(word, &expiry_words) || has_word(word, &["date", "mm", "yy", "month", "year"])
+        }) || tokens.iter().any(|word| {
+            has_word(
+                word,
+                &[
+                    "card",
+                    "credit",
+                    "debit",
+                    "billing",
+                    "payment",
+                    "visa",
+                    "mastercard",
+                    "amex",
+                ],
+            )
+        }))
+}
+
 pub fn is_credential_field(role: Role, label: &str) -> bool {
     if !value_input(role) {
         return false;
@@ -512,13 +556,9 @@ pub fn is_payment_card_field(role: Role, label: &str) -> bool {
         .any(|cue| phrase(&tokens, cue));
     if input {
         strict
-            || ["cardholder", "expiration", "expiry"]
-                .iter()
-                .any(|word| phrase(&tokens, &[word]))
-            || phrase(&tokens, &["exp", "date"])
-            || label
-                .split(|ch: char| !ch.is_ascii_alphabetic() && ch != '/')
-                .any(|word| word.eq_ignore_ascii_case("mm/yy"))
+            || phrase(&tokens, &["cardholder"])
+            || card_number_abbreviation(label, &tokens)
+            || payment_expiry(&tokens, label)
     } else {
         strict
             || phrase(&tokens, &["credit"])

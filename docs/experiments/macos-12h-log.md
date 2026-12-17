@@ -222,3 +222,5 @@ Replace role-blind keywords with the shared field classifier described in [ADR 0
 The native observation harness ran 20 snapshots per app. Relative to the median of the previous three runs of the focused-window batching build, p50/p95 in ms were: Calculator **5.71/8.38 → 6.81/8.54**, Finder **33.25/40.89 → 31.71/40.68**, TextEdit **5.50/8.86 → 5.34/7.99**, and VS Code **28.39/36.12 → 29.14/41.00**. This is one candidate run, not an interleaved comparison; it does not isolate the classifier's timing effect.
 
 **Milestone commit.** `Classify sensitive desktop fields by role and tokens`.
+
+Follow-up review: recognize card-number abbreviations on inputs. Treat expiry-only input labels as sensitive unless they contain a non-payment qualifier and no payment cue. The four live Chrome capture and watch fixtures passed, including withholding abbreviated card-number fields and allowing an editable license expiry field. Only local label matching changed; no AX requests were added.
