@@ -22,5 +22,12 @@ PR: https://github.com/Mvkd108/COMPUSEAGENT_NATIVE/pull/6
 ## Milestone 3 — Official Microsoft WindowsAgentArena (WAA) Run 1 (Baseline)
 - Infrastructure: Live Windows 11 Enterprise Evaluation VM booted under KVM (`ghcr.io/dockur/windows:latest`, 8 vCPU, 8 GB RAM) with official WAA `setup.ps1` + LibreOffice 24.2.5.2 + VS Code + Chrome + Edge + VLC + GIMP + Thunderbird + WAA Flask server (`main.py --port 5000` running headless under `conhost.exe --headless`).
 - Agent: `benchmarks/waa/compuse_agent.py` (`CompuseWaaAgent`, baseline v1) with Fireworks `accounts/fireworks/models/qwen4-max`.
-- Scope: 35 tasks across all 12 official WAA domains (`per_domain_cap=3`, `max_steps=12`, `a11y_backend=win32`).
-- Status: Running live; full per-domain breakdown and failure analysis will be appended upon completion.
+- Scope: 35 tasks across all 12 official WAA domains (`per_domain_cap=3`, `max_steps=12`).
+- Measured Result: **`10.9995 / 35` (31.43%)** — `file_explorer` 3/3 (100%), `settings` 2/3 (66.7%), `notepad` 1/2 (50%), `chrome` 1/3 (33.3%), `microsoft_paint` 1/3 (33.3%), `libreoffice_writer` 0.9995/3 (33.3%), `vs_code` 1/3 (33.3%), `clock` 1/3 (33.3%), `libreoffice_calc` 0/3, `msedge` 0/3, `vlc` 0/3, `windows_calc` 0/3.
+- Recorded in `benchmarks/waa/RESULTS.md`.
+
+## Milestone 4 — WAA Failure Analysis & `CompuseWaaAgent v2` Hill-Climbing
+- Root-cause diagnosis on all 24 Run 1 failures revealed `prune_a11y_tree` returned **0 elements** on WAA's `pywinauto` XML (`cp:screencoord` + `cp:size` split across two attributes), unsaved files before `DONE`, `max_steps=12` truncation, missing 2-stage zoom for tiny icons, and Chromium 159+ CDP `--user-data-dir` setup errors.
+- Upgraded `benchmarks/waa/compuse_agent.py` to `v2`: full WAA UIA XML parsing (verified 70+ live elements on Windows 11 VM), compound `click_type`, 2-stage 3x `zoom_click` with labeled coordinate reticle, 64-bit dHash stuck detection, 1-sentence `"thought"` reflection, and Save-Before-Done invariant.
+- Added unit tests in `scripts/tests/test_waa_agent.py` and verified all 5 gates green.
+- Next: Launch WAA Run 2 (`CompuseWaaAgent v2`, `a11y_backend=uia`, `max_steps=20`) on the exact same 35-task split to measure the hill-climbing delta, then scale to 50–154 official tasks.

@@ -67,6 +67,55 @@ class CompuseWaaAgentTests(unittest.TestCase):
         self.assertEqual(agent.history, [])
         self.assertEqual(agent.stuck_count, 0)
 
+    def test_prune_a11y_tree_supports_pywinauto_screencoord_and_size(self) -> None:
+        xml = (
+            '<desktop xmlns:st="uri:deskat:state.at-spi.gnome.org" '
+            'xmlns:cp="uri:deskat:component.at-spi.gnome.org">'
+            '<button name="Start Timer" st:enabled="true" st:visible="true" '
+            'cp:screencoord="(600, 400)" cp:size="(80, 40)" />'
+            '<button name="Invisible" st:enabled="true" st:visible="false" '
+            'cp:screencoord="(100, 100)" cp:size="(80, 40)" />'
+            '</desktop>'
+        )
+        lines = waa.prune_a11y_tree(xml, 1280, 800)
+        self.assertEqual(len(lines), 1)
+        self.assertIn('button "Start Timer" center=(500,525)', lines[0])
+
+    def test_click_type_and_zoom_click(self) -> None:
+        cmds = waa.action_json_to_pyautogui(
+            {"action": "click_type", "x": 500, "y": 500, "text": "hello", "clear": True, "enter": True},
+            1000,
+            1000,
+        )
+        self.assertEqual(
+            cmds,
+            [
+                "pyautogui.click(500, 500)",
+                "pyautogui.hotkey('ctrl', 'a')",
+                "pyautogui.press('backspace')",
+                "pyautogui.write('hello', interval=0.02)",
+                "pyautogui.press('enter')",
+            ],
+        )
+
+        buf = io.BytesIO()
+        Image.new("RGB", (1280, 800), (40, 40, 40)).save(buf, format="PNG")
+        png = buf.getvalue()
+        calls: list[str] = []
+
+        class ZoomStub(waa.CompuseWaaAgent):
+            def _call_model(self, user_text: str, image_data_url: str) -> str:
+                calls.append(user_text)
+                if len(calls) == 1:
+                    return '{"thought": "tiny icon", "action": "zoom_click", "x": 200, "y": 100}'
+                return '{"action": "click", "x": 205, "y": 102}'
+
+        agent = ZoomStub(api_key="test")
+        _, actions = agent.predict("click icon", {"screenshot": png})
+        self.assertEqual(len(calls), 2)
+        self.assertIn("3x zoomed crop", calls[1])
+        self.assertEqual(actions, ["pyautogui.click(262, 82)"])
+
 
 if __name__ == "__main__":
     unittest.main()
