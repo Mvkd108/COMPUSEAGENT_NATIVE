@@ -365,3 +365,16 @@ The existing drag already posts a single pressed move (`LeftMouseDragged`) betwe
 | Finder icon drop | 103.63 ms, 20/20 | No comparable p95; five verified before the next icon lookup timed out |
 
 The two Chrome failures were timeouts waiting for the trusted pad effect, so those trials did not exercise the range slider. Finder dropped a filesystem alias into the fixture folder rather than moving the source; the corrected fixture checked the created entry, with the initial artifact independently identified as a macOS alias. It does not qualify Finder file moves. Rejected the candidate because the pad did not verify 20/20, regardless of successful-only latency; retained both 20 ms drag waits and shipped no dispatch change.
+
+## In-memory capture: reject batched window metadata
+
+Capture has no standalone budget in `docs/performance.md`; this probe measures the window-capture portion of the visual path. The baseline sample found 747 caller frames waiting for the capture result and 300 in the accessibility snapshot check. The prototype batched the fresh title, position and size reads up front and after capture, kept the full sensitive-content check and window-scoped ScreenCaptureKit request, and compared AX window identity across those stages. Do not skip the security snapshot or replace window capture with a display crop.
+
+Four paired runs of 40 timed Calculator PNGs each after a warm-up capture, with the same VM and 400 px width cap. All captures had valid PNG signatures and the same dimensions and dHash as their run's warm-up frame.
+
+| Build | Run p50s (ms) | Run p95s (ms) | Median run p50 / p95 (ms) | Verified |
+|---|---|---|---|---:|
+| Current | 35.58 / 33.82 / 34.14 / 34.53 | 44.30 / 38.75 / 39.81 / 40.29 | 34.34 / 40.05 | 160/160 |
+| Batched metadata | 34.27 / 35.76 / 36.28 / 34.21 | 41.29 / 41.71 / 46.15 / 43.82 | 35.02 / 42.77 | 160/160 |
+
+Reject the prototype; no capture behavior change. This is warm repeated capture, not a comparison to prior one-shot measurements. Repeat with Calculator frontmost and `cargo test -p compuse-macos --locked --lib calculator_capture_latency_probe -- --ignored --nocapture`.

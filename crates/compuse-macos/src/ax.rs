@@ -1576,6 +1576,31 @@ slider.oninput = e => { if (e.isTrusted) document.getElementById('rangeResult').
 
     #[test]
     #[ignore = "requires a focused Calculator and Screen Recording permission"]
+    fn calculator_capture_latency_probe() {
+        let mut backend = calculator();
+        assert!(crate::capture::request_access());
+        let reference = crate::capture::capture_window(&mut backend, Some(400), None).unwrap();
+        let mut times = Vec::new();
+        for _ in 0..40 {
+            let start = Instant::now();
+            let frame = crate::capture::capture_window(&mut backend, Some(400), None).unwrap();
+            times.push(start.elapsed().as_secs_f64() * 1000.0);
+            assert_eq!(
+                (frame.width, frame.height, frame.dhash),
+                (reference.width, reference.height, reference.dhash)
+            );
+            assert!(frame.png_bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+        }
+        times.sort_by(f64::total_cmp);
+        println!(
+            "Calculator capture_ms: p50={:.2} p95={:.2} verified=40/40",
+            (times[19] + times[20]) / 2.0,
+            times[37]
+        );
+    }
+
+    #[test]
+    #[ignore = "requires a focused Calculator and Screen Recording permission"]
     fn calculator_capture_png_and_native_crop() {
         let mut backend = calculator();
         assert!(
