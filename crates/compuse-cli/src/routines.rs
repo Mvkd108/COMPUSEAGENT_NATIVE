@@ -44,6 +44,13 @@ pub fn run(arguments: &Arguments) -> Result<(), String> {
                 .ok_or("usage: compuse routines export <file.json>")?;
             export_pack(&path, Path::new(out))
         }
+        Some("export-jsonl") => {
+            let out = arguments
+                .positional
+                .get(1)
+                .ok_or("usage: compuse routines export-jsonl <file.jsonl>")?;
+            export_training_jsonl(&path, Path::new(out))
+        }
         Some("import") => {
             let src = arguments
                 .positional
@@ -52,7 +59,7 @@ pub fn run(arguments: &Arguments) -> Result<(), String> {
             import_pack(&path, Path::new(src))
         }
         Some(other) => Err(format!(
-            "unknown routines subcommand {other}; use list, discover, export, or import"
+            "unknown routines subcommand {other}; use list, discover, export, export-jsonl, or import"
         )),
     }
 }
@@ -106,6 +113,45 @@ fn export_pack(memory: &Path, out: &Path) -> Result<(), String> {
     println!(
         "Exported {} redacted routine(s) to {}",
         clean.len(),
+        out.display()
+    );
+    Ok(())
+}
+
+fn export_training_jsonl(memory: &Path, out: &Path) -> Result<(), String> {
+    let book = storage::load_recipes(memory).map_err(|error| error.to_string())?;
+    let mut lines = Vec::new();
+    for recipe in book.recipes() {
+        let clean = sanitize_recipe(recipe);
+        let record = serde_json::json!({
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "You are Compuse-Tiny, a Windows desktop computer-use planner. Emit strict JSON action steps."
+                },
+                {
+                    "role": "user",
+                    "content": format!("app: {}\ntask: {}", clean.application, clean.task)
+                },
+                {
+                    "role": "assistant",
+                    "content": serde_json::to_string(&clean.steps).map_err(|error| error.to_string())?
+                }
+            ],
+            "application": clean.application,
+            "verified_successes": clean.successes,
+        });
+        lines.push(serde_json::to_string(&record).map_err(|error| error.to_string())?);
+    }
+    let body = if lines.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n", lines.join("\n"))
+    };
+    std::fs::write(out, body).map_err(|error| error.to_string())?;
+    println!(
+        "Exported {} redacted training example(s) to {}",
+        lines.len(),
         out.display()
     );
     Ok(())

@@ -3,12 +3,15 @@ use compuse_anthropic::{AnthropicConfig, AnthropicPlanner, Effort};
 use compuse_openai::{OpenAiCompatibleConfig, OpenAiCompatiblePlanner};
 
 use crate::args::Arguments;
+use crate::cli_planner::{CliBrain, CliSubprocessPlanner};
 
-pub const PROVIDERS: [&str; 6] = [
+pub const PROVIDERS: [&str; 8] = [
     "anthropic",
     "openai",
     "deepseek",
     "fireworks",
+    "claude-cli",
+    "codex-cli",
     "ollama",
     "vllm",
 ];
@@ -170,6 +173,30 @@ fn build_one(
                 config.base_url = url;
             }
             Ok(openai(config))
+        }
+        "claude-cli" => {
+            let label = match &model {
+                Some(m) => format!("{}:{m}", CliBrain::Claude.label()),
+                None => CliBrain::Claude.label().to_owned(),
+            };
+            Ok(ProviderChoice {
+                label,
+                build: Box::new(move || {
+                    Box::new(CliSubprocessPlanner::new(CliBrain::Claude, model.clone()))
+                }),
+            })
+        }
+        "codex-cli" => {
+            let label = match &model {
+                Some(m) => format!("{}:{m}", CliBrain::Codex.label()),
+                None => CliBrain::Codex.label().to_owned(),
+            };
+            Ok(ProviderChoice {
+                label,
+                build: Box::new(move || {
+                    Box::new(CliSubprocessPlanner::new(CliBrain::Codex, model.clone()))
+                }),
+            })
         }
         "ollama" => {
             let model =

@@ -1,4 +1,5 @@
 mod args;
+mod cli_planner;
 mod companion;
 mod config;
 mod mcp_server;
