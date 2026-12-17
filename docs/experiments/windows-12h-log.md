@@ -153,3 +153,9 @@ python scripts/screenspot_eval.py --dataset screenspot-v2 --source windows --lim
 **Hypothesis and sources:** Revisit the 1280 px cap now that the [native point prompt](../research/local-vlm-coordinate-formats.md) produces parseable replies. A smaller image could reduce latency, but it might also lose text or icon detail. Repeat the 2560 px raw control before comparing.
 
 **Verification and decision:** On the same 159 rows with seed 42 and one worker, the initial 2560 px run delivered 137 hits at 1,567.5 ms median, the repeat delivered 138 at 1,574.3 ms, and 1280 px delivered 138 at 1,599.9 ms. Both follow-up runs parsed 157 replies and hit 51/63 icons and 87/96 text. Do not change the default: the lower cap matched repeat accuracy but was not faster. Outputs: `.artifacts/12h/qwen-point-159-raw-2560-repeat.json` and `.artifacts/12h/qwen-point-159-raw-1280-trial.json`.
+
+## Track 2 — Live UIA-first local grounding
+
+**Hypothesis and sources:** Prefer a unique exact match in live UIA and use native Qwen points otherwise. [Live fixture research](../research/windows-local-hybrid.md) explains why ScreenSpot-v2 cannot measure UIA, documents the WinForms fixture, and gives the reproduction command.
+
+**Verification and decision:** UIA alone hit 18/36, while vision-only and the hybrid both hit 36/36. The hybrid used 18 model calls instead of 36 and its median selection time was 960.9 ms versus 1,981.7 ms, excluding observation. Keep this as a benchmark fixture, not as an end-to-end task result or product default.
