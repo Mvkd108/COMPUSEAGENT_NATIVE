@@ -140,7 +140,7 @@ def main():
     parser.add_argument("--control", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--model", default="qwen3-vl:4b-instruct")
-    parser.add_argument("--rotations", type=int, choices=range(1, 5), default=2)
+    parser.add_argument("--rotations", type=int, choices=range(1, 9), default=2)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     args.out.parent.mkdir(parents=True, exist_ok=True)
