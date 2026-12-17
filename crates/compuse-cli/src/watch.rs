@@ -944,6 +944,9 @@ pub fn run_tray_daemon() -> Result<(), String> {
             "Set a provider key with compuse config set-key fireworks to use screen questions."
         );
     }
+    if !compuse_macos::capture::request_access() {
+        eprintln!("Grant Screen Recording access in System Settings, then restart compuse tray.");
+    }
     compuse_macos::panel::run(|question| {
         crate::vision::ask_mac_window(
             &Arguments {
