@@ -5,7 +5,7 @@ use std::ffi::c_void;
 use std::io;
 use std::ptr::null_mut;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
@@ -58,6 +58,7 @@ struct PanelState {
     request: Arc<Request>,
     current: Cell<DrawerRequest>,
     recording: Cell<bool>,
+    orb: crate::orb::VoiceOrb,
 }
 
 define_class!(
@@ -100,12 +101,26 @@ define_class!(
             state.current.set(current);
             let generation = current.generation;
             state.panel.orderFrontRegardless();
+            state.orb.show(&state.panel);
             state.result.setStringValue(&NSString::from_str("Listening for four seconds…"));
             std::thread::spawn(move || {
                 let _ = crate::tts::stop_speaking();
                 let mut barge_in = crate::tts::VoiceBargeIn::default();
+                let mut last_update = None::<Instant>;
                 let (audio, _) = crate::mic::record_with_screen(Duration::from_secs(4), |samples, _| {
-                    let _ = barge_in.observe(crate::mic::rms(samples));
+                    let rms = crate::mic::rms(samples);
+                    let _ = barge_in.observe(rms);
+                    let now = Instant::now();
+                    if last_update.is_none_or(|last| now.duration_since(last) >= Duration::from_millis(33)) {
+                        last_update = Some(now);
+                        DispatchQueue::main().exec_async(move || {
+                            CONTROLLER.with_borrow(|controller| {
+                                if let Some(controller) = controller {
+                                    controller.ivars().orb.set_level(rms);
+                                }
+                            });
+                        });
+                    }
                 });
                 let answer = audio.map(|recording| {
                     format!(
@@ -117,6 +132,7 @@ define_class!(
                     CONTROLLER.with_borrow(|controller| {
                         if let Some(controller) = controller {
                             controller.ivars().recording.set(false);
+                            controller.ivars().orb.hide();
                             controller.show_answer(generation, answer, false);
                         }
                     });
@@ -475,6 +491,7 @@ fn controller(mtm: MainThreadMarker, request: Arc<Request>) -> io::Result<Retain
         request,
         current: Cell::new(DrawerRequest::default()),
         recording: Cell::new(false),
+        orb: crate::orb::VoiceOrb::new(mtm),
     });
     let controller: Retained<Controller> = unsafe { msg_send![super(allocated), init] };
     let target: &AnyObject = &controller;

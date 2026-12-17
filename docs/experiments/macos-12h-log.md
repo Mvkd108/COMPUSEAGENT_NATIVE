@@ -153,3 +153,9 @@ Job Watch status and completion now survive hiding and showing the drawer. A gen
 Starting push-to-talk stops and reaps Compuse's managed `say` before opening the input. The first input block above the RMS threshold also interrupts any speech started while listening. The live BlackHole fixture suspended its owned `say` so its output could not trigger the detector, then played the synthesized voice fixture on the loopback. The timestamp of the first qualifying captured block to child reap was **21.94 ms**; individual sample onset is not resolved within that 1,024-frame block.
 
 **Milestone commit.** `Interrupt owned speech at voice start`.
+
+## RMS-driven Voice Orb
+
+The transparent, click-through AppKit panel stays above the companion while recording. It draws the orb from current mono RMS and updates on the main queue at most 30 times per second. In live BlackHole tests the orb was visibly larger during `afplay` of synthesized speech than during silence; Calculator remained frontmost in both.
+
+**Milestone commit.** `Show an RMS-driven macOS Voice Orb`.
