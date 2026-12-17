@@ -297,3 +297,14 @@ Post the real Command–Option–V chord and play the same 2.51 s synthesized cl
 | Load during recording | 4,296.23 / 4,222.97 / 4,229.74 / 4,228.24 / 4,243.97 ms | 4,229.74 ms | 5/5 |
 
 Median savings were **27.09 ms (0.64%)** in sequential trial groups; this small result does not justify another worker and overlapping memory allocations. Keep the product path unchanged. The dominant latency is the fixed four-second recording, not key delivery (2.26–7.12 ms in these runs). The probe measures label update, not pixel presentation, and one synthetic clip does not qualify natural speech or pauses.
+
+## Voice endpointing with the existing activity detector
+
+Use the barge-in RMS threshold with 150 ms minimum voiced audio, 600 ms trailing silence, and the same four-second cap. Repeated the same 2.51 s clip, local `tiny.en`, BlackHole virtual loopback, foreground Calculator and actual Command–Option–V event as above. The temporary probe compared the complete expected transcript ignoring case and outer punctuation, without logging transcript text.
+
+| Build | Hotkey → transcript, five trials (ms) | Median | Correct |
+|---|---|---:|---:|
+| Fixed four seconds | 4,375.28 / 4,254.81 / 4,261.24 / 4,251.87 / 4,244.53 | 4,254.81 ms | 5/5 |
+| Endpointing | 3,609.35 / 3,622.04 / 3,634.30 / 3,683.48 / 3,633.34 | 3,633.34 ms | 5/5 |
+
+Keep endpointing: **621.47 ms (14.6%)** lower median on this fixture. Unit tests cover leading silence, short noise, a sub-threshold pause duration, and the exact endpoint without shortening the recorder cap. No physical microphone or spontaneous speech was tested; longer pauses can end an utterance before the cap.

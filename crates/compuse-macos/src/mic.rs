@@ -22,6 +22,34 @@ pub(crate) fn rms(samples: &[f32]) -> f32 {
     }
 }
 
+pub(crate) fn voice_active(rms: f32) -> bool {
+    rms.is_finite() && rms >= 0.015
+}
+
+#[derive(Default)]
+pub(crate) struct VoiceEndpoint {
+    speech: Duration,
+    silence: Duration,
+}
+
+impl VoiceEndpoint {
+    pub(crate) fn observe(&mut self, rms: f32, duration: Duration) -> bool {
+        if voice_active(rms) {
+            self.speech += duration;
+            self.silence = Duration::ZERO;
+        } else if !self.speech.is_zero() {
+            self.silence += duration;
+            if self.silence >= Duration::from_millis(600) {
+                if self.speech >= Duration::from_millis(150) {
+                    return true;
+                }
+                *self = Self::default();
+            }
+        }
+        false
+    }
+}
+
 fn mono<T: Sample>(input: &[T], channels: usize) -> Vec<f32>
 where
     f32: FromSample<T>,
@@ -75,6 +103,17 @@ pub fn record(
     started: impl FnOnce(),
     mut on_block: impl FnMut(&[f32], Instant),
 ) -> Result<Recording, String> {
+    record_until(duration, started, |samples, captured_at, _| {
+        on_block(samples, captured_at);
+        false
+    })
+}
+
+fn record_until(
+    duration: Duration,
+    started: impl FnOnce(),
+    mut should_end: impl FnMut(&[f32], Instant, u32) -> bool,
+) -> Result<Recording, String> {
     let device = cpal::default_host()
         .default_input_device()
         .ok_or("No audio input device. Check System Settings > Sound > Input.")?;
@@ -118,9 +157,9 @@ pub fn record(
             break;
         };
         let audio = &block.samples[..block.samples.len().min(limit - samples.len())];
-        on_block(audio, block.captured_at);
+        let end = should_end(audio, block.captured_at, sample_rate);
         samples.extend_from_slice(audio);
-        if samples.len() == limit || Instant::now() >= deadline {
+        if end || samples.len() == limit || Instant::now() >= deadline {
             break;
         }
     }
@@ -132,7 +171,7 @@ pub fn record(
 
 pub(crate) fn record_with_screen(
     duration: Duration,
-    on_block: impl FnMut(&[f32], Instant),
+    mut should_end: impl FnMut(&[f32], Duration) -> bool,
 ) -> (
     Result<Recording, String>,
     Option<crate::capture::CapturedFrame>,
@@ -142,7 +181,7 @@ pub(crate) fn record_with_screen(
         .map(|app| app.pid());
     std::thread::scope(|scope| {
         let mut capture = None;
-        let audio = record(
+        let audio = record_until(
             duration,
             || {
                 capture = pid.map(|pid| {
@@ -156,7 +195,10 @@ pub(crate) fn record_with_screen(
                     })
                 });
             },
-            on_block,
+            |samples, _, rate| {
+                let duration = Duration::from_secs_f64(samples.len() as f64 / f64::from(rate));
+                should_end(samples, duration)
+            },
         );
         (
             audio,
@@ -176,6 +218,26 @@ mod tests {
     }
 
     #[test]
+    fn endpoint_ignores_leading_silence_and_short_noise() {
+        let mut endpoint = VoiceEndpoint::default();
+        assert!(!endpoint.observe(0., Duration::from_secs(1)));
+        assert!(!endpoint.observe(0.1, Duration::from_millis(80)));
+        assert!(!endpoint.observe(0., Duration::from_millis(600)));
+        assert!(!endpoint.observe(0.1, Duration::from_millis(80)));
+        assert!(!endpoint.observe(f32::NAN, Duration::from_millis(600)));
+    }
+
+    #[test]
+    fn endpoint_waits_for_trailing_silence_after_speech() {
+        let mut endpoint = VoiceEndpoint::default();
+        assert!(!endpoint.observe(0.03, Duration::from_millis(100)));
+        assert!(!endpoint.observe(0., Duration::from_millis(550)));
+        assert!(!endpoint.observe(0.03, Duration::from_millis(50)));
+        assert!(!endpoint.observe(0., Duration::from_millis(599)));
+        assert!(endpoint.observe(0., Duration::from_millis(1)));
+    }
+
+    #[test]
     #[ignore = "requires BlackHole as default input and output, a foreground window and screen permissions"]
     fn loopback_records_while_capturing_the_front_window() {
         let clip = std::env::var_os("COMPUSE_LOOPBACK_CLIP").unwrap();
@@ -184,7 +246,7 @@ mod tests {
             .spawn()
             .unwrap();
         let start = Instant::now();
-        let (audio, screenshot) = record_with_screen(Duration::from_secs(2), |_, _| {});
+        let (audio, screenshot) = record_with_screen(Duration::from_secs(2), |_, _| false);
         let audio = audio.unwrap();
         assert!(screenshot.is_some());
         assert!(audio.samples.iter().any(|sample| sample.abs() > 0.02));

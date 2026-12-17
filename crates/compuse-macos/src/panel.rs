@@ -102,12 +102,13 @@ define_class!(
             let generation = current.generation;
             state.panel.orderFrontRegardless();
             state.orb.show(&state.panel);
-            state.result.setStringValue(&NSString::from_str("Listening for four seconds…"));
+            state.result.setStringValue(&NSString::from_str("Listening…"));
             std::thread::spawn(move || {
                 let _ = crate::tts::stop_speaking();
                 let mut barge_in = crate::tts::VoiceBargeIn::default();
+                let mut endpoint = crate::mic::VoiceEndpoint::default();
                 let mut last_update = None::<Instant>;
-                let (audio, _) = crate::mic::record_with_screen(Duration::from_secs(4), |samples, _| {
+                let (audio, _) = crate::mic::record_with_screen(Duration::from_secs(4), |samples, duration| {
                     let rms = crate::mic::rms(samples);
                     let _ = barge_in.observe(rms);
                     let now = Instant::now();
@@ -121,6 +122,7 @@ define_class!(
                             });
                         });
                     }
+                    endpoint.observe(rms, duration)
                 });
                 DispatchQueue::main().exec_async(move || {
                     CONTROLLER.with_borrow(|controller| {

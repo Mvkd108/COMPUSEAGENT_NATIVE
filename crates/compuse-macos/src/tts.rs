@@ -33,7 +33,7 @@ pub(crate) struct VoiceBargeIn {
 
 impl VoiceBargeIn {
     fn onset(&mut self, rms: f32) -> bool {
-        if self.heard_voice || rms < 0.015 || !rms.is_finite() {
+        if self.heard_voice || !crate::mic::voice_active(rms) {
             return false;
         }
         self.heard_voice = true;
