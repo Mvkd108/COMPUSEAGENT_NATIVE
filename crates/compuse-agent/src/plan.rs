@@ -471,7 +471,7 @@ const PAYMENT_CARD_FIELDS: [&str; 9] = [
     "cardholder",
 ];
 
-fn is_payment_card_field(name: &str) -> bool {
+pub fn is_payment_card_field(name: &str) -> bool {
     let lower = name.to_lowercase();
     PAYMENT_CARD_FIELDS.iter().any(|cue| lower.contains(cue))
 }

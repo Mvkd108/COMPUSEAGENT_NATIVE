@@ -8,9 +8,12 @@ use std::time::{Duration, Instant};
 
 use compuse_agent::{
     Backend, BackendError, Bounds, Command, ElementHandle, ElementStates, KeyChord, RawElement,
-    RawSnapshot, Risk,
+    RawSnapshot, Risk, is_payment_card_field,
 };
-use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+use objc2_app_kit::{
+    NSApplicationActivationOptions, NSApplicationActivationPolicy, NSRunningApplication,
+    NSWorkspace,
+};
 #[allow(deprecated)]
 use objc2_application_services::{
     AXCopyMultipleAttributeOptions, AXError, AXIsProcessTrusted, AXUIElement, AXValue, AXValueType,
@@ -209,11 +212,19 @@ fn frontmost_pid() -> Option<i32> {
     (unsafe { GetProcessPID(process.as_ptr(), &mut pid) } == 0 && pid > 0).then_some(pid)
 }
 
-fn is_secure(element: &AXUIElement) -> bool {
+fn is_sensitive(element: &AXUIElement) -> bool {
     copy_attribute(element, attribute::SUBROLE)
         .ok()
         .and_then(|value| as_string(&value))
         .is_some_and(|subrole| mapping::is_password(Some(&subrole)))
+        || [attribute::TITLE, attribute::DESCRIPTION]
+            .into_iter()
+            .any(|attribute| {
+                copy_attribute(element, attribute)
+                    .ok()
+                    .and_then(|value| as_string(&value))
+                    .is_some_and(|text| is_payment_card_field(&text))
+            })
 }
 
 fn hit_at(point: CGPoint) -> Result<CFRetained<AXUIElement>, BackendError> {
@@ -304,6 +315,7 @@ impl MacBackend {
     ) -> Result<Self, AttachError> {
         let image_name = process_name(pid).ok_or(AttachError::ProcessUnavailable)?;
         let _ = unsafe { application.set_messaging_timeout(MESSAGING_TIMEOUT_SECONDS) };
+        let _ = Self::set_bool(&application, "AXManualAccessibility", true);
         let names: Vec<CFRetained<CFString>> = attribute::BATCH
             .iter()
             .map(|attribute| name(attribute))
@@ -384,6 +396,30 @@ impl MacBackend {
         Ok(())
     }
 
+    fn switch_application(&mut self, image_name: &str) -> Result<(), BackendError> {
+        let apps = NSWorkspace::sharedWorkspace().runningApplications();
+        let mut matches = apps.to_vec().into_iter().filter_map(|app| {
+            let pid = app.processIdentifier();
+            (app.activationPolicy() == NSApplicationActivationPolicy::Regular
+                && process_name(pid).is_some_and(|name| name.eq_ignore_ascii_case(image_name)))
+            .then_some(pid)
+        });
+        let pid = matches.next().ok_or(BackendError::Unavailable)?;
+        if matches.next().is_some() {
+            return Err(BackendError::Unavailable);
+        }
+        if pid == self.pid {
+            return self.restore_foreground();
+        }
+        let mut next = Self::attach(pid).map_err(|_| BackendError::Unavailable)?;
+        next.restore_foreground()?;
+        next.registry = std::mem::take(&mut self.registry);
+        next.registry.retain(&next.live);
+        next.planned_window = self.planned_window.take();
+        *self = next;
+        Ok(())
+    }
+
     fn element(&self, handle: &ElementHandle) -> Result<&AXUIElement, BackendError> {
         let id = HandleRegistry::<CFRetained<AXUIElement>>::id(handle)
             .ok_or(BackendError::StaleElement)?;
@@ -410,7 +446,7 @@ impl MacBackend {
             Ok(focused)
                 if focused
                     .downcast_ref::<AXUIElement>()
-                    .is_some_and(|item| !is_secure(item)) => {}
+                    .is_some_and(|item| !is_sensitive(item)) => {}
             Err(error::NO_VALUE | error::ATTRIBUTE_UNSUPPORTED)
                 if !self.passwords.values().any(|v| *v) => {}
             _ => return Err(BackendError::Unsupported),
@@ -442,7 +478,7 @@ impl MacBackend {
             let hit = hit_at(point)?;
             let mut pid = 0;
             checked(unsafe { hit.pid(NonNull::from(&mut pid)) })?;
-            if pid != self.pid || is_secure(&hit) || !window.contains_hit(&hit) {
+            if pid != self.pid || is_sensitive(&hit) || !window.contains_hit(&hit) {
                 return Err(BackendError::Unsupported);
             }
             Ok(())
@@ -524,7 +560,16 @@ impl Backend for MacBackend {
             };
             let role = attributes.role.clone().unwrap_or_default();
             let password = mapping::is_password(attributes.subrole.as_deref());
-            let value = (!password && mapping::holds_value(&role))
+            let sensitive = password
+                || (mapping::is_editable(&role)
+                    && [
+                        attributes.title.as_deref(),
+                        attributes.description.as_deref(),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .any(is_payment_card_field));
+            let value = (!sensitive && mapping::holds_value(&role))
                 .then(|| copy_attribute(&element, attribute::VALUE).ok())
                 .flatten();
             let text_value = value.as_deref().and_then(as_string);
@@ -545,7 +590,7 @@ impl Backend for MacBackend {
                 depth,
                 role: mapping::role_for(&role),
                 name: if password { String::new() } else { label },
-                value: if password || !mapping::is_editable(&role) {
+                value: if sensitive || !mapping::is_editable(&role) {
                     None
                 } else {
                     Some(text_value.unwrap_or_default())
@@ -560,14 +605,14 @@ impl Backend for MacBackend {
                 },
                 capabilities: mapping::capabilities(
                     &role,
-                    password,
+                    sensitive,
                     attributes.selected.is_some(),
                     attributes.expanded.is_some(),
                 ),
                 bounds: Bounds::default(),
                 automation_id: attributes.identifier.clone(),
             });
-            passwords.insert(id, password);
+            passwords.insert(id, sensitive);
             live.insert(id, element);
             if depth < MAX_DEPTH {
                 for child in attributes.children.into_iter().rev() {
@@ -601,6 +646,7 @@ impl Backend for MacBackend {
         }
         match command {
             Command::ClickPoint { x, y } => return self.mouse((*x, *y), None, None),
+            Command::SwitchApp(app) => return self.switch_application(app),
             Command::Drag {
                 from_x,
                 from_y,
@@ -627,7 +673,7 @@ impl Backend for MacBackend {
                 .or_else(|_| Self::press(element)),
             Command::Focus => Self::set_bool(element, attribute::FOCUSED, true),
             Command::SetValue(text) => {
-                if self.passwords.get(&id).copied().unwrap_or(true) {
+                if self.passwords.get(&id).copied().unwrap_or(true) || is_sensitive(element) {
                     return Err(BackendError::Unsupported);
                 }
                 let value: &CFType = &CFString::from_str(text);
@@ -699,6 +745,222 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::*;
+
+    #[track_caller]
+    fn wait_for<T>(mut read: impl FnMut() -> Option<T>) -> T {
+        let start = Instant::now();
+        loop {
+            if let Some(value) = read() {
+                return value;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "fixture timed out"
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+
+    fn open_fixture(app: &str, argument: Option<&str>) {
+        assert!(
+            std::process::Command::new("/usr/bin/open")
+                .args(["-a", app])
+                .args(argument)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+
+    fn attached_fixture(image: &str) -> MacBackend {
+        wait_for(|| {
+            MacBackend::attach_frontmost()
+                .ok()
+                .filter(|backend| backend.image_name().eq_ignore_ascii_case(image))
+        })
+    }
+
+    #[test]
+    #[ignore = "requires local GUI, Accessibility permission, and Visual Studio Code"]
+    fn native_and_electron_observe_and_switch() {
+        let mut finder_snapshot = None;
+        for (app, image, argument) in [
+            ("Calculator", "calculator", None),
+            ("Finder", "finder", Some("/Applications")),
+            ("TextEdit", "textedit", None),
+            ("Visual Studio Code", "code", None),
+        ] {
+            open_fixture(app, argument);
+            let mut backend = attached_fixture(image);
+            wait_for(|| {
+                let snapshot = backend.snapshot().ok()?;
+                (snapshot.elements.len() > 5
+                    && (app != "Visual Studio Code"
+                        || snapshot
+                            .elements
+                            .iter()
+                            .any(|el| el.role == compuse_agent::Role::Document)))
+                .then_some(())
+            });
+            let mut times = Vec::new();
+            for _ in 0..20 {
+                let start = Instant::now();
+                let snapshot = backend.snapshot().unwrap();
+                times.push(start.elapsed().as_secs_f64() * 1000.0);
+                assert!(snapshot.elements.len() > 5);
+                if app == "Finder" {
+                    finder_snapshot = Some(snapshot);
+                }
+            }
+            times.sort_by(f64::total_cmp);
+            println!(
+                "{app} observe_ms: p50={:.2} p95={:.2} n={}",
+                times[9],
+                times[18],
+                times.len()
+            );
+            if app == "Visual Studio Code" {
+                let original = backend.snapshot().unwrap();
+                let start = Instant::now();
+                backend
+                    .perform(None, &Command::SwitchApp("finder".to_owned()))
+                    .unwrap();
+                let switched = backend.snapshot().unwrap();
+                assert_eq!(frontmost_pid(), Some(backend.pid()));
+                assert_eq!(
+                    switched.application,
+                    finder_snapshot.as_ref().unwrap().application
+                );
+                assert!(backend.element(&original.elements[0].handle).is_err());
+                println!(
+                    "SwitchApp foreground and AX verified_ms: {:.2}",
+                    start.elapsed().as_secs_f64() * 1000.0
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires local GUI, Google Chrome, and Accessibility permission"]
+    fn chrome_fixture_edit_toggle_drag_and_sensitive_refusal() {
+        let html = r#"<html><title>Compuse AX fixture</title><input aria-label="Fixture edit" value="before"><input type="checkbox" aria-label="Fixture toggle"><input type="password" aria-label="Fixture protected"><input aria-label="Fixture card number"><button id="pad" aria-label="Fixture drag pad" style="display:block;width:360px;height:80px;margin:40px">Drag pad</button><input id="result" aria-label="Fixture result" value="waiting" readonly><script>
+const pad = document.getElementById('pad');
+let start;
+let moved = false;
+pad.onpointerdown = e => { start = e.clientX; moved = false; pad.setPointerCapture(e.pointerId); };
+pad.onpointermove = e => { if (e.isTrusted && e.buttons === 1 && e.clientX - start > 100) moved = true; };
+pad.onpointerup = e => { if (e.isTrusted && moved) document.getElementById('result').value = 'dragged'; };
+</script></html>"#;
+        let mut url = "data:text/html,".to_owned();
+        for byte in html.bytes() {
+            use std::fmt::Write;
+            write!(url, "%{byte:02X}").unwrap();
+        }
+        open_fixture("Google Chrome", Some(&url));
+        let mut backend = attached_fixture("google chrome");
+        let _ = MacBackend::set_bool(&backend.application, "AXEnhancedUserInterface", true);
+        let find = |backend: &mut MacBackend, name: &str| {
+            let element = || {
+                backend
+                    .snapshot()
+                    .ok()?
+                    .elements
+                    .into_iter()
+                    .find(|el| el.name == name)
+            };
+            wait_for(element)
+        };
+        let edit = find(&mut backend, "Fixture edit");
+        let focus = Instant::now();
+        backend
+            .perform(Some(&edit.handle), &Command::Focus)
+            .unwrap();
+        wait_for(|| {
+            find(&mut backend, "Fixture edit")
+                .states
+                .focused
+                .then_some(())
+        });
+        println!(
+            "Focus AX verified_ms: {:.2}",
+            focus.elapsed().as_secs_f64() * 1000.0
+        );
+        let set = Instant::now();
+        backend
+            .perform(Some(&edit.handle), &Command::SetValue("after".to_owned()))
+            .unwrap();
+        wait_for(|| {
+            (find(&mut backend, "Fixture edit").value.as_deref() == Some("after")).then_some(())
+        });
+        println!(
+            "SetValue AX verified_ms: {:.2}",
+            set.elapsed().as_secs_f64() * 1000.0
+        );
+        let toggle = find(&mut backend, "Fixture toggle");
+        let start = Instant::now();
+        assert_eq!(toggle.states.checked, Some(false));
+        backend
+            .perform(Some(&toggle.handle), &Command::Toggle)
+            .unwrap();
+        wait_for(|| {
+            (find(&mut backend, "Fixture toggle").states.checked == Some(true)).then_some(())
+        });
+        println!(
+            "Toggle AX verified_ms: {:.2}",
+            start.elapsed().as_secs_f64() * 1000.0
+        );
+        let protected = wait_for(|| {
+            backend
+                .snapshot()
+                .ok()?
+                .elements
+                .into_iter()
+                .find(|el| el.is_password)
+        });
+        assert!(protected.value.is_none());
+        let payment = find(&mut backend, "Fixture card number");
+        assert!(payment.value.is_none());
+        for field in [protected, payment] {
+            assert_eq!(
+                backend.perform(Some(&field.handle), &Command::SetValue(String::new())),
+                Err(BackendError::Unsupported)
+            );
+        }
+        println!("Protected fields withheld and writes refused");
+        let pad = find(&mut backend, "Fixture drag pad");
+        assert_eq!(
+            find(&mut backend, "Fixture result").value.as_deref(),
+            Some("waiting")
+        );
+        let window = backend.capture_bounds().unwrap();
+        let frame = backend.element_bounds(&pad.handle).unwrap();
+        let x = |fraction| {
+            (((frame.origin.x + fraction * frame.size.width - window.origin.x) * 1000.0)
+                / (window.size.width - 1.0_f64)) as u16
+        };
+        let y = (((frame.origin.y + frame.size.height / 2.0 - window.origin.y) * 1000.0)
+            / (window.size.height - 1.0)) as u16;
+        let start = Instant::now();
+        backend.begin_plan();
+        backend
+            .perform_confirmed(
+                None,
+                &Command::Drag {
+                    from_x: x(0.2),
+                    from_y: y,
+                    to_x: x(0.8),
+                    to_y: y,
+                },
+            )
+            .unwrap();
+        wait_for(|| {
+            (find(&mut backend, "Fixture result").value.as_deref() == Some("dragged")).then_some(())
+        });
+        println!(
+            "Drag AX verified_ms: {:.2}",
+            start.elapsed().as_secs_f64() * 1000.0
+        );
+    }
 
     #[test]
     fn window_target_requires_both_identity_and_frame() {
