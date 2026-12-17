@@ -794,6 +794,7 @@ pub fn run_tray_daemon() -> Result<(), String> {
         }
         match rx.recv_timeout(Duration::from_millis(120)) {
             Ok(compuse_windows::tray::TrayEvent::PromptCommand) => {
+                compuse_windows::tts::stop_speaking();
                 if let Some(app) = foreground_non_compuse_app() {
                     last_active_app = Some(app);
                 }
@@ -812,6 +813,7 @@ pub fn run_tray_daemon() -> Result<(), String> {
                 );
             }
             Ok(compuse_windows::tray::TrayEvent::VoiceCommand) => {
+                compuse_windows::tts::stop_speaking();
                 panel.set_status("Listening...");
                 spawn_voice_command();
             }

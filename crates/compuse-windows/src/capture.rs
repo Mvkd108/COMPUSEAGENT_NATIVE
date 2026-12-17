@@ -23,7 +23,39 @@ pub struct CapturedFrame {
     pub origin_y: i32,
     pub source_width: u32,
     pub source_height: u32,
+    pub dhash: u64,
     pub png_bytes: Vec<u8>,
+}
+
+pub fn perceptual_dhash_rgb(rgb: &[u8], width: u32, height: u32) -> u64 {
+    let w = width as usize;
+    let h = height as usize;
+    if w == 0 || h == 0 || rgb.len() < w * h * 3 {
+        return 0;
+    }
+    let mut lum = [[0u16; 9]; 8];
+    for (gy, row) in lum.iter_mut().enumerate() {
+        let sy = (gy * h) / 8;
+        for (gx, cell) in row.iter_mut().enumerate() {
+            let sx = (gx * w) / 9;
+            let idx = (sy * w + sx) * 3;
+            let r = u16::from(rgb[idx]);
+            let g = u16::from(rgb[idx + 1]);
+            let b = u16::from(rgb[idx + 2]);
+            *cell = (r * 77 + g * 150 + b * 29) >> 8;
+        }
+    }
+    let mut bits = 0u64;
+    for row in &lum {
+        for gx in 0..8 {
+            bits = (bits << 1) | u64::from(row[gx] > row[gx + 1]);
+        }
+    }
+    bits
+}
+
+pub fn hamming_distance(a: u64, b: u64) -> u32 {
+    (a ^ b).count_ones()
 }
 
 impl CapturedFrame {
@@ -127,6 +159,7 @@ pub fn crop_window_region_png(
         .ok_or_else(|| io::Error::other("window capture returned empty pixels"))?;
     let mapping = CropMapping::compute(src_w, src_h, cx_norm, cy_norm, crop_frac);
     let rgb = crop_bgra_to_rgb(&bgra, mapping);
+    let dhash = perceptual_dhash_rgb(&rgb, mapping.crop_w, mapping.crop_h);
     let png_bytes = encode_rgb_png(mapping.crop_w, mapping.crop_h, &rgb);
     Ok((
         CapturedFrame {
@@ -136,6 +169,7 @@ pub fn crop_window_region_png(
             origin_y: rect.top + mapping.y0 as i32,
             source_width: src_w,
             source_height: src_h,
+            dhash,
             png_bytes,
         },
         mapping,
@@ -181,6 +215,7 @@ fn capture_window_png_inner(
     if with_grid {
         draw_normalized_grid(&mut rgb, out_w, out_h);
     }
+    let dhash = perceptual_dhash_rgb(&rgb, out_w, out_h);
     let png_bytes = encode_rgb_png(out_w, out_h, &rgb);
     Ok(CapturedFrame {
         width: out_w,
@@ -189,6 +224,7 @@ fn capture_window_png_inner(
         origin_y: rect.top,
         source_width: src_w,
         source_height: src_h,
+        dhash,
         png_bytes,
     })
 }

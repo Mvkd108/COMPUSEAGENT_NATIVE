@@ -87,3 +87,28 @@ fn tts_sanitizer_strips_markdown_and_caps_length() {
     let long = "a".repeat(500);
     assert!(compuse_windows::tts::sanitize_speech(&long).len() <= 260);
 }
+
+#[test]
+fn perceptual_dhash_distinguishes_different_frames_and_matches_similar_ones() {
+    let w = 36u32;
+    let h = 32u32;
+    let mut grad_lr = vec![0u8; (w * h * 3) as usize];
+    let mut grad_rl = vec![0u8; (w * h * 3) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let idx = ((y * w + x) * 3) as usize;
+            let v = ((x * 255) / w) as u8;
+            grad_lr[idx] = v;
+            grad_lr[idx + 1] = v;
+            grad_lr[idx + 2] = v;
+            let inv = 255 - v;
+            grad_rl[idx] = inv;
+            grad_rl[idx + 1] = inv;
+            grad_rl[idx + 2] = inv;
+        }
+    }
+    let h1 = compuse_windows::capture::perceptual_dhash_rgb(&grad_lr, w, h);
+    let h2 = compuse_windows::capture::perceptual_dhash_rgb(&grad_rl, w, h);
+    assert_eq!(compuse_windows::capture::hamming_distance(h1, h1), 0);
+    assert!(compuse_windows::capture::hamming_distance(h1, h2) >= 32);
+}

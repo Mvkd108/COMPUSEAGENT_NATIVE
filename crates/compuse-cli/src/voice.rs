@@ -66,15 +66,29 @@ pub fn transcribe_wav_fireworks(wav_bytes: &[u8]) -> Result<String, String> {
 
 #[cfg(windows)]
 pub fn run_voice(arguments: &Arguments) -> Result<(), String> {
+    compuse_windows::tts::stop_speaking();
     let seconds = arguments.number("seconds")?.unwrap_or(8).clamp(1, 15);
     eprintln!("Listening (auto-stops on silence, max {seconds} s)...");
     let pill = compuse_windows::pill::StatusPill::show("Compuse: Listening...").ok();
+
+    let prefetch = std::thread::spawn(|| {
+        let win = compuse_windows::desktop::list_windows()
+            .into_iter()
+            .find(|w| w.is_foreground && !w.image_name.eq_ignore_ascii_case("compuse.exe"));
+        let Some(win) = win else {
+            return (None, None);
+        };
+        let frame = compuse_windows::capture::capture_window_png(win.hwnd, Some(768)).ok();
+        (Some(win.image_name), frame)
+    });
+
     let wav = compuse_windows::voice::record_wav(seconds * 1000)
         .map_err(|error| format!("microphone capture failed: {error}"))?;
     if let Some(p) = &pill {
         p.set_text("Compuse: Transcribing...");
     }
     let transcript = transcribe_wav_fireworks(&wav)?;
+    let (active_app, prefetched_frame) = prefetch.join().unwrap_or((None, None));
     if let Some(p) = pill {
         p.close();
     }
@@ -82,10 +96,30 @@ pub fn run_voice(arguments: &Arguments) -> Result<(), String> {
     if arguments.value("dry-run").is_some() {
         return Ok(());
     }
-    let active_app = compuse_windows::desktop::list_windows()
-        .into_iter()
-        .find(|win| win.is_foreground && !win.image_name.eq_ignore_ascii_case("compuse.exe"))
-        .map(|win| win.image_name);
+    let mode = crate::mode::select_mode(None, &transcript, Some(true))
+        .unwrap_or(crate::mode::ExecutionMode::Foreground);
+    if mode == crate::mode::ExecutionMode::Vision
+        && let Some(frame) = prefetched_frame
+        && let Some(key) = crate::config::stored_key("FIREWORKS_API_KEY")
+    {
+        let cfg = compuse_openai::OpenAiCompatibleConfig::fireworks(
+            key,
+            "accounts/fireworks/models/qwen4-max",
+        );
+        let planner = compuse_openai::OpenAiCompatiblePlanner::new(cfg);
+        let data_url = frame.to_data_url();
+        if let Ok(reply) = planner.ask_with_image(
+            "You are Compuse Vision. Answer the user's question about this Windows screenshot concisely in 1-2 sentences.",
+            &transcript,
+            &data_url,
+        ) {
+            let answer = reply.text.trim().to_owned();
+            println!("{answer}");
+            let _ = crate::notify::send_notification("Compuse Vision", &answer);
+            compuse_windows::tts::speak_async(&answer);
+            return Ok(());
+        }
+    }
     compuse_windows::tts::speak_async(&format!("On it. {transcript}"));
     crate::watch::dispatch_hud_input(&transcript, active_app);
     Ok(())
