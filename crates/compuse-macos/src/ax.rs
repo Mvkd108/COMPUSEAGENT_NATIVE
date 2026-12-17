@@ -4,13 +4,13 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::fmt;
 use std::ptr::NonNull;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use compuse_agent::{
     Backend, BackendError, Bounds, Command, ElementHandle, ElementStates, KeyChord, RawElement,
     RawSnapshot, Risk,
 };
-use objc2_app_kit::NSWorkspace;
+use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
 use objc2_application_services::{
     AXCopyMultipleAttributeOptions, AXError, AXIsProcessTrusted, AXUIElement, AXValue, AXValueType,
 };
@@ -204,6 +204,15 @@ fn frontmost_pid() -> Option<i32> {
         .filter(|pid| *pid > 0)
 }
 
+fn focused_ax_pid() -> Option<i32> {
+    let system = unsafe { AXUIElement::new_system_wide() };
+    let app = copy_attribute(&system, attribute::FOCUSED_APPLICATION).ok()?;
+    let app = app.downcast_ref::<AXUIElement>()?;
+    let mut pid = 0;
+    checked(unsafe { app.pid(NonNull::from(&mut pid)) }).ok()?;
+    (pid > 0).then_some(pid)
+}
+
 fn is_secure(element: &AXUIElement) -> bool {
     copy_attribute(element, attribute::SUBROLE)
         .ok()
@@ -300,7 +309,7 @@ impl MacBackend {
     }
 
     pub(crate) fn capture_bounds(&self) -> Option<CGRect> {
-        if !self.alive() || frontmost_pid() != Some(self.pid) {
+        if !self.alive() || focused_ax_pid() != Some(self.pid) {
             return None;
         }
         self.focused_window().as_deref().and_then(rect_for)
@@ -312,6 +321,28 @@ impl MacBackend {
 
     pub(crate) fn alive(&self) -> bool {
         process_name(self.pid).as_deref() == Some(self.image_name.as_str())
+    }
+
+    fn restore_foreground(&self) -> Result<(), BackendError> {
+        if !self.alive() {
+            return Err(BackendError::Unavailable);
+        }
+        if focused_ax_pid() == Some(self.pid) {
+            return Ok(());
+        }
+        let app = NSRunningApplication::runningApplicationWithProcessIdentifier(self.pid)
+            .ok_or(BackendError::Unavailable)?;
+        if !app.activateWithOptions(NSApplicationActivationOptions::empty()) {
+            return Err(BackendError::Unavailable);
+        }
+        let deadline = Instant::now() + Duration::from_millis(500);
+        while focused_ax_pid() != Some(self.pid) {
+            if Instant::now() >= deadline {
+                return Err(BackendError::Unavailable);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Ok(())
     }
 
     fn element(&self, handle: &ElementHandle) -> Result<&AXUIElement, BackendError> {
@@ -333,7 +364,7 @@ impl MacBackend {
     }
 
     fn send_keys(&self, chord: &KeyChord) -> Result<(), BackendError> {
-        if frontmost_pid() != Some(self.pid) {
+        if focused_ax_pid() != Some(self.pid) {
             return Err(BackendError::Unavailable);
         }
         match copy_attribute(&self.application, "AXFocusedUIElement") {
@@ -557,6 +588,20 @@ impl Backend for MacBackend {
             | Command::Drag { .. }
             | Command::SwitchApp(_) => Err(BackendError::Unsupported),
         }
+    }
+
+    fn perform_confirmed(
+        &mut self,
+        target: Option<&ElementHandle>,
+        command: &Command,
+    ) -> Result<(), BackendError> {
+        if matches!(
+            command,
+            Command::Key(_) | Command::ClickPoint { .. } | Command::Drag { .. }
+        ) {
+            self.restore_foreground()?;
+        }
+        self.perform(target, command)
     }
 
     fn capture_png_data_url(&mut self) -> Option<String> {

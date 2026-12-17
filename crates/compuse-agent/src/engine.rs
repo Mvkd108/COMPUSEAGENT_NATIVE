@@ -42,6 +42,13 @@ pub trait Backend {
         target: Option<&ElementHandle>,
         command: &Command,
     ) -> Result<(), BackendError>;
+    fn perform_confirmed(
+        &mut self,
+        target: Option<&ElementHandle>,
+        command: &Command,
+    ) -> Result<(), BackendError> {
+        self.perform(target, command)
+    }
     fn capture_png_data_url(&mut self) -> Option<String> {
         None
     }
@@ -75,6 +82,14 @@ impl<B: Backend + ?Sized> Backend for Box<B> {
 
     fn capture_png_data_url(&mut self) -> Option<String> {
         (**self).capture_png_data_url()
+    }
+
+    fn perform_confirmed(
+        &mut self,
+        target: Option<&ElementHandle>,
+        command: &Command,
+    ) -> Result<(), BackendError> {
+        (**self).perform_confirmed(target, command)
     }
 
     fn input_risk(&self, command: &Command) -> Risk {
@@ -558,7 +573,11 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             }
             let handle = action.target.as_ref().map(|(_, handle)| handle);
             let clock = Instant::now();
-            let performed = self.backend.perform(handle, &action.command);
+            let performed = if risk.requires_confirmation() {
+                self.backend.perform_confirmed(handle, &action.command)
+            } else {
+                self.backend.perform(handle, &action.command)
+            };
             run.timings.act += clock.elapsed();
             match performed {
                 Ok(()) => {}
