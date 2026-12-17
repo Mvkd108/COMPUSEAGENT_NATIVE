@@ -11,8 +11,9 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSButton, NSMenu, NSPanel,
-    NSStatusBar, NSTextField, NSWindowStyleMask,
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSApplication,
+    NSApplicationActivationPolicy, NSBackingStoreType, NSButton, NSMenu, NSPanel, NSStatusBar,
+    NSTextField, NSWindowStyleMask,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
@@ -270,6 +271,8 @@ fn controller(mtm: MainThreadMarker, request: Arc<Request>) -> io::Result<Retain
         panel
     };
     panel.setTitle(&NSString::from_str("Compuse Companion"));
+    let appearance = NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua });
+    panel.setAppearance(appearance.as_deref());
     panel.setFloatingPanel(true);
     panel.setHidesOnDeactivate(false);
     panel.center();

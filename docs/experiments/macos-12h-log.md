@@ -59,3 +59,11 @@ Calculator independently verified AX invoke, Quartz key, and Quartz click throug
 **Live result.** With a fresh `COMPUSE_HOME`, the login-Keychain dialog for the test executable was approved using **Always Allow**. `keychain_protects_all_cli_stores` passed. The fixture reloaded each store and verified that `config.json`, `world.json`, and `memory.json` used the authenticated envelope, did not contain the plaintext fixture marker, and could not be opened under the wrong storage purpose. Save-and-load took 8,914.85 ms for config (including interactive authorization), 5.15 ms for world, and 3.76 ms for memory.
 
 **Milestone commit.** `Record live macOS Keychain store qualification`.
+
+## Iteration 4 — dark companion drawer
+
+**Change and research.** Set Dark Aqua on the existing non-activating floating panel, not globally; see the [desktop research note](../research/macos-desktop-parity.md). Cmd+Option+Space was tried with both shared and exclusive Carbon registration. Both raised Finder's search window as well as the drawer. Retained the existing Control+Option+Space to avoid stealing foreground focus; the requested shortcut is not qualified.
+
+**Live.** Five synthetic Control+Option+Space presses opened the dark drawer while Calculator stayed frontmost. Key-down posting to on-screen window detection took 23.53–69.09 ms (p50 47.18 ms). The screenshot also showed the input focused without activating Compuse. This milestone covers the drawer only; voice, job watching and login handoff are not implemented here.
+
+**Milestone commit.** `Use a dark appearance for the macOS companion drawer`.
