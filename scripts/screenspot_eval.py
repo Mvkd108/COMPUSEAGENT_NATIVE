@@ -25,6 +25,7 @@ DATASET_NAME = "HongxinLi/ScreenSpot_v2"
 PRO_DATASET_NAME = "likaixin/ScreenSpot-Pro"
 PRO_TREE_URL = "https://huggingface.co/api/datasets/likaixin/ScreenSpot-Pro/tree/main/annotations"
 PRO_RESOLVE_BASE = "https://huggingface.co/datasets/likaixin/ScreenSpot-Pro/resolve/main"
+WEB_SOURCES = frozenset({"forum", "gitlab", "shop", "tool"})
 DEFAULT_BASE_URL = "https://api.fireworks.ai/inference/v1"
 DEFAULT_MODEL = "accounts/fireworks/models/deepseek-v4p1-flash"
 
@@ -702,6 +703,18 @@ def evaluate_sample(
     }
 
 
+def accuracy_by_group(results: list[dict[str, Any]], group: Callable[[dict[str, Any]], str]) -> dict[str, dict[str, Any]]:
+    counts: dict[str, list[int]] = {}
+    for row in results:
+        count = counts.setdefault(group(row), [0, 0])
+        count[0] += 1
+        count[1] += bool(row["hit"])
+    return {
+        label: {"total": total, "hits": hits, "accuracy_pct": round(100.0 * hits / total, 2)}
+        for label, (total, hits) in sorted(counts.items())
+    }
+
+
 def summarize_results(
     results: list[dict[str, Any]],
     mode: str,
@@ -712,15 +725,10 @@ def summarize_results(
     total = len(results)
     hits = sum(1 for r in results if r["hit"])
     parsed = sum(1 for r in results if r.get("predicted") is not None)
-    by_type: dict[str, dict[str, Any]] = {}
-    for dtype in sorted({r["data_type"] for r in results}):
-        subset = [r for r in results if r["data_type"] == dtype]
-        sub_hits = sum(1 for r in subset if r["hit"])
-        by_type[dtype] = {
-            "total": len(subset),
-            "hits": sub_hits,
-            "accuracy_pct": round(100.0 * sub_hits / len(subset), 2) if subset else 0.0,
-        }
+    def platform(row: dict[str, Any]) -> str:
+        label = row["data_source"].lower()
+        return "web" if benchmark == DATASET_NAME and label in WEB_SOURCES else label
+
     latencies = [float(r["latency_ms"]) for r in results]
     total_prompt = sum(int(r["prompt_tokens"]) for r in results)
     total_completion = sum(int(r["completion_tokens"]) for r in results)
@@ -733,7 +741,8 @@ def summarize_results(
         "parsed": parsed,
         "hits": hits,
         "accuracy_pct": round(100.0 * hits / total, 2) if total else 0.0,
-        "by_type": by_type,
+        "by_type": accuracy_by_group(results, lambda row: row["data_type"]),
+        "by_platform": accuracy_by_group(results, platform),
         "mean_latency_ms": round(statistics.mean(latencies), 1) if latencies else 0.0,
         "p50_latency_ms": round(statistics.median(latencies), 1) if latencies else 0.0,
         "total_prompt_tokens": total_prompt,

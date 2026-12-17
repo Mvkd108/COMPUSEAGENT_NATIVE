@@ -105,6 +105,21 @@ class ScreenSpotEvalTests(unittest.TestCase):
         self.assertEqual(summary["by_type"]["icon"]["accuracy_pct"], 100.0)
         self.assertEqual(summary["by_type"]["text"]["accuracy_pct"], 0.0)
         self.assertEqual(summary["mean_latency_ms"], 600.0)
+        self.assertEqual(summary["by_platform"]["windows"]["accuracy_pct"], 50.0)
+
+    def test_screenspot_v2_aggregates_web_sources_without_changing_rows(self) -> None:
+        labels = ["forum", "gitlab", "shop", "tool", "ios"]
+        rows = [
+            {"data_source": label, "data_type": "icon", "hit": label != "shop",
+             "latency_ms": 1, "prompt_tokens": 1, "completion_tokens": 1}
+            for label in labels
+        ]
+        summary = sse.summarize_results(rows, "raw", "model", "all")
+        self.assertEqual(summary["by_platform"], {
+            "ios": {"total": 1, "hits": 1, "accuracy_pct": 100.0},
+            "web": {"total": 4, "hits": 3, "accuracy_pct": 75.0},
+        })
+        self.assertEqual([row["data_source"] for row in summary["results"]], labels)
 
 
 if __name__ == "__main__":
