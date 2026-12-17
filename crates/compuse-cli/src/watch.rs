@@ -899,7 +899,7 @@ fn dispatch_panel_input(
                                     .then(|| compuse_windows::desktop::find_window(&app))
                                     .flatten()
                                     .map(|window| {
-                                        compuse_windows::desktop::BackgroundSession::enter(
+                                        compuse_windows::desktop::BackgroundSession::enter_for_child(
                                             window.hwnd,
                                         )
                                     })

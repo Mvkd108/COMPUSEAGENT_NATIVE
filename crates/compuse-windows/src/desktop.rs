@@ -309,10 +309,19 @@ pub struct BackgroundSession {
     was_minimized: bool,
     ghosted: bool,
     prior_ex_style: isize,
+    foreground_locked: bool,
 }
 
 impl BackgroundSession {
     pub fn enter(hwnd_raw: isize) -> Self {
+        Self::enter_with_lock(hwnd_raw, true)
+    }
+
+    pub fn enter_for_child(hwnd_raw: isize) -> Self {
+        Self::enter_with_lock(hwnd_raw, false)
+    }
+
+    fn enter_with_lock(hwnd_raw: isize, lock: bool) -> Self {
         let target_hwnd = HWND(hwnd_raw as *mut c_void);
         let prior_foreground = unsafe { GetForegroundWindow() };
         let prior_cursor = cursor_position();
@@ -320,7 +329,7 @@ impl BackgroundSession {
         let mut ghosted = false;
         let mut prior_ex_style = 0isize;
 
-        let _ = lock_foreground(true);
+        let foreground_locked = lock && lock_foreground(true);
         if was_minimized {
             prior_ex_style = unsafe { GetWindowLongPtrW(target_hwnd, GWL_EXSTYLE) };
             let layered_bits = (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) as isize;
@@ -342,6 +351,7 @@ impl BackgroundSession {
             was_minimized,
             ghosted,
             prior_ex_style,
+            foreground_locked,
         }
     }
 }
@@ -356,7 +366,9 @@ impl Drop for BackgroundSession {
                 SetWindowLongPtrW(self.target_hwnd, GWL_EXSTYLE, self.prior_ex_style);
             }
         }
-        let _ = lock_foreground(false);
+        if self.foreground_locked {
+            let _ = lock_foreground(false);
+        }
         if let Some((x, y)) = self.prior_cursor {
             unsafe {
                 let _ = SetCursorPos(x, y);
