@@ -91,3 +91,41 @@ python scripts/screenspot_eval.py --dataset screenspot-pro --source windows --li
 | 3 | 82/100 | 27/43 | 55/57 | 4,114.9 ms |
 
 **Verification and decision:** Overall and icon both spanned three hits; sample standard deviation was 1.53 hits for each. A 1–3 hit change is not enough to retain a candidate. Keep the optional seed control for reproducibility, not as an accuracy claim. The next candidate must beat the control by more than the measured variation on both disjoint splits.
+
+### Integer chooser follow-up
+
+The saved per-row outputs have no raw chooser replies, so they cannot rule out partial numeric matches. Commit `e43f4b1` requires a JSON integer label: zero abstains; invalid and out-of-range labels fall back. A regression test covers fractions, exponents, strings, booleans, and fenced integer zero. Reruns use the same seeded command above with `tiles-local` and output names `.artifacts/12h/pro-integer-choice-OFFSET-LIMIT.json`. At offset 0 the 48-row run measured 42/48 overall, 14/19 icon, 28/29 text and 9,699.2 ms median; the 100-row run measured 86/100, 30/43 icon, 56/57 text and 8,396.4 ms median. At offset 100 the 100-row artifact measured 84/100, 29/39 icon, 55/61 text and 8,096.5 ms median. These are fresh runs with a seed added, not an isolated estimate of the parser's impact. No grounding win: on development the result is just one overall hit above the best seeded single-crop control and ties it on icons.
+
+## Track 2 — Native Ollama GPU qualification
+
+**Hypothesis and sources:** [Model licensing and Windows runtime notes](../research/windows-local-vlm.md). Use the directly packaged Qwen3-VL-4B-Instruct Q4_K_M first, rather than importing a UI-TARS-2B-SFT quantization with an unverified vision projector. Qwen2.5-VL-3B-Instruct is restricted to noncommercial research.
+
+```text
+python scripts/screenspot_eval.py --dataset screenspot-v2 --source windows --limit 3 --mode raw --model qwen3-vl:4b-instruct --seed 42 --base-url http://127.0.0.1:11434/v1 --reasoning-effort "" --crop-frac 0.26 --workers 1 --out .artifacts/12h/v2-local-3-raw.json
+```
+
+**Verification and decision:** Ollama 0.40.23 with CUDA on the T4 offloaded 37/37 layers. Cold image requests hit the 60 s HTTP deadline during model load. After preloading and retrying, the three-row smoke measured 2/3 hits and 3,668.8 ms median latency. The full raw run with the same settings measured 56/159 hits, 33/63 icons, 23/96 text, 62/159 parsed and 1,643.4 ms median (`.artifacts/12h/v2-local-159-raw.json`). The full `zoom_raw` run measured 58/159 hits, 35/63 icons, 23/96 text, 61/159 parsed and 1,811.3 ms median (`.artifacts/12h/v2-local-159-zoom_raw.json`). The two extra hits and higher median latency do not establish a win. The public split contains no UI Automation trees, so a hybrid comparison requires a separate live Windows fixture. No sub-second result.
+
+## Track 3 — Five completed panel turns
+
+**Hypothesis and sources:** The panel could not supply a reference from the fourth or fifth most recent completed turn because it kept only three. Keep five bounded turns in the existing untrusted-context channel instead of extending the cap via a generated summary. The existing conversation cap, explicit app routing, and confirmation path are unchanged.
+
+**Verification and decision:** Kept in `b88490e`. The unit test completes turns out of order, checks unfinished turns are excluded, then verifies eviction after six completed turns. Context capacity rose from three to five completed turns; real follow-up quality and UI behavior were not measured.
+
+## Track 3 — Inline Stop and window restoration
+
+**Hypothesis and sources:** An inline Stop can safely interrupt a blocked run if the child gets a chance to unwind and window restoration does not depend on the child's survival. See [panel Stop research](../research/windows-panel-stop.md) for the Win32 process termination contract and the existing Ctrl+C decision.
+
+**Verification and decision:** Kept in `5f3fd43` and `b021ff1`. Process tests cover Stop before launch, cooperative exit, and a forced stop with a parent-owned drop guard. The parent gives the child two seconds to honor cancellation before forcing termination; this is a configured grace period, not a measured response time. Forced Stop reports indeterminate, not rollback or success. No visual check or live minimized-window restoration test.
+
+## Track 3 — Orb spring and native tooltip
+
+**Hypothesis and sources:** A time-based spring can smooth microphone level without coupling movement to frame delivery, and a native tooltip can explain the gestures without activating the orb. See [orb motion research](../research/windows-orb-motion.md) for the Win32 sources and alternatives.
+
+**Verification and decision:** Kept in `a896891`. A test checks spring convergence and equivalent updates at different frame partitions. The timer interval changed from 33 to 16 ms; delivered frame rate and hover appearance were not measured.
+
+## Track 1 — Icon-aware single-crop zoom
+
+**Hypothesis and sources:** Ask the model to locate the actual glyph rather than a nearby label, then distinguish it from similar glyphs inside one crop. This differs from tiling: it does not enumerate regions or rank candidates. See [icon zoom research](../research/screenspot-pro-icon-zoom.md) for the exact prompts and why a segmentation-based Set-of-Mark overlay was deferred.
+
+**Verification and decision:** The trial scored 82/100 overall and 27/43 icons on dev, versus seeded controls of 82–85 overall and 27–30 icons. On the offset-100 holdout it scored 84/100 overall and 30/39 icons, versus 82–83 overall and 29–30 icons. It did not beat the repeatability threshold on either split. Rejected; no Rust port.
