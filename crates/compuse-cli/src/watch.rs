@@ -869,9 +869,8 @@ fn dispatch_panel_input(
                         cmd.arg("--");
                         cmd.arg(&body);
                         match stream_run(cmd, |line| panel_bg.append_line("Run", line)) {
-                            Ok(Some(outcome)) => format!("{app}: {outcome}"),
-                            Ok(None) => format!("Stopped on {app}"),
-                            Err(error) => format!("Failed to start: {error}"),
+                            Ok(outcome) => format!("{app}: {outcome}"),
+                            Err(reason) => format!("Stopped on {app}: {reason}"),
                         }
                     }
                     Err(error) => format!("Failed to locate compuse: {error}"),
@@ -890,21 +889,22 @@ fn dispatch_panel_input(
 fn stream_run(
     mut command: std::process::Command,
     mut publish: impl FnMut(&str),
-) -> std::io::Result<Option<String>> {
+) -> Result<compuse_contracts::OperationOutcome, &'static str> {
     use std::io::{BufRead, BufReader};
     use std::process::Stdio;
 
     let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()?;
+        .spawn()
+        .map_err(|_| "could not start the run process")?;
     let mut outcome = None;
     let stdout = child.stdout.take().expect("piped stdout");
     let read = (|| {
         for line in BufReader::new(stdout).lines() {
             let line = line?;
             if let Some(value) = line.strip_prefix("outcome: ") {
-                outcome = Some(value.to_owned());
+                outcome = value.parse().ok();
             } else if line.starts_with("step ") {
                 publish(&line);
             }
@@ -914,9 +914,22 @@ fn stream_run(
     if read.is_err() {
         let _ = child.kill();
     }
-    let status = child.wait()?;
-    read?;
-    Ok(if status.success() { outcome } else { None })
+    let status = child
+        .wait()
+        .map_err(|_| "could not wait for the run process")?;
+    read.map_err(|_| "could not read run updates")?;
+    panel_run_outcome(status.success(), outcome)
+}
+
+#[cfg(any(windows, test))]
+fn panel_run_outcome(
+    success: bool,
+    outcome: Option<compuse_contracts::OperationOutcome>,
+) -> Result<compuse_contracts::OperationOutcome, &'static str> {
+    if !success {
+        return Err("the run process exited with an error");
+    }
+    outcome.ok_or("the run process did not report an outcome")
 }
 
 #[cfg(windows)]
@@ -1055,6 +1068,21 @@ mod tests {
     use compuse_companion::{AttentionPolicy, Author, Clock, Companion, Observation, SourceKind};
 
     use super::{follow, follow_with_hooks, render};
+
+    #[test]
+    fn panel_run_reports_safe_process_failure_reasons() {
+        use compuse_contracts::OperationOutcome::Refused;
+
+        assert_eq!(super::panel_run_outcome(true, Some(Refused)), Ok(Refused));
+        assert_eq!(
+            super::panel_run_outcome(false, Some(Refused)),
+            Err("the run process exited with an error")
+        );
+        assert_eq!(
+            super::panel_run_outcome(true, None),
+            Err("the run process did not report an outcome")
+        );
+    }
 
     #[test]
     fn panel_context_keeps_three_completed_turns_and_omits_unfinished_replies() {
