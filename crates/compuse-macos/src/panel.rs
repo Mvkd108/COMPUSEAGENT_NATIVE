@@ -102,7 +102,11 @@ define_class!(
             state.panel.orderFrontRegardless();
             state.result.setStringValue(&NSString::from_str("Listening for four seconds…"));
             std::thread::spawn(move || {
-                let (audio, _) = crate::mic::record_with_screen(Duration::from_secs(4), |_| {});
+                let _ = crate::tts::stop_speaking();
+                let mut barge_in = crate::tts::VoiceBargeIn::default();
+                let (audio, _) = crate::mic::record_with_screen(Duration::from_secs(4), |samples, _| {
+                    let _ = barge_in.observe(crate::mic::rms(samples));
+                });
                 let answer = audio.map(|recording| {
                     format!(
                         "Captured {:.1} seconds. Offline transcription is not available yet.",

@@ -9,6 +9,19 @@ pub struct Recording {
     pub sample_rate: u32,
 }
 
+struct Block {
+    samples: Vec<f32>,
+    captured_at: Instant,
+}
+
+pub(crate) fn rms(samples: &[f32]) -> f32 {
+    if samples.is_empty() {
+        0.
+    } else {
+        (samples.iter().map(|sample| sample * sample).sum::<f32>() / samples.len() as f32).sqrt()
+    }
+}
+
 fn mono<T: Sample>(input: &[T], channels: usize) -> Vec<f32>
 where
     f32: FromSample<T>,
@@ -28,7 +41,7 @@ where
 fn stream<T: SizedSample>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
-    samples: mpsc::SyncSender<Vec<f32>>,
+    samples: mpsc::SyncSender<Block>,
     errors: mpsc::SyncSender<String>,
 ) -> Result<Stream, String>
 where
@@ -38,8 +51,16 @@ where
     device
         .build_input_stream(
             config,
-            move |input: &[T], _| {
-                let _ = samples.try_send(mono(input, channels));
+            move |input: &[T], info| {
+                let now = Instant::now();
+                let stamp = info.timestamp();
+                let captured_at = now
+                    .checked_sub(stamp.callback.duration_since(stamp.capture))
+                    .unwrap_or(now);
+                let _ = samples.try_send(Block {
+                    samples: mono(input, channels),
+                    captured_at,
+                });
             },
             move |error| {
                 let _ = errors.try_send(error.to_string());
@@ -52,7 +73,7 @@ where
 pub fn record(
     duration: Duration,
     started: impl FnOnce(),
-    mut on_block: impl FnMut(&[f32]),
+    mut on_block: impl FnMut(&[f32], Instant),
 ) -> Result<Recording, String> {
     let device = cpal::default_host()
         .default_input_device()
@@ -96,9 +117,9 @@ pub fn record(
         let Some(block) = block else {
             break;
         };
-        let block = &block[..block.len().min(limit - samples.len())];
-        on_block(block);
-        samples.extend_from_slice(block);
+        let audio = &block.samples[..block.samples.len().min(limit - samples.len())];
+        on_block(audio, block.captured_at);
+        samples.extend_from_slice(audio);
         if samples.len() == limit || Instant::now() >= deadline {
             break;
         }
@@ -111,7 +132,7 @@ pub fn record(
 
 pub(crate) fn record_with_screen(
     duration: Duration,
-    on_block: impl FnMut(&[f32]),
+    on_block: impl FnMut(&[f32], Instant),
 ) -> (
     Result<Recording, String>,
     Option<crate::capture::CapturedFrame>,
@@ -163,7 +184,7 @@ mod tests {
             .spawn()
             .unwrap();
         let start = Instant::now();
-        let (audio, screenshot) = record_with_screen(Duration::from_secs(2), |_| {});
+        let (audio, screenshot) = record_with_screen(Duration::from_secs(2), |_, _| {});
         let audio = audio.unwrap();
         assert!(screenshot.is_some());
         assert!(audio.samples.iter().any(|sample| sample.abs() > 0.02));

@@ -147,3 +147,9 @@ The playback timing includes process and output startup; it is not voice-onset l
 Kept read-only AXStaticText values in the filtered snapshot so Job Watches can match text without an AX title. Retained password and payment guards. A live Chrome fixture observed a titleless static label in 81.19 ms, including attach; the live sensitive-field and visual refusal fixtures passed.
 
 Job Watch status and completion now survive hiding and showing the drawer. A generation test covers completion after the drawer is toggled and supersession by a new request. The ten-minute timeout was not waited out interactively.
+
+## Voice-start barge-in
+
+Starting push-to-talk stops and reaps Compuse's managed `say` before opening the input. The first input block above the RMS threshold also interrupts any speech started while listening. The live BlackHole fixture suspended its owned `say` so its output could not trigger the detector, then played the synthesized voice fixture on the loopback. The timestamp of the first qualifying captured block to child reap was **21.94 ms**; individual sample onset is not resolved within that 1,024-frame block.
+
+**Milestone commit.** `Interrupt owned speech at voice start`.

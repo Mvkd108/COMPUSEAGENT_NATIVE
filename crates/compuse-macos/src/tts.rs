@@ -26,6 +26,25 @@ pub fn stop_speaking() -> io::Result<()> {
     stop(&mut *lock()?)
 }
 
+#[derive(Default)]
+pub(crate) struct VoiceBargeIn {
+    heard_voice: bool,
+}
+
+impl VoiceBargeIn {
+    fn onset(&mut self, rms: f32) -> bool {
+        if self.heard_voice || rms < 0.015 || !rms.is_finite() {
+            return false;
+        }
+        self.heard_voice = true;
+        true
+    }
+
+    pub(crate) fn observe(&mut self, rms: f32) -> Option<io::Result<()>> {
+        self.onset(rms).then(stop_speaking)
+    }
+}
+
 fn lock() -> io::Result<MutexGuard<'static, Option<Child>>> {
     SPEECH
         .lock()
@@ -60,6 +79,51 @@ pub fn speak(text: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn voice_onset_ignores_silence_and_fires_once() {
+        let mut barge_in = VoiceBargeIn::default();
+        assert!(!barge_in.onset(0.));
+        assert!(!barge_in.onset(f32::NAN));
+        assert!(barge_in.onset(0.02));
+        assert!(!barge_in.onset(0.2));
+    }
+
+    #[test]
+    #[ignore = "requires BlackHole as default input and output and a local say clip"]
+    fn loopback_voice_onset_reaps_the_owned_speech_process() {
+        let clip = std::env::var_os("COMPUSE_LOOPBACK_CLIP").unwrap();
+        speak(&"This is a local speech test. ".repeat(100)).unwrap();
+        let pid = SPEECH.lock().unwrap().as_ref().unwrap().id();
+        assert!(
+            Command::new("/bin/kill")
+                .args(["-STOP", &pid.to_string()])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let mut playback = None;
+        let mut detector = VoiceBargeIn::default();
+        let mut elapsed = None;
+        let recording = crate::mic::record(
+            std::time::Duration::from_secs(3),
+            || playback = Some(Command::new("/usr/bin/afplay").arg(clip).spawn().unwrap()),
+            |samples, captured_at| {
+                if let Some(result) = detector.observe(crate::mic::rms(samples)) {
+                    result.unwrap();
+                    elapsed = Some(captured_at.elapsed());
+                }
+            },
+        );
+        let _ = stop_speaking();
+        assert!(playback.unwrap().wait().unwrap().success());
+        recording.unwrap();
+        assert!(SPEECH.lock().unwrap().is_none());
+        println!(
+            "First qualifying loopback block capture to say reap ms: {:.2}",
+            elapsed.unwrap().as_secs_f64() * 1000.
+        );
+    }
 
     #[test]
     #[ignore = "speaks through the active macOS audio session"]
