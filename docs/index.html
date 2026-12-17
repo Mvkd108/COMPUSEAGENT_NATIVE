@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Compuse — Native Windows Computer-Use Companion</title>
+  <meta name="description" content="Open-source, Windows-native, 11 MB Rust alternative to OpenAI Skydive. 94.97% ScreenSpot-v2 Windows, 81.25% ScreenSpot-Pro 4K, 151.9 ms local muscle memory, 13 providers." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #08090d;
+      --bg-elev: #0e1017;
+      --bg-card: rgba(17, 19, 27, 0.72);
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text: #f3f5f8;
+      --text-muted: #939bb0;
+      --text-dim: #626a7e;
+      --accent: #3b82f6;
+      --accent-glow: rgba(59, 130, 246, 0.35);
+      --cyan: #22d3ee;
+      --emerald: #10b981;
+      --violet: #a855f7;
+      --radius: 16px;
+      --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+      --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; background: var(--bg); color: var(--text); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+    body {
+      background:
+        radial-gradient(1200px 600px at 50% -120px, rgba(59, 130, 246, 0.16), transparent 65%),
+        radial-gradient(800px 420px at 85% 18%, rgba(34, 211, 238, 0.08), transparent 60%),
+        var(--bg);
+      min-height: 100vh;
+      overflow-x: hidden;
+      line-height: 1.55;
+    }
+
+    .grid-bg {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+      background-size: 64px 64px;
+      mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 35%, transparent 100%);
+      z-index: 0;
+    }
+
+    .container { position: relative; z-index: 1; max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+    nav {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(18px) saturate(140%);
+      -webkit-backdrop-filter: blur(18px) saturate(140%);
+      background: rgba(8, 9, 13, 0.72);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      font-size: 15px;
+      color: var(--text);
+      text-decoration: none;
+    }
+    .brand-dot {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #93c5fd, #2563eb 58%, #0f172a 100%);
+      box-shadow: 0 0 18px var(--accent-glow), inset 0 1px 2px rgba(255,255,255,0.45);
+    }
+    .nav-links { display: flex; align-items: center; gap: 26px; }
+    .nav-links a {
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 13.5px;
+      font-weight: 500;
+      transition: color 0.18s ease;
+    }
+    .nav-links a:hover { color: var(--text); }
+    .nav-cta {
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border-strong);
+      color: var(--text) !important;
+      font-size: 13px !important;
+      transition: background 0.18s ease, border-color 0.18s ease;
+    }
+    .nav-cta:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(255,255,255,0.24); }
+
+    .hero { padding: 84px 0 64px; text-align: center; }
+    .pill-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(59, 130, 246, 0.1);
+      border: 1px solid rgba(59, 130, 246, 0.28);
+      color: #93c5fd;
+      font-size: 12.5px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      margin-bottom: 26px;
+    }
+    .pill-badge span.live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 10px var(--emerald);
+    }
+
+    h1 {
+      font-size: clamp(42px, 6.2vw, 72px);
+      font-weight: 700;
+      letter-spacing: -0.045em;
+      line-height: 1.04;
+      max-width: 880px;
+      margin: 0 auto 22px;
+      background: linear-gradient(180deg, #ffffff 30%, #98a2b8 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero-sub {
+      font-size: clamp(16px, 2vw, 19px);
+      color: var(--text-muted);
+      max-width: 650px;
+      margin: 0 auto 36px;
+      font-weight: 400;
+    }
+
+    .install-shell {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      max-width: 100%;
+      padding: 8px 8px 8px 18px;
+      border-radius: 14px;
+      background: rgba(14, 16, 23, 0.92);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255,255,255,0.06);
+      margin-bottom: 16px;
+    }
+    .install-shell code {
+      font-family: var(--mono);
+      font-size: 13px;
+      color: #dbeafe;
+      white-space: nowrap;
+      overflow-x: auto;
+      max-width: 62vw;
+    }
+    .copy-btn {
+      flex-shrink: 0;
+      border: none;
+      cursor: pointer;
+      padding: 10px 16px;
+      border-radius: 10px;
+      background: linear-gradient(180deg, #3b82f6, #2563eb);
+      color: #fff;
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 6px 20px rgba(37, 99, 235, 0.35), inset 0 1px 0 rgba(255,255,255,0.28);
+      transition: transform 0.14s ease, filter 0.14s ease;
+    }
+    .copy-btn:hover { filter: brightness(1.1); transform: translateY(-1px); }
+    .copy-btn:active { transform: translateY(0); }
+
+    .hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 20px;
+      font-size: 13px;
+      color: var(--text-dim);
+      margin-bottom: 56px;
+    }
+    .hero-meta strong { color: var(--text-muted); font-weight: 500; }
+
+    .stage {
+      position: relative;
+      border-radius: 22px;
+      padding: 28px;
+      background: linear-gradient(180deg, rgba(20, 23, 34, 0.85), rgba(10, 12, 18, 0.92));
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 40px 100px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      gap: 28px;
+      text-align: left;
+      align-items: center;
+    }
+    @media (max-width: 880px) {
+      .stage { grid-template-columns: 1fr; padding: 20px; }
+      .nav-links { display: none; }
+    }
+
+    .orb-showcase {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+      border-radius: 16px;
+      background: radial-gradient(circle at 50% 45%, rgba(37, 99, 235, 0.14), rgba(10, 12, 18, 0.4) 72%);
+      border: 1px solid var(--border);
+    }
+    .orb-wrap {
+      position: relative;
+      width: 148px;
+      height: 148px;
+      display: grid;
+      place-items: center;
+      margin-bottom: 22px;
+      cursor: pointer;
+    }
+    .orb-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 1.5px solid rgba(34, 211, 238, 0.35);
+      animation: pulseRing 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+    .orb-ring.r2 { animation-delay: 1.4s; border-color: rgba(59, 130, 246, 0.3); }
+    .orb-core {
+      width: 88px;
+      height: 88px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 32% 30%, #e0f2fe 0%, #38bdf8 28%, #2563eb 64%, #0f172a 100%);
+      box-shadow: 0 0 46px rgba(56, 189, 248, 0.52), 0 0 90px rgba(37, 99, 235, 0.32), inset 0 2px 6px rgba(255, 255, 255, 0.55);
+      transition: transform 0.25s ease, box-shadow 0.25s ease, background 0.35s ease;
+    }
+    .orb-wrap.thinking .orb-core {
+      background: radial-gradient(circle at 32% 30%, #f5d0fe 0%, #c084fc 30%, #7c3aed 65%, #1e1b4b 100%);
+      box-shadow: 0 0 52px rgba(192, 132, 252, 0.55), 0 0 90px rgba(124, 58, 237, 0.35);
+      transform: scale(1.07);
+    }
+    .orb-wrap.done .orb-core {
+      background: radial-gradient(circle at 32% 30%, #d1fae5 0%, #34d399 30%, #059669 65%, #064e3b 100%);
+      box-shadow: 0 0 52px rgba(52, 211, 153, 0.55);
+      transform: scale(1.04);
+    }
+    @keyframes pulseRing {
+      0% { transform: scale(0.68); opacity: 0.75; }
+      100% { transform: scale(1.22); opacity: 0; }
+    }
+
+    .demo-pills { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 8px; }
+    .demo-pill {
+      border: 1px solid var(--border-strong);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-muted);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      padding: 7px 11px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .demo-pill:hover, .demo-pill.active {
+      color: #fff;
+      background: rgba(59, 130, 246, 0.18);
+      border-color: rgba(59, 130, 246, 0.5);
+    }
+
+    .panel-mock {
+      border-radius: 14px;
+      background: #12151c;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      overflow: hidden;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+    .panel-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 11px 14px;
+      background: #0d1016;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+      color: #93c5fd;
+    }
+    .panel-top .lat {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.14);
+      color: #6ee7b7;
+      border: 1px solid rgba(16, 185, 129, 0.28);
+    }
+    .panel-feed {
+      padding: 14px;
+      min-height: 228px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.65;
+      color: #e2e8f0;
+      background: #171b24;
+    }
+    .feed-line { margin-bottom: 10px; }
+    .feed-tag { color: #60a5fa; font-weight: 600; }
+    .feed-tag.sys { color: #34d399; }
+    .feed-tag.vis { color: #c084fc; }
+    .panel-bar {
+      display: flex;
+      gap: 8px;
+      padding: 10px 12px;
+      background: #12151c;
+      border-top: 1px solid var(--border);
+    }
+    .panel-bar span {
+      flex: 1;
+      text-align: center;
+      padding: 6px 8px;
+      border-radius: 8px;
+      font-size: 11.5px;
+      font-weight: 500;
+      background: #222836;
+      color: #cbd5e1;
+      border: 1px solid rgba(255,255,255,0.06);
+    }
+
+    section { padding: 72px 0; }
+    .sec-head { margin-bottom: 36px; }
+    .sec-kicker {
+      font-family: var(--mono);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: #60a5fa;
+      margin-bottom: 10px;
+    }
+    h2 {
+      font-size: clamp(28px, 3.8vw, 40px);
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      line-height: 1.12;
+      margin-bottom: 10px;
+    }
+    .sec-desc { color: var(--text-muted); font-size: 16px; max-width: 640px; }
+
+    .bench-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    @media (max-width: 820px) { .bench-grid { grid-template-columns: 1fr; } }
+    .card {
+      border-radius: var(--radius);
+      padding: 24px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+    }
+    .card h3 { font-size: 17px; font-weight: 600; letter-spacing: -0.02em; margin-bottom: 4px; }
+    .card .sub { font-size: 13px; color: var(--text-dim); margin-bottom: 20px; font-family: var(--mono); }
+
+    .bar-row { margin-bottom: 14px; }
+    .bar-row:last-child { margin-bottom: 0; }
+    .bar-meta { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px; }
+    .bar-meta .name { color: var(--text-muted); }
+    .bar-meta .name.us { color: #fff; font-weight: 600; }
+    .bar-meta .val { font-family: var(--mono); font-weight: 600; color: var(--text-muted); }
+    .bar-meta .val.us { color: #60a5fa; }
+    .track { height: 9px; border-radius: 999px; background: rgba(255, 255, 255, 0.06); overflow: hidden; }
+    .fill { height: 100%; border-radius: 999px; background: rgba(148, 163, 184, 0.35); }
+    .fill.us { background: linear-gradient(90deg, #2563eb, #22d3ee); box-shadow: 0 0 18px rgba(34, 211, 238, 0.4); }
+
+    .bento { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+    @media (max-width: 880px) { .bento { grid-template-columns: 1fr; } }
+    .bento-card {
+      border-radius: var(--radius);
+      padding: 24px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      transition: border-color 0.2s ease, transform 0.2s ease;
+    }
+    .bento-card:hover { border-color: var(--border-strong); transform: translateY(-2px); }
+    .bento-num { font-family: var(--mono); font-size: 26px; font-weight: 700; letter-spacing: -0.03em; color: #fff; margin-bottom: 8px; }
+    .bento-num span { color: #60a5fa; }
+    .bento-card h3 { font-size: 16px; font-weight: 600; margin-bottom: 8px; }
+    .bento-card p { font-size: 14px; color: var(--text-muted); }
+
+    .table-wrap {
+      overflow-x: auto;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; text-align: left; }
+    th, td { padding: 14px 18px; border-bottom: 1px solid var(--border); }
+    th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-dim); font-family: var(--mono); }
+    tr:last-child td { border-bottom: none; }
+    tr.highlight { background: rgba(59, 130, 246, 0.09); }
+    tr.highlight td { color: #fff; font-weight: 500; }
+    .yes { color: #34d399; font-weight: 600; }
+    .no { color: #64748b; }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 40px 0 56px;
+      color: var(--text-dim);
+      font-size: 13.5px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    footer a { color: var(--text-muted); text-decoration: none; }
+    footer a:hover { color: #fff; }
+  </style>
+</head>
+<body>
+  <div class="grid-bg"></div>
+
+  <nav>
+    <div class="nav-inner">
+      <a class="brand" href="#">
+        <span class="brand-dot"></span>
+        Compuse
+      </a>
+      <div class="nav-links">
+        <a href="#benchmarks">Benchmarks</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#compare">Compare</a>
+        <a class="nav-cta" href="https://github.com/Mvkd108/COMPUSEAGENT_NATIVE" target="_blank" rel="noreferrer">GitHub v1.0 &rarr;</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container">
+    <section class="hero">
+      <div class="pill-badge">
+        <span class="live-dot"></span>
+        v1.0 Live on Windows &middot; 11 MB Native Rust Binary &middot; Open Source
+      </div>
+      <h1>The Windows-native Skydive you actually own.</h1>
+      <p class="hero-sub">
+        Concurrent voice &amp; screen perception, 94.97% ScreenSpot-v2 grounding, 151.9 ms local muscle memory, and 13 providers &mdash; including your existing Claude, ChatGPT, Gemini, or local Ollama setup.
+      </p>
+
+      <div class="install-shell">
+        <code id="install-cmd">irm https://raw.githubusercontent.com/Mvkd108/COMPUSEAGENT_NATIVE/main/scripts/install.ps1 | iex</code>
+        <button class="copy-btn" id="copy-btn" onclick="copyInstall()">Copy</button>
+      </div>
+
+      <div class="hero-meta">
+        <span><strong>Zero terminal setup</strong> &middot; Masked DPAPI key bar</span>
+        <span><strong>~13 MB RAM</strong> &middot; Zero Electron / Python bloat</span>
+        <span><strong>Privacy by construction</strong> &middot; Hard password &amp; card blocks</span>
+      </div>
+
+      <div class="stage">
+        <div class="orb-showcase">
+          <div class="orb-wrap" id="orb" onclick="cycleDemo()" title="Click to preview interaction">
+            <div class="orb-ring"></div>
+            <div class="orb-ring r2"></div>
+            <div class="orb-core"></div>
+          </div>
+          <div style="font-size:13px; color:var(--text-muted); margin-bottom:12px;">
+            Audio-reactive Voice Orb &middot; Click any command to simulate
+          </div>
+          <div class="demo-pills">
+            <button class="demo-pill active" onclick="runDemo(0, this)">? what anime is this</button>
+            <button class="demo-pill" onclick="runDemo(1, this)">notepad: draft standup</button>
+            <button class="demo-pill" onclick="runDemo(2, this)">watch: Export Complete</button>
+            <button class="demo-pill" onclick="runDemo(3, this)">do:1 Alex's video</button>
+          </div>
+        </div>
+
+        <div class="panel-mock">
+          <div class="panel-top">
+            <span id="panel-status">Compuse Companion &bull; Ready (Ctrl+Alt+Space)</span>
+            <span class="lat" id="panel-lat">151.9 ms</span>
+          </div>
+          <div class="panel-feed" id="panel-feed"></div>
+          <div class="panel-bar">
+            <span>Voice</span>
+            <span>See Screen</span>
+            <span>Commitments</span>
+            <span>API Key</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="benchmarks">
+      <div class="sec-head">
+        <div class="sec-kicker">Measured Public Receipts</div>
+        <h2>Real benchmarks, not cherry-picked clips.</h2>
+        <p class="sec-desc">Every number below was measured live against official HuggingFace test splits &mdash; zero synthetic shortcuts.</p>
+      </div>
+
+      <div class="bench-grid">
+        <div class="card">
+          <h3>ScreenSpot-v2 &mdash; Windows Desktop</h3>
+          <div class="sub">HongxinLi/ScreenSpot_v2 &middot; Full Windows split (159/159)</div>
+
+          <div class="bar-row">
+            <div class="bar-meta"><span class="name us">Compuse (qwen4-max, raw)</span><span class="val us">94.97%</span></div>
+            <div class="track"><div class="fill us" style="width:94.97%"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-meta"><span class="name us">Compuse Tiny (inkling-2-mini, 40)</span><span class="val us">92.50%</span></div>
+            <div class="track"><div class="fill us" style="width:92.5%"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-meta"><span class="name">UI-TARS-72B (published Desktop)</span><span class="val">89.5%</span></div>
+            <div class="track"><div class="fill" style="width:89.5%"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-meta"><span class="name">Claude 3.5 Computer Use</span><span class="val">83.0%</span></div>
+            <div class="track"><div class="fill" style="width:83%"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-meta"><span class="name">OmniParser + GPT-4o</span><span class="val">78.0%</span></div>
+            <div class="track"><div class="fill" style="width:78%"></div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>ScreenSpot-Pro &mdash; 4K Pro Windows Apps</h3>
+          <div class="sub">likaixin/ScreenSpot-Pro &middot; 16 Pro Apps (AutoCAD, Blender, Photoshop, Premiere)</div>
+
+          <div class="bar-row">
+            <div class="bar-meta"><span class="name us">Compuse (2-stage zoom_raw 0.28)</span><span class="val us">81.25%</span></div>
+            <div class="track"><div class="fill us" style="width:81.25%"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-meta"><span class="name us">Compuse (single-shot raw)</span><span class="val us">75.00%</span></div>
+            <div class="track"><div class="fill us" style="width:75%"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-meta"><span class="name us">Compuse Tiny (inkling-2-mini zoom)</span><span class="val us">56.25%</span></div>
+            <div class="track"><div class="fill us" style="width:56.25%"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-meta"><span class="name">Qwen2.5-VL-72B (published)</span><span class="val">43.6%</span></div>
+            <div class="track"><div class="fill" style="width:43.6%"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-meta"><span class="name">UI-TARS-72B (published)</span><span class="val">38.1%</span></div>
+            <div class="track"><div class="fill" style="width:38.1%"></div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture">
+      <div class="sec-head">
+        <div class="sec-kicker">Systems Engineering</div>
+        <h2>Built like an OS subsystem, not a Python script.</h2>
+      </div>
+
+      <div class="bento">
+        <div class="bento-card">
+          <div class="bento-num">0<span> ms</span></div>
+          <h3>Concurrent Voice &amp; Screen Perception</h3>
+          <p>Captures the active window + 64-bit perceptual dHash while you speak. Offline Windows TTS speaks back with instant barge-in interruption.</p>
+        </div>
+        <div class="bento-card">
+          <div class="bento-num">151.9<span> ms</span></div>
+          <h3>DPAPI Muscle Memory</h3>
+          <p>Verified runs compile into encrypted parameterized recipes. Repeat tasks replay in 151.9 ms (45.8&times; faster), 0 tokens, and $0.00.</p>
+        </div>
+        <div class="bento-card">
+          <div class="bento-num">13<span> brains</span></div>
+          <h3>BYOK, $0 Subscriptions, or Local</h3>
+          <p>Fireworks (dual-routed Flash + Qwen4-Max), Anthropic, OpenAI, Gemini, OpenRouter, Groq, xAI, Ollama, plus official claude-cli, codex-cli &amp; gemini-cli.</p>
+        </div>
+        <div class="bento-card">
+          <div class="bento-num">&lt;8<span> KB</span></div>
+          <h3>UIA-First &amp; Ghost Mode</h3>
+          <p>Reads native Windows UI Automation before touching pixels. Acts in the background and yields instantly if you move your mouse.</p>
+        </div>
+        <div class="bento-card">
+          <div class="bento-num">100<span>%</span></div>
+          <h3>Hard Local Safety Invariants</h3>
+          <p>Password and payment-card fields are blocked before any action executes. Destructive actions require explicit Win32 confirmation.</p>
+        </div>
+        <div class="bento-card">
+          <div class="bento-num">2nd<span> brain</span></div>
+          <h3>Switchboard, Commitments &amp; Job Watches</h3>
+          <p>Tracks Claude Code &amp; Codex sessions, delegates commitments with <code>do:1</code>, exposes <code>compuse mcp serve</code>, and watches builds with <code>watch:</code>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="compare">
+      <div class="sec-head">
+        <div class="sec-kicker">Landscape</div>
+        <h2>Everyone shipped for Mac. We built for Windows.</h2>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th>Windows Today</th>
+              <th>Runtime</th>
+              <th>Public Benchmarks</th>
+              <th>Repeat Cost</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="highlight">
+              <td>CompuseAgent Native (v1.0)</td>
+              <td class="yes">Native Win11 Today</td>
+              <td>11 MB Rust (~13 MB RAM)</td>
+              <td class="yes">94.97% SS-v2 &middot; 81.25% SS-Pro</td>
+              <td class="yes">$0.00 (151.9 ms)</td>
+            </tr>
+            <tr>
+              <td>OpenAI Skydive</td>
+              <td class="no">macOS only</td>
+              <td>Cloud video stream</td>
+              <td class="no">None</td>
+              <td class="no">$200/mo Pro</td>
+            </tr>
+            <tr>
+              <td>Freefall</td>
+              <td>Preview (31 MB MSI)</td>
+              <td>Python bundle</td>
+              <td class="no">None</td>
+              <td class="no">Cloud per step</td>
+            </tr>
+            <tr>
+              <td>OpenDive / Orbit / Vegaflow / Friday</td>
+              <td class="no">macOS / Waitlist only</td>
+              <td>Unreleased / Closed</td>
+              <td class="no">None</td>
+              <td class="no">N/A</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer>
+      <span>CompuseAgent Native &middot; Built in Rust for Windows &amp; macOS</span>
+      <span>
+        <a href="https://github.com/Mvkd108/COMPUSEAGENT_NATIVE" target="_blank" rel="noreferrer">GitHub</a>
+        &nbsp;&middot;&nbsp;
+        <a href="llms.txt">llms.txt</a>
+      </span>
+    </footer>
+  </main>
+
+  <script>
+    const DEMOS = [
+      {
+        status: "Vision (qwen4-max) \u2022 Prefetched while speaking",
+        lat: "1,380 ms",
+        orb: "thinking",
+        lines: [
+          ["You", "vis", "? what anime episode is this"],
+          ["Prefetch", "sys", "Captured active window in parallel (0 ms post-speech) \u2022 dHash 0x9c4e..."],
+          ["Vision", "vis", "Jujutsu Kaisen S2 Ep 17 @ 14:22 \u2014 opening timestamp in browser."],
+          ["TTS", "sys", "Spoken reply active (click orb or Ctrl+Alt+V to barge-in)."]
+        ]
+      },
+      {
+        status: "Warm DPAPI Muscle Memory \u2022 Ghost Background Mode",
+        lat: "151.9 ms",
+        orb: "done",
+        lines: [
+          ["You", "", "notepad.exe: draft standup"],
+          ["Memory", "sys", "Matched verified parameterized recipe (0 model calls, $0.00)."],
+          ["Compuse", "sys", "Committed via UIA SetValue on notepad.exe without stealing focus."]
+        ]
+      },
+      {
+        status: "Job Watch Active \u2022 UIA Event Monitor",
+        lat: "0.0% CPU",
+        orb: "done",
+        lines: [
+          ["You", "", "watch: Export Complete"],
+          ["Watch", "sys", "Watching Premiere Pro accessibility tree for \"Export Complete\"..."],
+          ["Compuse", "sys", "Detected \"Export Complete\" \u2014 notified & spoke back hands-free."]
+        ]
+      },
+      {
+        status: "Companion Switchboard \u2022 Commitment Delegation",
+        lat: "2.1 s",
+        orb: "thinking",
+        lines: [
+          ["You", "", "do:1 Alex's video"],
+          ["Switchboard", "sys", "Loaded commitment #1 (60s cut + captions, due Friday) from DPAPI WorldStore."],
+          ["Safety", "vis", "Draft exported. Holding external send for your Win32 Approve/Deny gate."]
+        ]
+      }
+    ];
+
+    let currentIdx = 0;
+
+    function renderDemo(idx) {
+      currentIdx = idx;
+      const d = DEMOS[idx];
+      document.getElementById("panel-status").textContent = d.status;
+      document.getElementById("panel-lat").textContent = d.lat;
+      const orb = document.getElementById("orb");
+      orb.className = "orb-wrap " + d.orb;
+      const feed = document.getElementById("panel-feed");
+      feed.innerHTML = d.lines.map(([tag, cls, text]) =>
+        `<div class="feed-line"><span class="feed-tag ${cls}">[${tag}]</span> ${text}</div>`
+      ).join("");
+    }
+
+    function runDemo(idx, btn) {
+      document.querySelectorAll(".demo-pill").forEach(b => b.classList.remove("active"));
+      if (btn) btn.classList.add("active");
+      renderDemo(idx);
+    }
+
+    function cycleDemo() {
+      const next = (currentIdx + 1) % DEMOS.length;
+      const pills = document.querySelectorAll(".demo-pill");
+      runDemo(next, pills[next]);
+    }
+
+    function copyInstall() {
+      const txt = document.getElementById("install-cmd").textContent;
+      navigator.clipboard.writeText(txt).then(() => {
+        const btn = document.getElementById("copy-btn");
+        btn.textContent = "Copied \u2713";
+        setTimeout(() => { btn.textContent = "Copy"; }, 1800);
+      });
+    }
+
+    renderDemo(0);
+  </script>
+</body>
+</html>

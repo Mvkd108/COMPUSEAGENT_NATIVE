@@ -1,0 +1,21 @@
+# CompuseAgent Native
+
+> Open-source, Windows-native, 11 MB Rust alternative to OpenAI Skydive.
+
+## Install (Windows)
+`irm https://raw.githubusercontent.com/Mvkd108/COMPUSEAGENT_NATIVE/main/scripts/install.ps1 | iex`
+
+## Measured Public Benchmarks
+- ScreenSpot-v2 (Full Windows split, 159/159): 94.97% overall (95.24% icon, 94.79% text, 2.27s median) on Fireworks `qwen4-max` (`reasoning_effort=none`).
+- ScreenSpot-v2 Tiny tier (`inkling-2-mini`, 40 Windows): 92.50% overall (100% text, 87.5% icon).
+- ScreenSpot-Pro 4K (48 balanced across all 16 pro Windows apps): 81.25% overall (89.66% text, 68.42% icon) with 2-stage `zoom_raw` (`0.28` crop).
+- Local 2-pass muscle memory: Pass 1 100% (6,950 ms) -> Pass 2 100% in 151.9 ms (45.8x faster), 0 tokens, $0.00.
+
+## Key Features
+- Native Windows 11 Dark Fluent/Mica Companion Panel (`Ctrl+Alt+Space`) + Audio-Reactive Floating Voice Orb.
+- Concurrent screen perception while speaking + silence-detected VAD + offline Windows TTS + instant barge-in.
+- 13 providers: Fireworks (auto-dual-routed Flash + Qwen4-Max), Anthropic, OpenAI, Gemini, OpenRouter, Groq, xAI, DeepSeek, Ollama, vLLM, plus sanctioned `claude-cli`, `codex-cli`, and `gemini-cli` ($0 API fee).
+- Windows DPAPI encryption at rest, hard local password & payment-card write blocks, Ghost background execution, Job Watches (`watch: <text>`), and `compuse mcp serve`.
+
+## Repository
+https://github.com/Mvkd108/COMPUSEAGENT_NATIVE

@@ -434,6 +434,69 @@ fn delegate_open_commitment(index_one_based: usize) {
 }
 
 #[cfg(windows)]
+fn spawn_job_watch(
+    needle: String,
+    target: Option<String>,
+    panel: Option<Arc<compuse_windows::panel::CompanionPanel>>,
+) {
+    let intro = format!(
+        "Watching {} for \"{needle}\" (up to 10 min)...",
+        target.as_deref().unwrap_or("active window")
+    );
+    if let Some(p) = &panel {
+        p.set_status(&format!("Watching for \"{needle}\"..."));
+        p.append_line("Watch", &intro);
+    } else {
+        let _ = crate::notify::send_notification("Compuse Watch", &intro);
+    }
+    std::thread::spawn(move || {
+        let needle_lower = needle.to_lowercase();
+        let deadline = std::time::Instant::now() + Duration::from_secs(600);
+        let mut found = false;
+        while std::time::Instant::now() < deadline {
+            let matched = compuse_windows::desktop::list_windows()
+                .into_iter()
+                .filter(|w| {
+                    target
+                        .as_deref()
+                        .is_none_or(|t| w.image_name.eq_ignore_ascii_case(t))
+                })
+                .any(|w| w.title.to_lowercase().contains(&needle_lower));
+            if matched {
+                found = true;
+                break;
+            }
+            if let Some(app_name) = &target
+                && let Ok(exe) = std::env::current_exe()
+                && let Ok(out) = std::process::Command::new(exe)
+                    .args(["snapshot", "--app", app_name])
+                    .output()
+                && String::from_utf8_lossy(&out.stdout)
+                    .to_lowercase()
+                    .contains(&needle_lower)
+            {
+                found = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1500));
+        }
+        if found {
+            let msg = format!("Detected \"{needle}\"!");
+            if let Some(p) = &panel {
+                p.append_line("Watch", &msg);
+            }
+            let _ = crate::notify::send_notification("Compuse Watch", &msg);
+            compuse_windows::tts::speak_async(&msg);
+        } else if let Some(p) = &panel {
+            p.append_line("Watch", &format!("Timed out waiting for \"{needle}\"."));
+        }
+        if let Some(p) = &panel {
+            p.set_status("Ready");
+        }
+    });
+}
+
+#[cfg(windows)]
 pub fn dispatch_hud_input(raw: &str, active_app: Option<String>) {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -447,6 +510,16 @@ pub fn dispatch_hud_input(raw: &str, active_app: Option<String>) {
         let summary = format_open_commitments_summary();
         let _ = crate::notify::send_notification("Compuse Commitments", &summary);
         return;
+    }
+    if let Some(rest) = trimmed
+        .strip_prefix("watch:")
+        .or_else(|| trimmed.strip_prefix("wait:"))
+    {
+        let needle = rest.trim().to_owned();
+        if !needle.is_empty() {
+            spawn_job_watch(needle, active_app, None);
+            return;
+        }
     }
     if let Some(rest) = trimmed
         .strip_prefix("do:")
@@ -597,6 +670,16 @@ fn dispatch_panel_input(
         let summary = format_open_commitments_summary();
         panel.append_line("Commitments", &summary);
         return;
+    }
+    if let Some(rest) = trimmed
+        .strip_prefix("watch:")
+        .or_else(|| trimmed.strip_prefix("wait:"))
+    {
+        let needle = rest.trim().to_owned();
+        if !needle.is_empty() {
+            spawn_job_watch(needle, active_app, Some(Arc::clone(panel)));
+            return;
+        }
     }
     if let Some(rest) = trimmed
         .strip_prefix("do:")
