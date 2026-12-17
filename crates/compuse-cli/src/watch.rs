@@ -697,11 +697,19 @@ fn add_panel_context(command: &mut std::process::Command, context: Option<&str>)
 }
 
 #[cfg(windows)]
+struct PanelRun {
+    id: usize,
+    stop: Arc<AtomicBool>,
+    worker: std::thread::JoinHandle<()>,
+}
+
+#[cfg(windows)]
 fn dispatch_panel_input(
     raw: &str,
     active_app: Option<String>,
     panel: &Arc<compuse_windows::panel::CompanionPanel>,
     conversation: &Arc<Mutex<PanelConversation>>,
+    active_run: &mut Option<PanelRun>,
 ) {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -837,6 +845,16 @@ fn dispatch_panel_input(
             });
         }
         crate::mode::ExecutionMode::Background | crate::mode::ExecutionMode::Foreground => {
+            if active_run
+                .as_ref()
+                .is_some_and(|run| !run.worker.is_finished())
+            {
+                panel.append_line(
+                    "Compuse",
+                    "A run is already active. Stop it before starting another.",
+                );
+                return;
+            }
             let mode_arg = mode.as_str().to_owned();
             let Some(app) = target_app else {
                 panel.append_line(
@@ -848,7 +866,11 @@ fn dispatch_panel_input(
             panel_bg.set_status(&format!("Running ({mode_arg}) on {app}..."));
             panel_bg.append_line("Compuse", &format!("Running ({mode_arg}) on {app}: {body}"));
             let (turn, context) = conversation.lock().unwrap().begin(trimmed);
-            std::thread::spawn(move || {
+            let id = turn.0 as usize + 1;
+            let stop = Arc::new(AtomicBool::new(false));
+            let stop_worker = Arc::clone(&stop);
+            panel_bg.set_run(Some(id));
+            let worker = std::thread::spawn(move || {
                 let started = std::time::Instant::now();
                 let outcome = match std::env::current_exe() {
                     Ok(exe) => {
@@ -868,9 +890,17 @@ fn dispatch_panel_input(
                         add_panel_context(&mut cmd, context.as_deref());
                         cmd.arg("--");
                         cmd.arg(&body);
-                        match stream_run(cmd, |line| panel_bg.append_line("Run", line)) {
-                            Ok(outcome) => format!("{app}: {outcome}"),
-                            Err(reason) => format!("Stopped on {app}: {reason}"),
+                        match stream_run(cmd, &stop_worker, |line| {
+                            panel_bg.append_line("Run", line)
+                        }) {
+                            Ok(PanelRunResult::Finished(outcome)) => format!("{app}: {outcome}"),
+                            Ok(PanelRunResult::StoppedBeforeStart) => {
+                                format!("{app}: stopped before launch; no action taken")
+                            }
+                            Ok(PanelRunResult::Terminated) => format!(
+                                "{app}: indeterminate — stopped; previous actions may have taken effect"
+                            ),
+                            Err(reason) => format!("Run on {app}: {reason}"),
                         }
                     }
                     Err(error) => format!("Failed to locate compuse: {error}"),
@@ -878,47 +908,80 @@ fn dispatch_panel_input(
                 let ms = started.elapsed().as_millis();
                 panel_bg.append_line(&format!("Compuse · {ms} ms"), &outcome);
                 conversation_bg.lock().unwrap().complete(turn, &outcome);
+                panel_bg.set_run(None);
                 panel_bg.set_status("Ready");
                 compuse_windows::tts::speak_async(&outcome);
             });
+            *active_run = Some(PanelRun { id, stop, worker });
         }
     }
 }
 
 #[cfg(windows)]
+#[derive(Debug, PartialEq, Eq)]
+enum PanelRunResult {
+    Finished(compuse_contracts::OperationOutcome),
+    StoppedBeforeStart,
+    Terminated,
+}
+
+#[cfg(windows)]
 fn stream_run(
     mut command: std::process::Command,
-    mut publish: impl FnMut(&str),
-) -> Result<compuse_contracts::OperationOutcome, &'static str> {
+    stop: &AtomicBool,
+    mut publish: impl FnMut(&str) + Send,
+) -> Result<PanelRunResult, &'static str> {
     use std::io::{BufRead, BufReader};
     use std::process::Stdio;
 
+    if stop.load(Ordering::Acquire) {
+        return Ok(PanelRunResult::StoppedBeforeStart);
+    }
     let mut child = command
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| "could not start the run process")?;
-    let mut outcome = None;
     let stdout = child.stdout.take().expect("piped stdout");
-    let read = (|| {
-        for line in BufReader::new(stdout).lines() {
-            let line = line?;
-            if let Some(value) = line.strip_prefix("outcome: ") {
-                outcome = value.parse().ok();
-            } else if line.starts_with("step ") {
-                publish(&line);
+    std::thread::scope(|scope| {
+        let reader = scope.spawn(move || {
+            let mut outcome = None;
+            for line in BufReader::new(stdout).lines() {
+                let line = line?;
+                if let Some(value) = line.strip_prefix("outcome: ") {
+                    outcome = value.parse().ok();
+                } else if line.starts_with("step ") {
+                    publish(&line);
+                }
             }
+            Ok::<_, std::io::Error>(outcome)
+        });
+        let (status, terminated) = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break (Ok(status), false),
+                Ok(None) => {}
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break (Err(error), false);
+                }
+            }
+            if stop.load(Ordering::Acquire) && child.kill().is_ok() {
+                break (child.wait(), true);
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        };
+        let status = status.map_err(|_| "could not wait for the run process")?;
+        if terminated {
+            return Ok(PanelRunResult::Terminated);
         }
-        Ok::<_, std::io::Error>(())
-    })();
-    if read.is_err() {
-        let _ = child.kill();
-    }
-    let status = child
-        .wait()
-        .map_err(|_| "could not wait for the run process")?;
-    read.map_err(|_| "could not read run updates")?;
-    panel_run_outcome(status.success(), outcome)
+        let outcome = reader
+            .join()
+            .map_err(|_| "could not read run updates")?
+            .map_err(|_| "could not read run updates")?;
+        panel_run_outcome(status.success(), outcome).map(PanelRunResult::Finished)
+    })
 }
 
 #[cfg(any(windows, test))]
@@ -949,6 +1012,7 @@ pub fn run_tray_daemon() -> Result<(), String> {
         .map_err(|error| format!("could not start Companion Panel: {error}"))?;
     let panel = Arc::new(panel_raw);
     let conversation = Arc::new(Mutex::new(PanelConversation::default()));
+    let mut active_run = None;
     let orb =
         compuse_windows::orb::VoiceOrb::start(crate::config::load_config().orb_position, true).ok();
     let stopped = Arc::new(AtomicBool::new(false));
@@ -992,7 +1056,7 @@ pub fn run_tray_daemon() -> Result<(), String> {
             match event {
                 compuse_windows::panel::PanelEvent::Submit(text) => {
                     let target = foreground_non_compuse_app().or_else(|| last_active_app.clone());
-                    dispatch_panel_input(&text, target, &panel, &conversation);
+                    dispatch_panel_input(&text, target, &panel, &conversation, &mut active_run);
                 }
                 compuse_windows::panel::PanelEvent::Voice => {
                     panel.set_status("Listening...");
@@ -1006,6 +1070,7 @@ pub fn run_tray_daemon() -> Result<(), String> {
                         target,
                         &panel,
                         &conversation,
+                        &mut active_run,
                     );
                 }
                 compuse_windows::panel::PanelEvent::Commitments => {
@@ -1014,6 +1079,15 @@ pub fn run_tray_daemon() -> Result<(), String> {
                 }
                 compuse_windows::panel::PanelEvent::ConfigureKey => {
                     prompt_and_save_api_key();
+                }
+                compuse_windows::panel::PanelEvent::StopRun(id) => {
+                    if let Some(run) = active_run.as_ref().filter(|run| run.id == id)
+                        && !run.worker.is_finished()
+                        && !run.stop.swap(true, Ordering::AcqRel)
+                    {
+                        panel.set_run(None);
+                        panel.append_line("Run", "Stopping…");
+                    }
                 }
             }
         }
@@ -1052,6 +1126,10 @@ pub fn run_tray_daemon() -> Result<(), String> {
             Err(RecvTimeoutError::Disconnected) => break,
         }
     }
+    if let Some(run) = active_run {
+        run.stop.store(true, Ordering::Release);
+        let _ = run.worker.join();
+    }
     handle.stop();
     Ok(())
 }
@@ -1081,6 +1159,36 @@ mod tests {
         assert_eq!(
             super::panel_run_outcome(true, None),
             Err("the run process did not report an outcome")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn panel_stop_terminates_and_reaps_the_streaming_child() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let stop = AtomicBool::new(false);
+        let mut command = std::process::Command::new("powershell.exe");
+        command.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Write-Output 'step 1: started'; Start-Sleep -Seconds 10; Write-Output 'outcome: committed'",
+        ]);
+        assert_eq!(
+            super::stream_run(command, &stop, |_| stop.store(true, Ordering::Release)),
+            Ok(super::PanelRunResult::Terminated)
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn panel_stop_before_spawn_does_not_launch_a_child() {
+        let stop = std::sync::atomic::AtomicBool::new(true);
+        let command = std::process::Command::new("not-a-valid-compuse-command");
+        assert_eq!(
+            super::stream_run(command, &stop, |_| panic!("unexpected progress")),
+            Ok(super::PanelRunResult::StoppedBeforeStart)
         );
     }
 
