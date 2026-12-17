@@ -106,7 +106,7 @@ fn launch() -> (Browser, BrowserBackend) {
         }
         if let Some(port) = browser.profile.debug_port() {
             let endpoint = format!("http://127.0.0.1:{port}");
-            match BrowserBackend::connect(&endpoint, Duration::from_secs(1)) {
+            match BrowserBackend::connect(&endpoint, Duration::from_secs(10)) {
                 Ok(backend) => return (browser, backend),
                 Err(error) => last_error = Some(error),
             }

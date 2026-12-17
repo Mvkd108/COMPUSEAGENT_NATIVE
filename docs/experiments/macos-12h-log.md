@@ -171,3 +171,9 @@ Apple Speech's on-device request failed with “Siri and Dictation are disabled�
 Apple's macOS SDK defines `AXStaticText` and `AXTextField` as separate roles and `AXSecureTextField` as a subrole. A read-only “License expiration date” label must not block window capture or be hidden from Job Watches just because it contains a payment-related phrase. Apply the same role-aware field check for snapshots and action hit testing. Secure fields remain protected regardless of label, and known payment fields are still withheld before reading AXValue.
 
 **Milestone commit.** `Keep read-only AX labels visible to Job Watches`.
+
+## Restore the Chrome live fixture's command timeout
+
+PR #4 Ubuntu job `154622908496` attached to Chrome but failed on the navigation fixture's first `navigate()` with `Socket("IO error: Resource temporarily unavailable (os error 11)")`. The startup retry introduced in `edfcafb` also reduced the attached WebSocket read and write timeouts from ten seconds to one: `BrowserBackend::connect` passes the same timeout to the DevTools discovery request and to `Connection::open`. Restore the old command budget without changing product defaults or dropping the startup readiness checks. The failing navigation test passed with the one-second budget locally; the exact slow DevTools command in CI was not instrumented.
+
+**Milestone commit.** `Restore the Chrome live fixture command timeout`.
