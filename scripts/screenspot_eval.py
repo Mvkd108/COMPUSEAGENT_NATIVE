@@ -211,14 +211,19 @@ def overlay_coordinate_grid(image: Image.Image) -> Image.Image:
     return Image.alpha_composite(base, overlay).convert("RGB")
 
 
-def image_to_data_url(image: Image.Image, max_dim: int = 2560) -> str:
+def resize_for_request(image: Image.Image, max_dim: int) -> Image.Image:
     w, h = image.size
     if max(w, h) > max_dim:
         scale = max_dim / float(max(w, h))
-        image = image.resize(
+        return image.resize(
             (max(1, int(round(w * scale))), max(1, int(round(h * scale)))),
             Image.Resampling.LANCZOS,
         )
+    return image
+
+
+def image_to_data_url(image: Image.Image, max_dim: int = 2560) -> str:
+    image = resize_for_request(image, max_dim)
     buf = io.BytesIO()
     image.save(buf, format="PNG", optimize=True)
     encoded = base64.b64encode(buf.getvalue()).decode("ascii")
@@ -295,6 +300,48 @@ def normalize_xy(x: float, y: float) -> tuple[float, float]:
     return (max(0.0, min(1.0, nx)), max(0.0, min(1.0, ny)))
 
 
+def parse_explicit_point(
+    text: str, coord_space: str, size: tuple[int, int], point_format: str
+) -> tuple[float, float] | None:
+    if point_format == "start-box":
+        match = re.fullmatch(
+            r"""(?:Action:\s*)?click\(start_box=(['"])([\[(])([^\]\)]+)([\])])\1\)""",
+            text.strip(),
+        )
+        bare = re.fullmatch(r"\(([^()]+)\)", text.strip())
+        if match and (match[2], match[4]) in (("[", "]"), ("(", ")")):
+            values = match[3]
+        elif bare:
+            values = bare[1]
+        else:
+            return None
+        try:
+            point = [float(value) for value in values.split(",")]
+        except ValueError:
+            return None
+    else:
+        cleaned = re.sub(r"^\x60\x60\x60(?:json)?\s*(.*?)\s*\x60\x60\x60$", r"\1", text.strip(), flags=re.DOTALL)
+        try:
+            obj = json.loads(cleaned)
+        except ValueError:
+            return None
+        if isinstance(obj, list) and len(obj) == 1:
+            obj = obj[0]
+        if not isinstance(obj, dict):
+            return None
+        point = obj.get("point_2d") if point_format == "point-2d" else [obj.get("x"), obj.get("y")]
+
+    if not isinstance(point, list) or len(point) not in ((2, 4) if point_format == "start-box" else (2,)):
+        return None
+    width, height = {"relative-1000": (1000, 1000), "normalized": (1, 1), "pixel": size}[coord_space]
+    normalized = []
+    for x, y in zip(point[::2], point[1::2]):
+        if type(x) not in (int, float) or type(y) not in (int, float) or not (0 <= x <= width and 0 <= y <= height):
+            return None
+        normalized.append((x / width, y / height))
+    return (sum(x for x, _ in normalized) / len(normalized), sum(y for _, y in normalized) / len(normalized))
+
+
 def compute_crop_box(
     cx_norm: float,
     cy_norm: float,
@@ -345,6 +392,7 @@ def call_vision_model(
     *,
     seed: int | None = None,
     max_dim: int = 2560,
+    system_prompt: str = SYSTEM_PROMPT,
 ) -> tuple[str, int, int]:
     endpoint = f"{base_url.rstrip('/')}/chat/completions"
     body: dict[str, Any] = {
@@ -352,7 +400,7 @@ def call_vision_model(
         "temperature": 0.0,
         "max_tokens": 2048,
         "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             {
                 "role": "user",
                 "content": [
@@ -502,6 +550,9 @@ def evaluate_sample(
     reasoning_effort: str = "none",
     seed: int | None = None,
     max_dim: int = 2560,
+    coord_space: str | None = None,
+    point_format: str = "xy",
+    dump_replies: bool = False,
 ) -> dict[str, Any]:
     started = time.perf_counter()
     image = load_image(sample["image_url"], cache_dir)
@@ -514,16 +565,43 @@ def evaluate_sample(
         call_vision_model, api_key, base_url, model,
         reasoning_effort=reasoning_effort, seed=seed, max_dim=max_dim,
     )
+    replies = []
+
+    def predict_point(im: Image.Image, prompt: str, cropped: bool = False) -> tuple[float, float] | None:
+        nonlocal prompt_tokens, completion_tokens
+        if coord_space is not None:
+            im = resize_for_request(im, max_dim)
+            iw, ih = im.size
+            scale = {
+                "relative-1000": "relative coordinates from 0 to 1000 on each axis (not pixels)",
+                "normalized": "normalized coordinates from 0 to 1 on each axis (not pixels)",
+                "pixel": f"pixel coordinates within the {iw} by {ih} image",
+            }[coord_space]
+            schema = {
+                "xy": 'Return only a JSON object with numeric "x" and "y" fields.',
+                "point-2d": 'Return only JSON in the format {"point_2d": [x, y]}.',
+                "start-box": "Return only Action: click(start_box='[x, y]') as a location prediction.",
+            }[point_format]
+            system = f"Locate the requested UI element. Use {scale}, measured from the top-left. {schema}"
+            context = "in this cropped image" if cropped else "in this screenshot"
+            prompt = f"Locate the center of this UI element {context}: {instruction}"
+            reply, pt, ct = request_model(im, prompt, system_prompt=system)
+            point = parse_explicit_point(reply, coord_space, im.size, point_format)
+        else:
+            reply, pt, ct = request_model(im, prompt)
+            point = parse_point(reply)
+        if dump_replies:
+            replies.append({"reply": reply, "point": point, "image_size": resize_for_request(im, max_dim).size})
+        prompt_tokens += pt
+        completion_tokens += ct
+        return point
 
     if mode == "raw":
         user_prompt = (
             f"Target UI element: {instruction}\n"
             "Return JSON {\"x\": <0..1000>, \"y\": <0..1000>} for its exact center."
         )
-        reply, pt, ct = request_model(image, user_prompt)
-        prompt_tokens += pt
-        completion_tokens += ct
-        final_point = parse_point(reply)
+        final_point = predict_point(image, user_prompt)
     elif mode == "grid":
         gridded = overlay_coordinate_grid(image)
         user_prompt = (
@@ -570,10 +648,7 @@ def evaluate_sample(
             f"Target UI element: {instruction}\n"
             "Return JSON {\"x\": <0..1000>, \"y\": <0..1000>} for its exact center."
         )
-        reply1, pt1, ct1 = request_model(image, stage1_prompt)
-        prompt_tokens += pt1
-        completion_tokens += ct1
-        coarse_point = parse_point(reply1)
+        coarse_point = predict_point(image, stage1_prompt)
         final_point = coarse_point
         if coarse_point is not None:
             crop_box = compute_crop_box(coarse_point[0], coarse_point[1], w, h, crop_frac)
@@ -585,10 +660,7 @@ def evaluate_sample(
                 "Return JSON {\"x\": <0..1000>, \"y\": <0..1000>} for the exact center "
                 "of the target element inside THIS zoomed crop."
             )
-            reply2, pt2, ct2 = request_model(zoomed, stage2_prompt)
-            prompt_tokens += pt2
-            completion_tokens += ct2
-            refined = parse_point(reply2)
+            refined = predict_point(zoomed, stage2_prompt, cropped=True)
             if refined is not None:
                 final_point = map_crop_point(refined[0], refined[1], crop_box, w, h)
     elif mode == "zoom_verify":
@@ -695,6 +767,7 @@ def evaluate_sample(
         "bbox": sample["bbox"],
         "predicted": list(final_point) if final_point is not None else None,
         "coarse_hit": coarse_hit,
+        **({"replies": replies} if dump_replies else {}),
         "hit": hit,
         "latency_ms": round(elapsed_ms, 1),
         "prompt_tokens": prompt_tokens,
@@ -772,11 +845,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--reasoning-effort", default="none")
     parser.add_argument("--seed", type=int)
     parser.add_argument("--max-dim", type=int, default=2560)
+    parser.add_argument("--coord-space", choices=["relative-1000", "pixel", "normalized"])
+    parser.add_argument("--point-format", choices=["xy", "point-2d", "start-box"])
+    parser.add_argument("--dump-replies", action="store_true")
     parser.add_argument("--cache-dir", default=".artifacts/screenspot_cache")
     parser.add_argument("--out", default="")
     args = parser.parse_args(argv)
     if args.max_dim < 1:
         parser.error("--max-dim must be positive")
+    if (args.coord_space or args.dump_replies) and args.mode not in ("raw", "zoom_raw"):
+        parser.error("--coord-space and --dump-replies support raw and zoom_raw only")
+    if args.point_format and not args.coord_space:
+        parser.error("--point-format requires --coord-space")
 
     api_key = os.environ.get("FIREWORKS_API_KEY") or os.environ.get("OPENAI_API_KEY")
     if not api_key:
@@ -809,6 +889,9 @@ def main(argv: list[str] | None = None) -> int:
                 args.reasoning_effort,
                 args.seed,
                 args.max_dim,
+                args.coord_space,
+                args.point_format or "xy",
+                args.dump_replies,
             ): sample
             for sample in samples
         }
@@ -820,6 +903,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.seed is not None:
         summary["seed"] = args.seed
     summary.update(max_dim=args.max_dim, crop_frac=args.crop_frac)
+    if args.coord_space:
+        summary.update(coord_space=args.coord_space, point_format=args.point_format or "xy")
     if args.out:
         out_path = Path(args.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)

@@ -67,6 +67,40 @@ class ScreenSpotEvalTests(unittest.TestCase):
         self.assertEqual(sse.parse_point('{"x": 0.42, "y": 0.75}'), (0.42, 0.75))
         self.assertIsNone(sse.parse_point("no coordinates here"))
 
+    def test_explicit_point_spaces_and_formats(self) -> None:
+        parse = sse.parse_explicit_point
+        size = (960, 540)
+        self.assertEqual(parse('{"x":1,"y":1}', "normalized", size, "xy"), (1, 1))
+        self.assertEqual(parse('{"x":1,"y":1}', "relative-1000", size, "xy"), (0.001, 0.001))
+        self.assertEqual(parse('{"x":480,"y":135}', "pixel", size, "xy"), (0.5, 0.25))
+        fenced = '```json\n[{"point_2d":[233,466]}]\n```'
+        self.assertEqual(parse(fenced, "relative-1000", size, "point-2d"), (0.233, 0.466))
+        for reply in ("(500,250)", "click(start_box='(500,250)')", "Action: click(start_box='[400,200,600,300]')"):
+            self.assertEqual(parse(reply, "relative-1000", size, "start-box"), (0.5, 0.25))
+        for reply in ('{"point_2d":[1001,2]}', '{"point_2d":[true,2]}', '{"point_2d":[NaN,2]}', '{"x":233,466}'):
+            self.assertIsNone(parse(reply, "relative-1000", size, "point-2d"))
+        self.assertIsNone(parse("click(start_box='[500,250)')", "relative-1000", size, "start-box"))
+
+    def test_pixel_zoom_uses_the_transmitted_size_at_each_stage(self) -> None:
+        sample = {
+            "row_idx": 0, "image_url": "dummy", "data_source": "windows",
+            "data_type": "text", "instruction": "Save", "bbox": [0.54, 0.54, 0.56, 0.56],
+        }
+        with (
+            patch.object(sse, "load_image", return_value=Image.new("RGB", (400, 200))),
+            patch.object(sse, "call_vision_model", side_effect=[
+                ('{"x":50,"y":25}', 2, 1), ('{"x":70,"y":42}', 2, 1),
+            ]) as request,
+        ):
+            result = sse.evaluate_sample(
+                sample, "zoom_raw", "test", "https://example.invalid/v1", "model",
+                0.25, Path("."), max_dim=100, coord_space="pixel", dump_replies=True,
+            )
+        self.assertEqual([r["image_size"] for r in result["replies"]], [(100, 50), (100, 64)])
+        self.assertIn("100 by 64", request.call_args.kwargs["system_prompt"])
+        self.assertIn("cropped image", request.call_args.args[4])
+        self.assertTrue(result["hit"])
+
     def test_crop_and_remap_preserves_center(self) -> None:
         crop = sse.compute_crop_box(0.5, 0.5, 1000, 500, 0.4)
         self.assertEqual(crop, (300, 150, 700, 350))

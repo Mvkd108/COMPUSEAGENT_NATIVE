@@ -141,3 +141,9 @@ python scripts/screenspot_eval.py --dataset screenspot-v2 --source windows --lim
 **Hypothesis and sources:** A background run started while the panel has focus can acquire the foreground lock in the parent, then deny activation from the child. See [panel Stop research](../research/windows-panel-stop.md) for Win32 foreground rules and why the parent guard does not acquire the lock.
 
 **Verification and decision:** Kept in `6339fa8`. The parent still restores window state on forced Stop; direct CLI background runs still attempt the lock. Verified the reachable path in code but did not reproduce a live focus transition.
+
+## Track 2 — Native local-model point formats
+
+**Hypothesis and sources:** Qwen3-VL's documented 0–1000 grid already matched the old conversion, but its native `point_2d` output might avoid the malformed replies produced under the legacy x/y prompt. [Coordinate-format research](../research/local-vlm-coordinate-formats.md) records ten raw Qwen replies with targets and a separate five-row UI-TARS probe verifying its relative scale.
+
+**Verification and decision:** On all 159 Windows rows, Qwen raw rose from 56 to 137 hits (text 23 to 87 of 96), with parsed replies rising from 62 to 157 and median latency moving from 1,643.4 to 1,567.5 ms. Qwen zoom rose from 58 to 140 hits but reached 3,062.8 ms median. UI-TARS raw scored 65/159 at 1,220.6 ms. Keep the opt-in evaluator contract; no new defaults or Rust port. The exact commands and artifact paths are in the research note.
