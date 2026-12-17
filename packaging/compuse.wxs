@@ -10,7 +10,7 @@
         <Directory Id="MsiInstallDir" Name="CompuseAgent">
           <Component Id="CompuseBinary" Guid="1EBC20E1-CC83-4726-857D-9A882CCEA3EA" Win64="yes">
             <File Id="CompuseExe" Name="compuse.exe" Source="$(var.CompuseExe)" />
-            <Environment Id="CompusePath" Name="PATH" Value="[MsiInstallDir]" Part="last" Action="set" />
+            <Environment Id="CompusePath" Name="PATH" Value="[MsiInstallDir]" Part="first" Action="set" />
             <RemoveFolder Id="RemoveInstallDir" On="uninstall" />
             <RegistryValue Root="HKCU" Key="Software\CompuseAgent\Installer" Name="Installed"
                            Type="integer" Value="1" KeyPath="yes" />
