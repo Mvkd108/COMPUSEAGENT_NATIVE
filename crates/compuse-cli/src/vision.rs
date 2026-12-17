@@ -257,6 +257,13 @@ pub fn see(arguments: &Arguments) -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
+fn mac_focus_delay(arguments: &Arguments) -> Result<Option<u64>, String> {
+    arguments
+        .number("delay")
+        .map(|delay| delay.or_else(|| arguments.value("app").map(|_| 3)))
+}
+
+#[cfg(target_os = "macos")]
 pub(crate) fn ask_mac_window(
     arguments: &Arguments,
     request_permission: bool,
@@ -267,7 +274,8 @@ pub(crate) fn ask_mac_window(
             "grant Screen Recording access in System Settings, then restart compuse".to_owned(),
         );
     }
-    if let Some(delay) = arguments.number("delay")? {
+    if let Some(delay) = mac_focus_delay(arguments)? {
+        eprintln!("Bring the target app to the front; capturing in {delay} s.");
         std::thread::sleep(std::time::Duration::from_secs(delay));
     }
     let mut backend =
@@ -408,6 +416,20 @@ pub fn point(_arguments: &Arguments) -> Result<(), String> {
 #[cfg(all(test, any(windows, target_os = "macos")))]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn named_mac_capture_waits_for_focus_unless_overridden() {
+        for (args, expected) in [
+            (&["see"][..], None),
+            (&["see", "--app", "TextEdit"][..], Some(3)),
+            (&["see", "--app", "TextEdit", "--delay", "0"][..], Some(0)),
+            (&["see", "--delay", "2"][..], Some(2)),
+        ] {
+            let arguments = Arguments::parse(args.iter().map(|arg| (*arg).to_owned())).unwrap();
+            assert_eq!(mac_focus_delay(&arguments), Ok(expected));
+        }
+    }
 
     #[test]
     fn implicit_vision_provider_uses_the_only_configured_key() {
