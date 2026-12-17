@@ -45,6 +45,9 @@ pub trait Backend {
     fn capture_png_data_url(&mut self) -> Option<String> {
         None
     }
+    fn input_risk(&self, _command: &Command) -> Risk {
+        Risk::None
+    }
 }
 
 pub trait Planner {
@@ -72,6 +75,10 @@ impl<B: Backend + ?Sized> Backend for Box<B> {
 
     fn capture_png_data_url(&mut self) -> Option<String> {
         (**self).capture_png_data_url()
+    }
+
+    fn input_risk(&self, command: &Command) -> Risk {
+        (**self).input_risk(command)
     }
 }
 
@@ -503,7 +510,8 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             };
             let risk = action
                 .risk
-                .max(derive_risk(&action.command, target_element.as_ref()));
+                .max(derive_risk(&action.command, target_element.as_ref()))
+                .max(self.backend.input_risk(&action.command));
             if risk.requires_confirmation() {
                 let request = ConfirmationRequest {
                     application: current.application(),

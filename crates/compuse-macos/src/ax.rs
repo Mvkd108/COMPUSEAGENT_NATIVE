@@ -7,13 +7,16 @@ use std::ptr::NonNull;
 
 use compuse_agent::{
     Backend, BackendError, Bounds, Command, ElementHandle, ElementStates, KeyChord, RawElement,
-    RawSnapshot,
+    RawSnapshot, Risk,
 };
+use objc2_app_kit::NSWorkspace;
 use objc2_application_services::{
-    AXCopyMultipleAttributeOptions, AXError, AXIsProcessTrusted, AXUIElement,
+    AXCopyMultipleAttributeOptions, AXError, AXIsProcessTrusted, AXUIElement, AXValue, AXValueType,
 };
-use objc2_core_foundation::{CFArray, CFBoolean, CFNumber, CFRetained, CFString, CFType};
-use objc2_core_graphics::{CGEvent, CGEventFlags};
+use objc2_core_foundation::{
+    CFArray, CFBoolean, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize,
+};
+use objc2_core_graphics::{CGEvent, CGEventField, CGEventFlags, CGEventType, CGMouseButton};
 
 use crate::mapping::{self, HandleRegistry, attribute, error};
 
@@ -164,6 +167,56 @@ fn checked(status: AXError) -> Result<(), BackendError> {
     }
 }
 
+fn rect_for(element: &AXUIElement) -> Option<CGRect> {
+    let position = copy_attribute(element, "AXPosition")
+        .ok()?
+        .downcast::<AXValue>()
+        .ok()?;
+    let size = copy_attribute(element, "AXSize")
+        .ok()?
+        .downcast::<AXValue>()
+        .ok()?;
+    let mut origin = CGPoint::default();
+    let mut dimensions = CGSize::default();
+    if !unsafe {
+        position.value(AXValueType::CGPoint, NonNull::from(&mut origin).cast())
+            && size.value(AXValueType::CGSize, NonNull::from(&mut dimensions).cast())
+    } || ![origin.x, origin.y, dimensions.width, dimensions.height]
+        .into_iter()
+        .all(f64::is_finite)
+        || dimensions.width < 1.0
+        || dimensions.height < 1.0
+    {
+        return None;
+    }
+    Some(CGRect::new(origin, dimensions))
+}
+
+fn frontmost_pid() -> Option<i32> {
+    NSWorkspace::sharedWorkspace()
+        .frontmostApplication()
+        .map(|app| app.processIdentifier())
+        .filter(|pid| *pid > 0)
+}
+
+fn is_secure(element: &AXUIElement) -> bool {
+    copy_attribute(element, attribute::SUBROLE)
+        .ok()
+        .and_then(|value| as_string(&value))
+        .is_some_and(|subrole| mapping::is_password(Some(&subrole)))
+}
+
+fn hit_at(point: CGPoint) -> Result<CFRetained<AXUIElement>, BackendError> {
+    let system = unsafe { AXUIElement::new_system_wide() };
+    let mut hit = std::ptr::null();
+    checked(unsafe {
+        system.copy_element_at_position(point.x as f32, point.y as f32, NonNull::from(&mut hit))
+    })?;
+    NonNull::new(hit.cast_mut())
+        .map(|hit| unsafe { CFRetained::from_raw(hit) })
+        .ok_or(BackendError::Unavailable)
+}
+
 pub struct MacBackend {
     application: CFRetained<AXUIElement>,
     pid: libc::pid_t,
@@ -176,19 +229,7 @@ pub struct MacBackend {
 
 impl MacBackend {
     pub fn attach_frontmost() -> Result<Self, AttachError> {
-        if !unsafe { AXIsProcessTrusted() } {
-            return Err(AttachError::NotTrusted);
-        }
-        let system = unsafe { AXUIElement::new_system_wide() };
-        let application = copy_attribute(&system, attribute::FOCUSED_APPLICATION)
-            .ok()
-            .and_then(|value| value.downcast::<AXUIElement>().ok())
-            .ok_or(AttachError::NoFocusedApplication)?;
-        let mut pid: libc::pid_t = 0;
-        if unsafe { application.pid(NonNull::from(&mut pid)) }.0 != error::SUCCESS || pid <= 0 {
-            return Err(AttachError::ProcessUnavailable);
-        }
-        Self::attach_to(application, pid)
+        Self::attach(frontmost_pid().ok_or(AttachError::NoFocusedApplication)?)
     }
 
     pub fn attach(pid: libc::pid_t) -> Result<Self, AttachError> {
@@ -230,14 +271,29 @@ impl MacBackend {
         self.pid
     }
 
-    pub(crate) fn focused_window_title(&self) -> Option<String> {
-        let window = copy_attribute(&self.application, attribute::FOCUSED_WINDOW)
+    fn focused_window(&self) -> Option<CFRetained<AXUIElement>> {
+        copy_attribute(&self.application, attribute::FOCUSED_WINDOW)
             .ok()?
             .downcast::<AXUIElement>()
-            .ok()?;
+            .ok()
+    }
+
+    pub fn focused_window_title(&self) -> Option<String> {
+        let window = self.focused_window()?;
         copy_attribute(&window, attribute::TITLE)
             .ok()
             .and_then(|value| as_string(&value))
+    }
+
+    pub(crate) fn capture_bounds(&self) -> Option<CGRect> {
+        if !self.alive() || frontmost_pid() != Some(self.pid) {
+            return None;
+        }
+        self.focused_window().as_deref().and_then(rect_for)
+    }
+
+    pub fn element_bounds(&self, handle: &ElementHandle) -> Option<CGRect> {
+        rect_for(self.element(handle).ok()?)
     }
 
     pub(crate) fn alive(&self) -> bool {
@@ -263,11 +319,62 @@ impl MacBackend {
     }
 
     fn send_keys(&self, chord: &KeyChord) -> Result<(), BackendError> {
+        if frontmost_pid() != Some(self.pid) {
+            return Err(BackendError::Unavailable);
+        }
+        match copy_attribute(&self.application, "AXFocusedUIElement") {
+            Ok(focused)
+                if focused
+                    .downcast_ref::<AXUIElement>()
+                    .is_some_and(|item| !is_secure(item)) => {}
+            Err(error::NO_VALUE | error::ATTRIBUTE_UNSUPPORTED)
+                if !self.passwords.values().any(|v| *v) => {}
+            _ => return Err(BackendError::Unsupported),
+        }
         let key = mapping::virtual_key(chord.key).ok_or(BackendError::Unsupported)?;
         let flags = CGEventFlags(mapping::event_flags(chord));
         for down in [true, false] {
             let event = CGEvent::new_keyboard_event(None, key, down).ok_or(BackendError::Failed)?;
             CGEvent::set_flags(Some(&event), flags);
+            CGEvent::post_to_pid(self.pid, Some(&event));
+        }
+        Ok(())
+    }
+
+    fn mouse(&self, from: (u16, u16), to: Option<(u16, u16)>) -> Result<(), BackendError> {
+        let bounds = self.capture_bounds().ok_or(BackendError::Unavailable)?;
+        let point = |(x, y): (u16, u16)| {
+            if x > 1000 || y > 1000 {
+                return Err(BackendError::Unsupported);
+            }
+            let point = CGPoint::new(
+                bounds.origin.x + (bounds.size.width - 1.0) * f64::from(x) / 1000.0,
+                bounds.origin.y + (bounds.size.height - 1.0) * f64::from(y) / 1000.0,
+            );
+            let hit = hit_at(point)?;
+            let mut pid = 0;
+            checked(unsafe { hit.pid(NonNull::from(&mut pid)) })?;
+            if pid != self.pid || is_secure(&hit) {
+                return Err(BackendError::Unsupported);
+            }
+            Ok(point)
+        };
+        let from = point(from)?;
+        let end = to.map(point).transpose()?.unwrap_or(from);
+        let mut sequence = vec![(CGEventType::LeftMouseDown, from)];
+        if to.is_some() {
+            sequence.push((CGEventType::LeftMouseDragged, end));
+        }
+        sequence.push((CGEventType::LeftMouseUp, end));
+        let events = sequence
+            .into_iter()
+            .map(|(kind, point)| {
+                CGEvent::new_mouse_event(None, kind, point, CGMouseButton::Left)
+                    .ok_or(BackendError::Failed)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        for event in events {
+            CGEvent::set_integer_value_field(Some(&event), CGEventField::MouseEventClickState, 1);
             CGEvent::post_to_pid(self.pid, Some(&event));
         }
         Ok(())
@@ -279,9 +386,8 @@ impl Backend for MacBackend {
         if !self.alive() {
             return Err(BackendError::Unavailable);
         }
-        let root = copy_attribute(&self.application, attribute::FOCUSED_WINDOW)
-            .ok()
-            .and_then(|value| value.downcast::<AXUIElement>().ok())
+        let root = self
+            .focused_window()
             .unwrap_or_else(|| self.application.clone());
         let mut elements = Vec::new();
         let mut live = HashMap::new();
@@ -369,6 +475,18 @@ impl Backend for MacBackend {
         if let Command::Key(chord) = command {
             return self.send_keys(chord);
         }
+        match command {
+            Command::ClickPoint { x, y } => return self.mouse((*x, *y), None),
+            Command::Drag {
+                from_x,
+                from_y,
+                to_x,
+                to_y,
+            } => {
+                return self.mouse((*from_x, *from_y), Some((*to_x, *to_y)));
+            }
+            _ => {}
+        }
         let handle = target.ok_or(BackendError::StaleElement)?;
         let id = HandleRegistry::<CFRetained<AXUIElement>>::id(handle)
             .ok_or(BackendError::StaleElement)?;
@@ -400,5 +518,167 @@ impl Backend for MacBackend {
             | Command::Drag { .. }
             | Command::SwitchApp(_) => Err(BackendError::Unsupported),
         }
+    }
+
+    fn capture_png_data_url(&mut self) -> Option<String> {
+        crate::capture::capture_window(self, Some(768), None)
+            .ok()
+            .map(|frame| frame.to_data_url())
+    }
+
+    fn input_risk(&self, command: &Command) -> Risk {
+        if matches!(command, Command::ClickPoint { .. } | Command::Drag { .. }) {
+            Risk::External
+        } else {
+            Risk::None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    fn calculator() -> MacBackend {
+        let backend = MacBackend::attach_frontmost().expect("focus Calculator before running");
+        assert!(backend.image_name().eq_ignore_ascii_case("calculator"));
+        backend
+    }
+
+    fn value(backend: &MacBackend, display: &ElementHandle) -> String {
+        let display = backend.element(display).unwrap();
+        copy_attribute(display, attribute::VALUE)
+            .as_deref()
+            .ok()
+            .and_then(as_string)
+            .unwrap_or_default()
+            .chars()
+            .filter(char::is_ascii_digit)
+            .collect()
+    }
+
+    fn observe_digit(backend: &MacBackend, display: &ElementHandle, expected: &str) -> Duration {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(2) {
+            if value(backend, display) == expected {
+                return start.elapsed();
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("Calculator did not reflect the expected fixture state {expected}");
+    }
+
+    #[test]
+    #[ignore = "requires a focused Calculator in Basic mode and Accessibility permission"]
+    fn calculator_snapshot_ax_press_keyboard_and_mouse() {
+        let mut backend = calculator();
+        let mut times = vec![];
+        for _ in 0..20 {
+            let start = Instant::now();
+            let snapshot = backend.snapshot().unwrap();
+            assert!(snapshot.elements.len() > 20);
+            times.push(start.elapsed().as_secs_f64() * 1000.0);
+        }
+        times.sort_by(f64::total_cmp);
+        println!(
+            "Calculator AX observe_ms: p50={:.2} p95={:.2} n={}",
+            times[9],
+            times[18],
+            times.len()
+        );
+        let snapshot = backend.snapshot().unwrap();
+        let by_id = |id| {
+            snapshot
+                .elements
+                .iter()
+                .find(|el| el.automation_id.as_deref() == Some(id))
+                .unwrap()
+        };
+        let display = snapshot
+            .elements
+            .iter()
+            .find(|el| {
+                el.role == compuse_agent::Role::Text && !value(&backend, &el.handle).is_empty()
+            })
+            .unwrap()
+            .handle
+            .clone();
+        let clear = snapshot
+            .elements
+            .iter()
+            .find(|el| matches!(el.automation_id.as_deref(), Some("AllClear" | "Clear")))
+            .unwrap()
+            .handle
+            .clone();
+        let seven = by_id("Seven").handle.clone();
+        let five = by_id("Five").handle.clone();
+        if value(&backend, &display) != "0" {
+            backend.perform(Some(&clear), &Command::Invoke).unwrap();
+            observe_digit(&backend, &display, "0");
+        }
+        let start = Instant::now();
+        backend.perform(Some(&seven), &Command::Invoke).unwrap();
+        let ax_ms = start.elapsed().as_secs_f64() * 1000.0;
+        observe_digit(&backend, &display, "7");
+        let start = Instant::now();
+        backend
+            .perform(None, &Command::Key(KeyChord::parse("3").unwrap()))
+            .unwrap();
+        let key_ms = start.elapsed().as_secs_f64() * 1000.0;
+        observe_digit(&backend, &display, "73");
+        let win = backend.capture_bounds().unwrap();
+        let target = backend.element_bounds(&five).unwrap();
+        let x = ((target.origin.x + target.size.width / 2.0 - win.origin.x) * 1000.0
+            / (win.size.width - 1.0))
+            .round() as u16;
+        let y = ((target.origin.y + target.size.height / 2.0 - win.origin.y) * 1000.0
+            / (win.size.height - 1.0))
+            .round() as u16;
+        let start = Instant::now();
+        backend
+            .perform(None, &Command::ClickPoint { x, y })
+            .unwrap();
+        let mouse_ms = start.elapsed().as_secs_f64() * 1000.0;
+        observe_digit(&backend, &display, "735");
+        backend
+            .perform(None, &Command::Key(KeyChord::parse("Escape").unwrap()))
+            .unwrap();
+        observe_digit(&backend, &display, "0");
+        println!(
+            "Calculator verified AXPress, key, and click act_ms: {ax_ms:.2}, {key_ms:.2}, {mouse_ms:.2}"
+        );
+    }
+
+    #[test]
+    #[ignore = "requires a focused Calculator and Screen Recording permission"]
+    fn calculator_capture_png_and_native_crop() {
+        let mut backend = calculator();
+        assert!(
+            crate::capture::request_access(),
+            "grant Screen Recording access and rerun"
+        );
+        let start = Instant::now();
+        let frame = crate::capture::capture_window(&mut backend, Some(400), None).unwrap();
+        let elapsed = start.elapsed();
+        let crop = crate::capture::capture_window(&mut backend, Some(4096), Some((500, 500, 0.28)))
+            .unwrap();
+        let mapping = crop.crop.unwrap();
+        assert_eq!((crop.width, crop.height), (mapping.width, mapping.height));
+        assert_ne!(frame.dhash, crop.dhash);
+        assert!(frame.png_bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(crop.png_bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+        println!(
+            "Calculator PNG {}x{} from {}x{}, {} bytes, {:.1} ms; crop {}x{}",
+            frame.width,
+            frame.height,
+            frame.source_width,
+            frame.source_height,
+            frame.png_bytes.len(),
+            elapsed.as_secs_f64() * 1000.0,
+            crop.width,
+            crop.height
+        );
     }
 }

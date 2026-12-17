@@ -6,6 +6,7 @@ pub enum ExecutionMode {
     Point,
 }
 
+#[cfg(windows)]
 impl ExecutionMode {
     pub fn as_str(self) -> &'static str {
         match self {

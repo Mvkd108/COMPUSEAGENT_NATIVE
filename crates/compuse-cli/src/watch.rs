@@ -937,9 +937,29 @@ pub fn run_tray_daemon() -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 pub fn run_tray_daemon() -> Result<(), String> {
-    Err("compuse tray is currently supported on Windows".to_owned())
+    if !crate::config::has_any_api_key() {
+        eprintln!(
+            "Set a provider key with compuse config set-key fireworks to use screen questions."
+        );
+    }
+    compuse_macos::panel::run(|question| {
+        crate::vision::ask_mac_window(
+            &Arguments {
+                command: "see".to_owned(),
+                options: Default::default(),
+                positional: vec![question],
+            },
+            false,
+        )
+    })
+    .map_err(|error| error.to_string())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn run_tray_daemon() -> Result<(), String> {
+    Err("compuse tray requires Windows or macOS".to_owned())
 }
 
 #[cfg(test)]

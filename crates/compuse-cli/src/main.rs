@@ -49,18 +49,19 @@ MEMORY:
                   file stays on this machine and is written readable by you only.
   compuse point [--app APP] [--ms N] \"which element?\"
       Locate a UI element via UIA + model and draw a click-through highlight box over it on screen.
-  compuse see [--app APP] [--provider fireworks|openai|ollama] [--model M] [--width N] \"question\"
+  compuse see [--app APP] [--provider fireworks|openai|ollama] [--model M] [--width N] [--zoom X,Y] \"question\"
       Capture the active or named window in memory and ask a multimodal model (defaults to Fireworks deepseek-v4p1-flash).
+      On macOS, focus the target window and optionally crop it around normalized coordinates (0–1000).
   compuse voice [--seconds N] [--dry-run]
       Record a spoken command via Windows microphone, transcribe with Fireworks Whisper, and route automatically.
   compuse config show | set-key <provider> | startup on|off
-      Manage DPAPI-encrypted provider keys and Windows startup registration.
+      Manage provider keys (DPAPI on Windows, Keychain on macOS) and Windows startup registration.
   compuse routines list | discover | export <file> | import <file> [--memory FILE]
       List learned 0 ms routines, discover recurring workflows, or share redacted recipe packs.
   compuse setup
       Verify provider keys, Windows DPAPI encryption, live UIA snapshot, and agent hooks.
   compuse tray
-      Run the Windows taskbar tray icon with Ctrl+Alt+Space floating command HUD.
+      Show the Windows tray or macOS menu-bar item and open the floating panel with Ctrl+Alt/Option+Space.
   compuse windows
       List open desktop windows (Windows) with app image name, PID, and title.
   compuse tasks
@@ -77,7 +78,7 @@ MEMORY:
   compuse companion watch [--minutes N] [--delay S] [--utc-offset MINUTES] [--persist] [--world FILE] [--notify] [--tray]
       Watch the window you focus (Windows) or the app you bring to the front (macOS),
       after you agree, and print what needs you: requests, promises, questions, deadlines.
-      Password fields are never read. --persist saves redacted, DPAPI-encrypted state on Windows.
+      Password fields are never read. --persist saves redacted state (DPAPI on Windows, Keychain on macOS).
       --tray adds a Windows taskbar indicator with Ctrl+Alt+P pause/resume and Ctrl+Alt+S status.
   compuse delegate [--to claude|codex] --goal \"...\" [--from NAME] [--file F] [--link URL]
                    [--context TEXT] [--folder DIR] [--allow-tool T] [--budget USD] [--model M]
@@ -120,6 +121,7 @@ impl Confirmer for TerminalConfirmer {
             .detail
             .map(|detail| format!(" ({})", companion::printable(detail)))
             .unwrap_or_default();
+        #[cfg(windows)]
         let prompt = format!(
             "Allow {} action in {}?\n\n{}{}{}",
             request.risk.as_str(),
@@ -438,6 +440,7 @@ fn run(arguments: &Arguments) -> Result<(), String> {
     let choice = providers::choose(arguments)?;
     let backend = backend(arguments)?;
     let cancelled = Arc::new(AtomicBool::new(false));
+    #[cfg(windows)]
     let primary_app = applications
         .first()
         .cloned()

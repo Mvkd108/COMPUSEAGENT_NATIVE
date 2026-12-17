@@ -1,0 +1,367 @@
+#![allow(unsafe_code)]
+
+use std::cell::{Cell, RefCell};
+use std::ffi::c_void;
+use std::io;
+use std::ptr::null_mut;
+use std::sync::Arc;
+
+use dispatch2::DispatchQueue;
+use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, NSObject, Sel};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2_app_kit::{
+    NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSButton, NSMenu, NSPanel,
+    NSStatusBar, NSTextField, NSWindowStyleMask,
+};
+use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+
+type Request = dyn Fn(String) -> Result<String, String> + Send + Sync;
+
+thread_local! {
+    static CONTROLLER: RefCell<Option<Retained<Controller>>> = const { RefCell::new(None) };
+}
+
+struct PanelState {
+    panel: Retained<NSPanel>,
+    input: Retained<NSTextField>,
+    result: Retained<NSTextField>,
+    request: Arc<Request>,
+    generation: Cell<u64>,
+}
+
+define_class!(
+    #[unsafe(super = NSObject)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = PanelState]
+    struct Controller;
+
+    impl Controller {
+        #[unsafe(method(togglePanel:))]
+        fn toggle_panel(&self, _sender: Option<&AnyObject>) {
+            self.interrupt();
+            let state = self.ivars();
+            if state.panel.isVisible() {
+                state.panel.orderOut(None);
+            } else {
+                state.panel.makeKeyAndOrderFront(None);
+                state.panel.makeFirstResponder(Some(&state.input));
+            }
+        }
+
+        #[unsafe(method(stopSpeech:))]
+        fn stop_speech(&self, _sender: Option<&AnyObject>) {
+            self.interrupt();
+        }
+
+        #[unsafe(method(askScreen:))]
+        fn ask_screen(&self, _sender: Option<&AnyObject>) {
+            let state = self.ivars();
+            let text = state.input.stringValue().to_string();
+            state.input.setStringValue(&NSString::from_str(""));
+            self.interrupt();
+            let generation = state.generation.get();
+            state.result.setStringValue(&NSString::from_str("Reading the front window…"));
+            let request = Arc::clone(&state.request);
+            std::thread::spawn(move || {
+                let answer = request(text);
+                DispatchQueue::main().exec_async(move || {
+                    CONTROLLER.with_borrow(|controller| {
+                        if let Some(controller) = controller {
+                            controller.show_answer(generation, answer);
+                        }
+                    });
+                });
+            });
+        }
+
+        #[unsafe(method(quitCompuse:))]
+        fn quit(&self, _sender: Option<&AnyObject>) {
+            self.interrupt();
+            NSApplication::sharedApplication(self.mtm()).stop(None);
+        }
+    }
+);
+
+impl Controller {
+    fn interrupt(&self) {
+        let state = self.ivars();
+        state.generation.set(state.generation.get().wrapping_add(1));
+        let _ = crate::tts::stop_speaking();
+        state
+            .result
+            .setStringValue(&NSString::from_str("Ask about the current window."));
+    }
+
+    fn show_answer(&self, generation: u64, answer: Result<String, String>) {
+        let state = self.ivars();
+        if generation != state.generation.get() {
+            return;
+        }
+        let text = match answer {
+            Ok(answer) => {
+                let _ = crate::tts::speak(&answer);
+                answer
+            }
+            Err(error) => error,
+        };
+        state.result.setStringValue(&NSString::from_str(&text));
+    }
+}
+
+#[repr(C)]
+struct EventType {
+    class: u32,
+    kind: u32,
+}
+
+#[repr(C)]
+#[derive(PartialEq, Eq)]
+struct HotKeyId {
+    signature: u32,
+    id: u32,
+}
+
+const HOTKEY_ID: HotKeyId = HotKeyId {
+    signature: u32::from_be_bytes(*b"Cmps"),
+    id: 1,
+};
+
+type EventRef = *mut c_void;
+
+#[link(name = "Carbon", kind = "framework")]
+unsafe extern "C" {
+    fn GetApplicationEventTarget() -> EventRef;
+    fn InstallEventHandler(
+        target: EventRef,
+        handler: extern "C" fn(EventRef, EventRef, *mut c_void) -> i32,
+        count: u32,
+        types: *const EventType,
+        context: *mut c_void,
+        out: *mut EventRef,
+    ) -> i32;
+    fn RemoveEventHandler(handler: EventRef) -> i32;
+    fn RegisterEventHotKey(
+        key: u32,
+        modifiers: u32,
+        id: HotKeyId,
+        target: EventRef,
+        options: u32,
+        out: *mut EventRef,
+    ) -> i32;
+    fn UnregisterEventHotKey(hotkey: EventRef) -> i32;
+    fn GetEventParameter(
+        event: EventRef,
+        name: u32,
+        kind: u32,
+        actual_type: *mut u32,
+        size: usize,
+        actual_size: *mut usize,
+        out: *mut c_void,
+    ) -> i32;
+}
+
+extern "C" fn on_hotkey(_next: EventRef, event: EventRef, _context: *mut c_void) -> i32 {
+    let mut id = HotKeyId {
+        signature: 0,
+        id: 0,
+    };
+    let status = unsafe {
+        GetEventParameter(
+            event,
+            u32::from_be_bytes(*b"----"),
+            u32::from_be_bytes(*b"hkid"),
+            null_mut(),
+            std::mem::size_of::<HotKeyId>(),
+            null_mut(),
+            (&raw mut id).cast(),
+        )
+    };
+    if status != 0 || id != HOTKEY_ID {
+        return -9874;
+    }
+    CONTROLLER.with_borrow(|controller| {
+        if let Some(controller) = controller {
+            controller.toggle_panel(sel!(togglePanel:), None);
+        }
+    });
+    0
+}
+
+struct Hotkey {
+    handler: EventRef,
+    hotkey: EventRef,
+}
+
+impl Hotkey {
+    fn register() -> io::Result<Self> {
+        let mut handle = Self {
+            handler: null_mut(),
+            hotkey: null_mut(),
+        };
+        let event = EventType {
+            class: u32::from_be_bytes(*b"keyb"),
+            kind: 5,
+        };
+        let target = unsafe { GetApplicationEventTarget() };
+        let error = unsafe {
+            InstallEventHandler(
+                target,
+                on_hotkey,
+                1,
+                &event,
+                null_mut(),
+                &mut handle.handler,
+            )
+        };
+        if error != 0 {
+            return Err(io::Error::other(format!(
+                "hotkey handler registration failed ({error})"
+            )));
+        }
+        let error = unsafe {
+            RegisterEventHotKey(
+                49,
+                (1 << 11) | (1 << 12),
+                HOTKEY_ID,
+                target,
+                0,
+                &mut handle.hotkey,
+            )
+        };
+        if error != 0 {
+            return Err(io::Error::other(format!(
+                "Control-Option-Space registration failed ({error})"
+            )));
+        }
+        Ok(handle)
+    }
+}
+
+impl Drop for Hotkey {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.hotkey.is_null() {
+                UnregisterEventHotKey(self.hotkey);
+            }
+            if !self.handler.is_null() {
+                RemoveEventHandler(self.handler);
+            }
+        }
+    }
+}
+
+fn rect(x: f64, y: f64, w: f64, h: f64) -> NSRect {
+    NSRect::new(NSPoint::new(x, y), NSSize::new(w, h))
+}
+
+fn controller(mtm: MainThreadMarker, request: Arc<Request>) -> io::Result<Retained<Controller>> {
+    let panel = unsafe {
+        let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
+            NSPanel::alloc(mtm),
+            rect(0., 0., 460., 214.),
+            NSWindowStyleMask::Titled
+                | NSWindowStyleMask::Closable
+                | NSWindowStyleMask::NonactivatingPanel,
+            NSBackingStoreType::Buffered,
+            false,
+        );
+        panel.setReleasedWhenClosed(false);
+        panel
+    };
+    panel.setTitle(&NSString::from_str("Compuse Companion"));
+    panel.setFloatingPanel(true);
+    panel.setHidesOnDeactivate(false);
+    panel.center();
+    let content = panel
+        .contentView()
+        .ok_or_else(|| io::Error::other("panel has no content view"))?;
+    let input = NSTextField::initWithFrame(NSTextField::alloc(mtm), rect(18., 164., 424., 28.));
+    input.setPlaceholderString(Some(&NSString::from_str(
+        "Ask a question about the front window",
+    )));
+    let result =
+        NSTextField::labelWithString(&NSString::from_str("Ask about the current window."), mtm);
+    result.setFrame(rect(18., 14., 424., 98.));
+    result.setMaximumNumberOfLines(5);
+    result.setSelectable(true);
+    content.addSubview(&input);
+    content.addSubview(&result);
+    let allocated = Controller::alloc(mtm).set_ivars(PanelState {
+        panel,
+        input,
+        result,
+        request,
+        generation: Cell::new(0),
+    });
+    let controller: Retained<Controller> = unsafe { msg_send![super(allocated), init] };
+    let target: &AnyObject = &controller;
+    let input = &controller.ivars().input;
+    unsafe {
+        input.setTarget(Some(target));
+        input.setAction(Some(sel!(askScreen:)));
+    }
+    for (label, action, x) in [
+        ("Ask Screen", sel!(askScreen:), 18.),
+        ("Stop Speech", sel!(stopSpeech:), 130.),
+    ] {
+        let button = unsafe {
+            NSButton::buttonWithTitle_target_action(
+                &NSString::from_str(label),
+                Some(target),
+                Some(action),
+                mtm,
+            )
+        };
+        button.setFrame(rect(x, 121., 106., 30.));
+        content.addSubview(&button);
+    }
+    Ok(controller)
+}
+
+pub fn run(
+    request: impl Fn(String) -> Result<String, String> + Send + Sync + 'static,
+) -> io::Result<()> {
+    let mtm =
+        MainThreadMarker::new().ok_or_else(|| io::Error::other("tray requires the main thread"))?;
+    let app = NSApplication::sharedApplication(mtm);
+    if !app.setActivationPolicy(NSApplicationActivationPolicy::Accessory) {
+        return Err(io::Error::other(
+            "could not initialize accessory application",
+        ));
+    }
+    let controller = controller(mtm, Arc::new(request))?;
+    let status_bar = NSStatusBar::systemStatusBar();
+    let item = status_bar.statusItemWithLength(-1.);
+    let button = item
+        .button(mtm)
+        .ok_or_else(|| io::Error::other("status item has no button"))?;
+    button.setTitle(&NSString::from_str("Compuse"));
+    let menu = NSMenu::new(mtm);
+    for (title, action) in [
+        ("Toggle Companion Panel (⌃⌥Space)", sel!(togglePanel:)),
+        ("Stop Speech", sel!(stopSpeech:)),
+        ("Quit Compuse", sel!(quitCompuse:)),
+    ] {
+        add_menu_item(&menu, &controller, title, action);
+    }
+    item.setMenu(Some(&menu));
+    let hotkey = Hotkey::register()?;
+    CONTROLLER.with_borrow_mut(|slot| *slot = Some(controller));
+    app.run();
+    drop(hotkey);
+    CONTROLLER.with_borrow_mut(|slot| *slot = None);
+    status_bar.removeStatusItem(&item);
+    crate::tts::stop_speaking()
+}
+
+fn add_menu_item(menu: &NSMenu, controller: &Controller, title: &str, action: Sel) {
+    unsafe {
+        let item = menu.addItemWithTitle_action_keyEquivalent(
+            &NSString::from_str(title),
+            Some(action),
+            &NSString::from_str(""),
+        );
+        item.setTarget(Some(controller));
+    }
+}

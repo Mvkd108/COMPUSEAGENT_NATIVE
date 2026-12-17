@@ -1,0 +1,10 @@
+# Native desktop integration on macOS
+
+Question: how can Compuse observe, capture and interact with the intended macOS window, speak interruptibly and offer one global shortcut without an always-on keyboard monitor?
+
+- Apple, *AXUIElement.h*, *AXAttributeConstants.h* and *CGEvent.h*, macOS 26 SDK (2026), [Accessibility API](https://developer.apple.com/documentation/applicationservices/axuielement_h), [Quartz Event Services](https://developer.apple.com/documentation/coregraphics/quartz-event-services): AX hit testing uses global coordinates with the upper-left origin; Quartz can post keyboard and mouse events directly to a pid. AX window position and size are in points, not screenshot pixels. Prefer targeted events to a global input stream.
+- Apple, *CGWindow.h*, *SCScreenshotManager.h* and *SCStream.h*, macOS 26 SDK (2026), [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit): `CGWindowListCreateImage` is obsolete starting with macOS 15; `SCScreenshotManager` can capture a desktop-independent window in memory. Screen capture requires user permission. Apple's macOS 26 `screencapture(1)` documents files and the clipboard, not stdout; a local `/dev/stdout` probe reported “cannot write file to intended destination” even with a successful exit status. Reject a disk or clipboard fallback.
+- Apple, *CarbonEvents.h* and *NSWindow.h*, macOS 26 SDK (2026), [NSPanel](https://developer.apple.com/documentation/appkit/nspanel): registration delivers only the chosen hotkey; `NSWindowStyleMaskNonactivatingPanel` applies to panels. Use the main AppKit thread for the menu and window.
+- Apple, *say(1)*, macOS 26 (2026): `-f -` reads speech text from stdin; no need to expose it in process arguments or write a file. Rust 1.97, [Child](https://doc.rust-lang.org/1.97.0/std/process/struct.Child.html): dropping a child does not wait for termination. Own, kill and reap only the speech process created by Compuse.
+
+The adapter uses objc2 0.6.5 and framework bindings 0.3.2. Native permission prompts and availability differ by OS; the build and live fixture must be checked separately.

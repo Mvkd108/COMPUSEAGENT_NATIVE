@@ -77,6 +77,7 @@ pub fn stored_key(env_name: &str) -> Option<String> {
         .filter(|value| !value.trim().is_empty())
 }
 
+#[cfg(any(windows, target_os = "macos"))]
 pub fn has_any_api_key() -> bool {
     [
         "FIREWORKS_API_KEY",
@@ -93,6 +94,7 @@ pub fn has_any_api_key() -> bool {
     .any(|name| stored_key(name).is_some())
 }
 
+#[cfg(windows)]
 pub fn detect_provider_for_key(raw_key: &str) -> (&'static str, &'static str) {
     let trimmed = raw_key.trim();
     if trimmed.starts_with("fw_") {
@@ -114,6 +116,7 @@ pub fn detect_provider_for_key(raw_key: &str) -> (&'static str, &'static str) {
     }
 }
 
+#[cfg(windows)]
 pub fn save_detected_key(raw_key: &str) -> Result<&'static str, String> {
     let trimmed = raw_key.trim();
     if trimmed.is_empty() {
