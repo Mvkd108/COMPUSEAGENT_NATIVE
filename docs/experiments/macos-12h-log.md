@@ -34,3 +34,20 @@ Calculator independently verified AX invoke, Quartz key, and Quartz click throug
 **Live.** Calculator ScreenCaptureKit window PNG p50 was 81.55 → 63.05 ms (ten full captures per build, before and after, including AX checks and PNG encoding), at 230×408 pixels; encoded size was 36,141 → 30,524 bytes. This is a before/after comparison of the existing ScreenCaptureKit path, not a CG comparison. Native crop produced a 64×114 PNG. Chrome's HTML range changed from 20 to 80 in 88.71 ms as observed through AX; the fixture used a deterministic thumb size and started the pointer on the thumb. No drag dispatch changes were required.
 
 **Milestone commit.** `Share native capture hash and crop semantics`.
+
+## PR #4 review round
+
+- `8b27218`: macOS capture refuses a window when its AX snapshot flags a password or a payment-labeled editable field. A live Chrome fixture with a payment field and a neutral window title returned `PermissionDenied`. This guard depends on AX exposing the field; it is not a pixel classifier.
+- `2be5032`: click and drag can produce evidence from a changed snapshot; switch requires observing the requested application in place of the original one. Engine tests distinguish changed observations from successful dispatch with no observed change.
+- `f6c46b7`, `96b4433`: named capture gives the user three seconds to focus the app, unless explicitly overridden, and accepts any of the repeated `--app` values. Both behaviors are unit-tested.
+- `ce33996`: the tray preflights or requests Screen Recording at startup and remains usable if permission is denied. Apple's [CGRequestScreenCaptureAccess](https://developer.apple.com/documentation/coregraphics/cgrequestscreencaptureaccess()) and macOS 26 SDK `CGWindow.h` expose the request separately from preflight. A clean first-launch prompt on an ungranted account was not tested.
+
+## Iteration 3 — local macOS distribution qualification
+
+**Question and sources.** Can the existing release recipe install a new local universal build and refuse a corrupted archive? Reviewed Apple's [Building a universal macOS binary](https://developer.apple.com/documentation/apple-silicon/building-a-universal-macos-binary), the macOS `lipo` and `codesign` tools, and the installer’s existing HTTPS-only curl invocation. The workflow already builds both slices, merges and signs them, and publishes `SHA256SUMS`; the installer already requires exactly one checksum for the archive. No workflow or installer changes were needed.
+
+**Live result.** With a 14.0 deployment target, the warm release builds took 5.83 s (arm64) and 5.96 s (x86_64). `lipo` verified both slices, and strict ad hoc signature verification passed before and after installation. The archive contained `compuse`, `README.md`, and `install.sh` and was 5,122,996 bytes. The unmodified installer ran against that archive and its manifest with only the two download calls replaced by a local fixture shim. It printed `compuse-macos-universal.tar.gz: OK` and installed a byte-identical executable in 0.09 s; the installed arm64 slice ran `compuse tasks`. A mismatched archive printed `shasum: WARNING: 1 computed checksum did NOT match` and left no installed binary.
+
+**Limits.** The HTTPS download and GitHub release publication were not exercised. Forced x86_64 execution returned `Bad CPU type in executable` on this arm64 host; the x86_64 slice was built and verified structurally, not run. The Keychain authorization blocker from iteration 1 remains open.
+
+**Milestone commit.** `Record local universal macOS installer qualification`.
