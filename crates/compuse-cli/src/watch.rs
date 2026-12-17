@@ -683,7 +683,7 @@ impl PanelConversation {
     fn complete(&mut self, (id, user): (u64, String), reply: &str) {
         self.turns
             .insert(id, (user, reply.chars().take(512).collect()));
-        if self.turns.len() > 3 {
+        if self.turns.len() > 5 {
             self.turns.pop_first();
         }
     }
@@ -1085,7 +1085,7 @@ mod tests {
     }
 
     #[test]
-    fn panel_context_keeps_three_completed_turns_and_omits_unfinished_replies() {
+    fn panel_context_keeps_five_completed_turns_and_omits_unfinished_replies() {
         let mut conversation = super::PanelConversation::default();
         let (one, _) = conversation.begin("one");
         conversation.complete(one, "first");
@@ -1099,10 +1099,16 @@ mod tests {
         );
         conversation.complete(two, "second");
         conversation.complete(four, "fourth");
-        let (_, context) = conversation.begin("five");
+        let (five, _) = conversation.begin("five");
+        conversation.complete(five, "fifth");
+        let (six, _) = conversation.begin("six");
+        conversation.complete(six, "sixth");
+        let (_, context) = conversation.begin("seven");
         assert_eq!(
             context.as_deref(),
-            Some(r#"[["two","second"],["three","third"],["four","fourth"]]"#)
+            Some(
+                r#"[["two","second"],["three","third"],["four","fourth"],["five","fifth"],["six","sixth"]]"#
+            )
         );
     }
 
