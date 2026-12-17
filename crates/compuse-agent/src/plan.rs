@@ -557,11 +557,20 @@ fn payment_expiry(label: &str, tokens: &[&str]) -> bool {
     if standalone_month_year(label) {
         return true;
     }
-    let expiry_words = ["expiration", "expiry", "exp"];
-    let thru = |index: usize| {
-        tokens.get(index..index + 2).is_some_and(|pair| {
-            has_word(pair[0], &["valid", "good"]) && pair[1].eq_ignore_ascii_case("thru")
-        })
+    let expiry_words = ["expiration", "expiry", "exp", "expires"];
+    let expiry_phrases = [
+        ["valid", "until"],
+        ["valid", "through"],
+        ["valid", "thru"],
+        ["good", "thru"],
+        ["good", "through"],
+        ["use", "by"],
+        ["expires", "on"],
+    ];
+    let expiry_phrase = |index: usize| {
+        tokens
+            .get(index..index + 2)
+            .is_some_and(|pair| expiry_phrases.iter().any(|cue| phrase(pair, cue)))
     };
     let format_token = |word: &str| has_word(word, &["m", "mm", "dd", "y", "yy", "yyyy"]);
     let explicit_payment = has_payment_cue(tokens);
@@ -575,7 +584,7 @@ fn payment_expiry(label: &str, tokens: &[&str]) -> bool {
     let expiry = tokens
         .iter()
         .enumerate()
-        .any(|(index, word)| has_word(word, &expiry_words) || thru(index));
+        .any(|(index, word)| has_word(word, &expiry_words) || expiry_phrase(index));
     if expiry && (explicit_payment || card) {
         return true;
     }
@@ -585,8 +594,8 @@ fn payment_expiry(label: &str, tokens: &[&str]) -> bool {
                 || format_token(word)
                 || has_word(word, &["date", "month", "d", "day", "year"])
                 || word.bytes().all(|byte| byte.is_ascii_digit())
-                || thru(index)
-                || index.checked_sub(1).is_some_and(thru)
+                || expiry_phrase(index)
+                || index.checked_sub(1).is_some_and(expiry_phrase)
         });
     }
     if tokens

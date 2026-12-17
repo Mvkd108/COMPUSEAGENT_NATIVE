@@ -265,3 +265,5 @@ Qualify the existing paths without changing their timing or injecting a fake pro
 Recognize single-letter month/year placeholders and split card expiry labels, retaining the known non-payment card qualifiers and the exemption for unqualified full-date formats. The shared classifier applies to editable inputs only for these cues. The Chrome fixture exercises `Exp. M/YY` and `Card Month` for both capture refusal and Job Watch withholding.
 
 Review follow-up: a day component distinguishes full dates from month/year placeholders; only explicit expiry language can make a full date an expiry field. Billing and payment alone do not establish expiry for date formats. The live Chrome fixture allows `Billing Date (M/D/Y)` and withholds `Exp. M/D/Y`.
+
+Review follow-up: recognize expiry phrases such as `Valid Until (DD/MM/YYYY)` on inputs, including gift cards. Whole-token matching preserves ordinary billing dates, and the existing qualifier rule keeps a passport validity date non-sensitive. The live Chrome fixture verifies that a bare `Valid Until (DD/MM/YYYY)` input is withheld from capture and Job Watch.

@@ -1079,6 +1079,7 @@ mod tests {
             "Exp. MM/YY",
             "Exp. M/YY",
             "Exp. M/D/Y",
+            "Valid Until (DD/MM/YYYY)",
             "Card Month",
             "MM/YY",
             "MM/YYYY",
