@@ -264,11 +264,31 @@ def parse_bbox_or_point(text: str) -> tuple[tuple[float, float] | None, tuple[fl
     return (pt, None)
 
 
-def parse_point(text: str) -> tuple[float, float] | None:
+def unwrap_point_reply(text: str) -> str:
     cleaned = text.strip()
     fence = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", cleaned, flags=re.DOTALL)
-    if fence:
-        cleaned = fence[1]
+    return fence[1] if fence else cleaned
+
+
+def point_reply_object(text: str) -> dict | None:
+    try:
+        pairs = json.loads(text, object_pairs_hook=tuple)
+    except ValueError:
+        return None
+    if not isinstance(pairs, tuple):
+        return None
+    obj = dict(pairs)
+    return obj if len(obj) == len(pairs) else None
+
+
+def point_from_coordinates(x: Any, y: Any) -> tuple[float, float] | None:
+    if type(x) not in (float, int) or type(y) not in (float, int) or not (0 <= x <= 1000 and 0 <= y <= 1000):
+        return None
+    return normalize_xy(x, y)
+
+
+def parse_point(text: str) -> tuple[float, float] | None:
+    cleaned = unwrap_point_reply(text)
     number = r"[0-9]+(?:\.[0-9]+)?"
     for pattern in (
         rf'\{{\s*"x"\s*:\s*({number})\s*,\s*({number})\s*\}}',
@@ -278,18 +298,21 @@ def parse_point(text: str) -> tuple[float, float] | None:
     ):
         if match := re.fullmatch(pattern, cleaned, flags=re.IGNORECASE):
             x, y = map(float, match.groups())
-            return normalize_xy(x, y) if 0 <= x <= 1000 and 0 <= y <= 1000 else None
-    try:
-        pairs = json.loads(cleaned, object_pairs_hook=tuple)
-        if not isinstance(pairs, tuple) or len(pairs) != 2 or {key for key, _ in pairs} != {"x", "y"}:
-            return None
-        obj = dict(pairs)
-        x, y = obj["x"], obj["y"]
-    except ValueError:
-        return None
-    if type(x) not in (float, int) or type(y) not in (float, int) or not (0 <= x <= 1000 and 0 <= y <= 1000):
-        return None
-    return normalize_xy(x, y)
+            return point_from_coordinates(x, y)
+    obj = point_reply_object(cleaned)
+    return point_from_coordinates(obj["x"], obj["y"]) if obj is not None and obj.keys() == {"x", "y"} else None
+
+
+def parse_zoom_verification(text: str) -> tuple[bool | None, tuple[float, float] | None]:
+    obj = point_reply_object(unwrap_point_reply(text))
+    if obj is not None:
+        if obj.keys() == {"found"} and obj["found"] is False:
+            return False, None
+        if obj.keys() == {"found", "x", "y"} and obj["found"] is True:
+            point = point_from_coordinates(obj["x"], obj["y"])
+            if point is not None:
+                return True, point
+    return None, parse_point(text)
 
 
 def normalize_xy(x: float, y: float) -> tuple[float, float]:
@@ -689,7 +712,8 @@ def evaluate_sample(
             reply2, pt2, ct2 = request_model(zoomed, stage2_prompt)
             prompt_tokens += pt2
             completion_tokens += ct2
-            if '"found": false' in reply2.lower() or '"found":false' in reply2.lower():
+            found, refined = parse_zoom_verification(reply2)
+            if found is False:
                 if retry_idx == 0:
                     bx, by = int(round(coarse_point[0] * 1000)), int(round(coarse_point[1] * 1000))
                     re_prompt = (
@@ -705,7 +729,6 @@ def evaluate_sample(
                     final_point = coarse_point
                     continue
                 break
-            refined = parse_point(reply2)
             if refined is not None:
                 final_point = map_crop_point(refined[0], refined[1], crop_box, w, h)
             break

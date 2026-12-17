@@ -127,6 +127,35 @@ class ScreenSpotEvalTests(unittest.TestCase):
         self.assertAlmostEqual(gx, 0.5, places=6)
         self.assertAlmostEqual(gy, 0.5, places=6)
 
+    def test_zoom_verification_refines_and_requeries_on_a_negative(self) -> None:
+        sample = {
+            "row_idx": 0, "image_url": "dummy", "data_source": "windows",
+            "data_type": "icon", "instruction": "Save", "bbox": [0.54, 0.54, 0.56, 0.56],
+        }
+        with (
+            patch.object(sse, "load_image", return_value=Image.new("RGB", (400, 400))),
+            patch.object(sse, "call_vision_model", side_effect=[
+                ('{"x":250,"y":250}', 2, 1), ('{"found":\tfalse}', 2, 1),
+                ('{"x":500,"y":500}', 2, 1), ('```json\n{"found":true,"x":750,"y":750}\n```', 2, 1),
+            ]) as request,
+        ):
+            result = sse.evaluate_sample(sample, "zoom_verify", "test", "https://example.invalid/v1",
+                                         "model", 0.2, Path("."))
+        self.assertEqual(request.call_count, 4)
+        self.assertFalse(result["coarse_hit"])
+        self.assertTrue(result["hit"])
+
+    def test_only_zoom_verification_accepts_the_found_field(self) -> None:
+        self.assertIsNone(sse.parse_point('{"found":true,"x":750,"y":750}'))
+        for reply in (
+            '{"found":true,"x":750,"y":750,"extra":0}',
+            '{"found":false,"x":750,"y":750}',
+            '{"found":1,"x":750,"y":750}',
+            '{"found":false,"found":true,"x":750,"y":750}',
+        ):
+            with self.subTest(reply=reply):
+                self.assertEqual(sse.parse_zoom_verification(reply), (None, None))
+
     def test_crop_clamps_near_edge(self) -> None:
         crop = sse.compute_crop_box(0.98, 0.02, 1000, 500, 0.4)
         self.assertEqual(crop, (600, 0, 1000, 200))
