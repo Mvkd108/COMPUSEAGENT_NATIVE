@@ -211,3 +211,20 @@ python scripts/screenspot_eval.py --dataset screenspot-v2 --source windows --lim
 **Hypothesis and decision:** The previous live-test launcher briefly reserved and released a port before launching Chrome, polled only TCP, then proceeded even after readiness timed out. Chromium's DevTools server can instead bind an ephemeral port atomically and publish it in the isolated profile's `DevToolsActivePort` file. The tests now wait for that file and a page WebSocket advertised by `/json/list`, fail at startup with diagnostics, and never retry the product connection.
 
 **Verification:** Windows Chrome passed all four parallel live tests. Two Ubuntu 26.04 jobs with the readiness change diverged: job `154729840480` (image version `20261214.36.1`) passed all four; job `154729812515` (image version `20261129.15.1`) timed out without a usable port file or Chrome stderr (discovery was never attempted). That timeout is upstream of the product connection, not a race between discovery and connection. The original launcher could proceed without readiness, but the reason Chrome did not publish an endpoint on the failing runner is unresolved. The runner image difference is a lead, not a demonstrated cause.
+
+## Track 2 — Replan after an unverified coordinate click
+
+**Hypothesis and method:** [Source review and candidate designs](../research/unverified-coordinate-clicks.md). The Rust prototype ended the current batch after an unverified coordinate click, stopped recipe replay, and asked the planner to reassess using the new UIA snapshot and a fresh screenshot where available. Tests showed that it dropped queued actions, allowed a corrective click from a fresh plan, and kept a planner's `done` indeterminate without evidence.
+
+Ran two eight-rotation interleaved comparisons, drawn targets only (16 trials per arm), with Ollama Qwen3-VL-4B-Instruct and a fresh fixture per trial. The A/A reference used the same existing debug CLI executable in both arms; A/B used matched release builds. Latency is comparable within each pair, not across the two build profiles.
+
+| Run | More than one activation | Same target activated more than once | Exact activations | Planner calls | Median CLI wall |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A/A first control | 0/16 | 0/16 | 13/16 | 32 | 3,453.6 ms |
+| A/A second control | 1/16 | 1/16 | 15/16 | 34 | 4,583.5 ms |
+| A/B control | 1/16 | 0/16 | 14/16 | 34 | 3,944.1 ms |
+| A/B prototype | 0/16 | 0/16 | 15/16 | 34 | 4,161.4 ms |
+
+The A/B control's extra activation was Juniper then Quartz in one batch, not a same-target repeat. All arms had zero verified or false commits. Fireworks Qwen4-Max on the five-task Windows suite committed 5/5 cold and 5/5 warm on both builds (14/0 planner calls each). Mean engine wall was 2,844.7/703.7 ms control and 2,974.0/686.9 ms prototype. Reset the synthetic Notepad draft before each two-pass run; other app state was not fully reset.
+
+**Decision:** Reverted the prototype and its tests. The one-trial decrease in multiple activations and one-trial increase in exact activations are within the observed A/A spreads. Same-target repeats tied and the prototype did not save calls. A targeted follow-up should test duplicate-prone tasks with delayed feedback and measure recovery after missed clicks. Artifacts: `.artifacts/12h/duplicate-{aa,ab,waa-control,waa-candidate}.json`.
