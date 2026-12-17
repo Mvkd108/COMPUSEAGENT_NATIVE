@@ -378,3 +378,26 @@ Four paired runs of 40 timed Calculator PNGs each after a warm-up capture, with 
 | Batched metadata | 34.27 / 35.76 / 36.28 / 34.21 | 41.29 / 41.71 / 46.15 / 43.82 | 35.02 / 42.77 | 160/160 |
 
 Reject the prototype; no capture behavior change. This is warm repeated capture, not a comparison to prior one-shot measurements. Repeat with Calculator frontmost and `cargo test -p compuse-macos --locked --lib calculator_capture_latency_probe -- --ignored --nocapture`.
+
+## Tray process readiness and idle resources
+
+Apple M4 Pro VM, macOS 26.6.2, native arm64 release binaries with the same configured tray environment. Timed ten fresh process spawns per build, without flushing system file caches, to a temporary marker dispatched on the main queue after hotkey/menu setup and entry into the AppKit event loop. After the tenth launch, allowed two seconds to settle, then sampled `ps` RSS every five seconds for 60 seconds and divided the change in cumulative process CPU time by elapsed wall time. Measurements below are from isolated runs without opening the drawer; `ps` rounds CPU time to centiseconds. Other exploratory runs had overlapping activity and are excluded.
+
+| Metric | Budget | Eager drawer and orb | On-demand drawer and orb |
+|---|---:|---:|---:|
+| Start p50 / p95, ms (n=10; nearest-rank p95 is max) | ≤ 50 ms | 142.72 / 160.72 | 98.30 / 101.41 |
+| Idle CPU (60.02 s) | ≈0% | 0.00% measured | 0.00% measured |
+| Idle RSS median / max, MiB | ≤ 30 MB | 50.38 / 50.38 | 38.00 / 38.00 |
+
+Cold start was the largest proportional miss. Defer AppKit panel/view construction rather than changing permission timing or the already on-demand voice/capture paths. Kept the change: start p50 fell 31% and untouched idle RSS fell 25%, though both remain above budget. This does not bound RSS after first use. Five drawer opens per build passed without changing foreground; hotkey-to-window p50 was 35.79 → 31.88 ms, but the first open was 60.67 → 87.50 ms in those individual trials, consistent with moving work to first use. A separate first-use voice run (without previously opening the drawer) matched the expected phrase via the existing BlackHole virtual loopback and local Whisper model. No physical microphone or live provider was required.
+
+## VS Code post-activation AX observation
+
+VS Code 1.151.0 on the same VM. Use `cargo test -p compuse-macos --locked --lib vscode_observe_latency_probe -- --ignored --nocapture`. After activation and a warm-up with an AX document present, the probe times 20 snapshots and checks foreground PID, node count, and the actionable element records against the warm-up in each run. “Actionable” means nonempty backend capability flags; this probe does not execute each action.
+
+| Build | p50 / p95, ms | Stable snapshots | Nodes | Actionable |
+|---|---:|---:|---:|---:|
+| Current traversal | 31.28 / 35.78 | 20/20 | 403 | 400 |
+| VS Code only, depth cap 8 | 1.02 / 1.16 | 20/20 | 15 | 12 |
+
+The baseline meets the 40/120 ms targets. The depth histogram showed actionable nodes through depth 36 with 388 below the proposed cutoff. The candidate dropped exactly that many and was rejected despite its faster timing. No role pruning was attempted because container roles do not establish descendant safety. Retain the probe, not the cap. One editor state does not characterize all VS Code workspaces or Electron apps.

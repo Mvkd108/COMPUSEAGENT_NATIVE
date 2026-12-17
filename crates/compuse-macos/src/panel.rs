@@ -1,6 +1,6 @@
 #![allow(unsafe_code)]
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
 use std::io;
 use std::ptr::null_mut;
@@ -51,14 +51,18 @@ impl DrawerRequest {
     }
 }
 
-struct PanelState {
+struct Drawer {
     panel: Retained<NSPanel>,
     input: Retained<NSTextField>,
     result: Retained<NSTextField>,
+}
+
+struct PanelState {
+    drawer: OnceCell<Drawer>,
     request: Arc<Request>,
     current: Cell<DrawerRequest>,
     recording: Cell<bool>,
-    orb: crate::orb::VoiceOrb,
+    orb: OnceCell<crate::orb::VoiceOrb>,
 }
 
 define_class!(
@@ -70,6 +74,7 @@ define_class!(
     impl Controller {
         #[unsafe(method(togglePanel:))]
         fn toggle_panel(&self, _sender: Option<&AnyObject>) {
+            let Some(drawer) = self.drawer() else { return };
             let state = self.ivars();
             let current = state.current.get();
             let next = current.visibility_change();
@@ -78,11 +83,11 @@ define_class!(
                 state.current.set(next);
                 self.clear_result();
             }
-            if state.panel.isVisible() {
-                state.panel.orderOut(None);
+            if drawer.panel.isVisible() {
+                drawer.panel.orderOut(None);
             } else {
-                state.panel.makeKeyAndOrderFront(None);
-                state.panel.makeFirstResponder(Some(&state.input));
+                drawer.panel.makeKeyAndOrderFront(None);
+                drawer.panel.makeFirstResponder(Some(&drawer.input));
             }
         }
 
@@ -93,6 +98,7 @@ define_class!(
 
         #[unsafe(method(startVoice:))]
         fn start_voice(&self, _sender: Option<&AnyObject>) {
+            let Some(drawer) = self.drawer() else { return };
             let state = self.ivars();
             if state.recording.replace(true) {
                 return;
@@ -100,9 +106,9 @@ define_class!(
             let current = state.current.get().begin(false);
             state.current.set(current);
             let generation = current.generation;
-            state.panel.orderFrontRegardless();
-            state.orb.show(&state.panel);
-            state.result.setStringValue(&NSString::from_str("Listening…"));
+            drawer.panel.orderFrontRegardless();
+            state.orb.get_or_init(|| crate::orb::VoiceOrb::new(self.mtm())).show(&drawer.panel);
+            drawer.result.setStringValue(&NSString::from_str("Listening…"));
             std::thread::spawn(move || {
                 let _ = crate::tts::stop_speaking();
                 let mut barge_in = crate::tts::VoiceBargeIn::default();
@@ -116,8 +122,8 @@ define_class!(
                         last_update = Some(now);
                         DispatchQueue::main().exec_async(move || {
                             CONTROLLER.with_borrow(|controller| {
-                                if let Some(controller) = controller {
-                                    controller.ivars().orb.set_level(rms);
+                                if let Some(orb) = controller.as_ref().and_then(|controller| controller.ivars().orb.get()) {
+                                    orb.set_level(rms);
                                 }
                             });
                         });
@@ -127,9 +133,12 @@ define_class!(
                 DispatchQueue::main().exec_async(move || {
                     CONTROLLER.with_borrow(|controller| {
                         if let Some(controller) = controller {
-                            controller.ivars().orb.hide();
-                            if controller.ivars().current.get().generation == generation {
-                                controller.ivars().result.setStringValue(&NSString::from_str("Transcribing locally…"));
+                            let state = controller.ivars();
+                            if let Some(orb) = state.orb.get() {
+                                orb.hide();
+                            }
+                            if state.current.get().generation == generation && let Some(drawer) = state.drawer.get() {
+                                drawer.result.setStringValue(&NSString::from_str("Transcribing locally…"));
                             }
                         }
                     });
@@ -149,14 +158,15 @@ define_class!(
         #[unsafe(method(askScreen:))]
         fn ask_screen(&self, _sender: Option<&AnyObject>) {
             let state = self.ivars();
-            let text = state.input.stringValue().to_string();
-            state.input.setStringValue(&NSString::from_str(""));
+            let Some(drawer) = state.drawer.get() else { return };
+            let text = drawer.input.stringValue().to_string();
+            drawer.input.setStringValue(&NSString::from_str(""));
             let watch = job_watch_query(&text).is_some();
             let current = state.current.get().begin(watch);
             state.current.set(current);
             let generation = current.generation;
             let _ = crate::tts::stop_speaking();
-            state.result.setStringValue(&NSString::from_str(if watch {
+            drawer.result.setStringValue(&NSString::from_str(if watch {
                 "Watching the current app (up to 10 min)…"
             } else {
                 "Reading the front window…"
@@ -183,6 +193,19 @@ define_class!(
 );
 
 impl Controller {
+    fn drawer(&self) -> Option<&Drawer> {
+        let drawer = &self.ivars().drawer;
+        if drawer.get().is_none() {
+            match create_drawer(self) {
+                Ok(created) => {
+                    let _ = drawer.set(created);
+                }
+                Err(error) => eprintln!("Could not initialize companion drawer: {error}"),
+            }
+        }
+        drawer.get()
+    }
+
     fn interrupt(&self) {
         let state = self.ivars();
         state.current.set(state.current.get().begin(false));
@@ -191,9 +214,11 @@ impl Controller {
     }
 
     fn clear_result(&self) {
-        self.ivars()
-            .result
-            .setStringValue(&NSString::from_str("Ask about the current window."));
+        if let Some(drawer) = self.ivars().drawer.get() {
+            drawer
+                .result
+                .setStringValue(&NSString::from_str("Ask about the current window."));
+        }
     }
 
     fn show_answer(&self, generation: u64, answer: Result<String, String>, speak: bool) {
@@ -201,6 +226,9 @@ impl Controller {
         if generation != state.current.get().generation {
             return;
         }
+        let Some(drawer) = state.drawer.get() else {
+            return;
+        };
         let text = match answer {
             Ok(answer) => {
                 if speak {
@@ -210,7 +238,7 @@ impl Controller {
             }
             Err(error) => error,
         };
-        state.result.setStringValue(&NSString::from_str(&text));
+        drawer.result.setStringValue(&NSString::from_str(&text));
     }
 }
 
@@ -456,7 +484,8 @@ fn rect(x: f64, y: f64, w: f64, h: f64) -> NSRect {
     NSRect::new(NSPoint::new(x, y), NSSize::new(w, h))
 }
 
-fn controller(mtm: MainThreadMarker, request: Arc<Request>) -> io::Result<Retained<Controller>> {
+fn create_drawer(controller: &Controller) -> io::Result<Drawer> {
+    let mtm = controller.mtm();
     let panel = unsafe {
         let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
             NSPanel::alloc(mtm),
@@ -490,18 +519,7 @@ fn controller(mtm: MainThreadMarker, request: Arc<Request>) -> io::Result<Retain
     result.setSelectable(true);
     content.addSubview(&input);
     content.addSubview(&result);
-    let allocated = Controller::alloc(mtm).set_ivars(PanelState {
-        panel,
-        input,
-        result,
-        request,
-        current: Cell::new(DrawerRequest::default()),
-        recording: Cell::new(false),
-        orb: crate::orb::VoiceOrb::new(mtm),
-    });
-    let controller: Retained<Controller> = unsafe { msg_send![super(allocated), init] };
-    let target: &AnyObject = &controller;
-    let input = &controller.ivars().input;
+    let target: &AnyObject = controller;
     unsafe {
         input.setTarget(Some(target));
         input.setAction(Some(sel!(askScreen:)));
@@ -521,7 +539,11 @@ fn controller(mtm: MainThreadMarker, request: Arc<Request>) -> io::Result<Retain
         button.setFrame(rect(x, 121., 106., 30.));
         content.addSubview(&button);
     }
-    Ok(controller)
+    Ok(Drawer {
+        panel,
+        input,
+        result,
+    })
 }
 
 pub fn run(
@@ -535,7 +557,14 @@ pub fn run(
             "could not initialize accessory application",
         ));
     }
-    let controller = controller(mtm, Arc::new(request))?;
+    let allocated = Controller::alloc(mtm).set_ivars(PanelState {
+        drawer: OnceCell::new(),
+        request: Arc::new(request),
+        current: Cell::new(DrawerRequest::default()),
+        recording: Cell::new(false),
+        orb: OnceCell::new(),
+    });
+    let controller: Retained<Controller> = unsafe { msg_send![super(allocated), init] };
     let status_bar = NSStatusBar::systemStatusBar();
     let item = status_bar.statusItemWithLength(-1.);
     let button = item

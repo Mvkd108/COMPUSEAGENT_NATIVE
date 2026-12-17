@@ -1187,6 +1187,51 @@ mod tests {
 
     #[test]
     #[ignore = "requires local GUI, Accessibility permission, and Visual Studio Code"]
+    fn vscode_observe_latency_probe() {
+        open_fixture("Visual Studio Code", None);
+        let mut backend = attached_fixture("code");
+        let reference = wait_for(|| {
+            let snapshot = backend.snapshot().ok()?;
+            (snapshot.elements.iter().any(|el| el.role == Role::Document)).then_some(snapshot)
+        });
+        let actionable = |snapshot: &RawSnapshot| {
+            snapshot
+                .elements
+                .iter()
+                .filter(|el| !el.capabilities.is_empty())
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let expected = actionable(&reference);
+        assert!(!expected.is_empty());
+        let mut times = Vec::new();
+        for _ in 0..20 {
+            let start = Instant::now();
+            let snapshot = backend.snapshot().unwrap();
+            times.push(start.elapsed().as_secs_f64() * 1000.0);
+            assert_eq!(frontmost_pid(), Some(backend.pid()));
+            assert_eq!(snapshot.elements.len(), reference.elements.len());
+            assert!(
+                actionable(&snapshot) == expected,
+                "actionable AX elements changed"
+            );
+        }
+        times.sort_by(f64::total_cmp);
+        let max_depth = reference.elements.iter().map(|el| el.depth).max().unwrap();
+        let actionable_depth = expected.iter().map(|el| el.depth).max().unwrap();
+        let beyond_8 = expected.iter().filter(|el| el.depth > 8).count();
+        println!(
+            "VS Code observe_ms p50={:.2} p95={:.2} n={} nodes={} actionable={} max_depth={max_depth} actionable_depth={actionable_depth} actionable_beyond_depth_8={beyond_8}",
+            times[9],
+            times[18],
+            times.len(),
+            reference.elements.len(),
+            expected.len()
+        );
+    }
+
+    #[test]
+    #[ignore = "requires local GUI, Accessibility permission, and Visual Studio Code"]
     fn native_and_electron_observe_and_switch() {
         let mut finder_snapshot = None;
         for (app, image, argument) in [
