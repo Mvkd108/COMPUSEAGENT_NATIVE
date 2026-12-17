@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+import base64
+import io
 import json
 import sys
 import unittest
@@ -30,6 +32,29 @@ class ScreenSpotEvalTests(unittest.TestCase):
                 self.assertEqual(body["temperature"], 0.0)
                 self.assertEqual("seed" in body, seed is not None)
                 self.assertEqual(body.get("seed"), seed)
+
+    def test_raw_evaluation_can_use_a_smaller_image(self) -> None:
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = (
+            b'{"choices":[{"message":{"content":"{\\"x\\":500,\\"y\\":500}"}}]}'
+        )
+        sample = {
+            "row_idx": 0, "image_url": "dummy", "data_source": "windows",
+            "data_type": "icon", "instruction": "Save", "bbox": [0.4, 0.4, 0.6, 0.6],
+        }
+        with (
+            patch.object(sse, "load_image", return_value=Image.new("RGB", (16, 8))),
+            patch.object(sse.urllib.request, "urlopen", return_value=response) as open_request,
+        ):
+            result = sse.evaluate_sample(
+                sample, "raw", "test", "https://example.invalid/v1", "model",
+                0.26, Path("."), max_dim=8,
+            )
+        body = json.loads(open_request.call_args.args[0].data)
+        image = body["messages"][1]["content"][1]
+        png = base64.b64decode(image["image_url"]["url"].split(",", 1)[1])
+        self.assertEqual(Image.open(io.BytesIO(png)).size, (8, 4))
+        self.assertTrue(result["hit"])
 
     def test_parse_point_json_and_fenced(self) -> None:
         self.assertEqual(sse.parse_point('{"x": 500, "y": 250}'), (0.5, 0.25))

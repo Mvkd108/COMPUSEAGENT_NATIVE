@@ -344,6 +344,7 @@ def call_vision_model(
     retries: int = 4,
     *,
     seed: int | None = None,
+    max_dim: int = 2560,
 ) -> tuple[str, int, int]:
     endpoint = f"{base_url.rstrip('/')}/chat/completions"
     body: dict[str, Any] = {
@@ -356,7 +357,7 @@ def call_vision_model(
                 "role": "user",
                 "content": [
                     {"type": "text", "text": user_prompt},
-                    {"type": "image_url", "image_url": {"url": image_to_data_url(image)}},
+                    {"type": "image_url", "image_url": {"url": image_to_data_url(image, max_dim)}},
                 ],
             },
         ],
@@ -500,6 +501,7 @@ def evaluate_sample(
     cache_dir: Path,
     reasoning_effort: str = "none",
     seed: int | None = None,
+    max_dim: int = 2560,
 ) -> dict[str, Any]:
     started = time.perf_counter()
     image = load_image(sample["image_url"], cache_dir)
@@ -509,7 +511,8 @@ def evaluate_sample(
     instruction = sample["instruction"]
     coarse_point: tuple[float, float] | None = None
     request_model = functools.partial(
-        call_vision_model, api_key, base_url, model, reasoning_effort=reasoning_effort, seed=seed
+        call_vision_model, api_key, base_url, model,
+        reasoning_effort=reasoning_effort, seed=seed, max_dim=max_dim,
     )
 
     if mode == "raw":
@@ -768,9 +771,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--crop-frac", type=float, default=0.36)
     parser.add_argument("--reasoning-effort", default="none")
     parser.add_argument("--seed", type=int)
+    parser.add_argument("--max-dim", type=int, default=2560)
     parser.add_argument("--cache-dir", default=".artifacts/screenspot_cache")
     parser.add_argument("--out", default="")
     args = parser.parse_args(argv)
+    if args.max_dim < 1:
+        parser.error("--max-dim must be positive")
 
     api_key = os.environ.get("FIREWORKS_API_KEY") or os.environ.get("OPENAI_API_KEY")
     if not api_key:
@@ -802,6 +808,7 @@ def main(argv: list[str] | None = None) -> int:
                 cache_dir,
                 args.reasoning_effort,
                 args.seed,
+                args.max_dim,
             ): sample
             for sample in samples
         }
@@ -812,6 +819,7 @@ def main(argv: list[str] | None = None) -> int:
     summary = summarize_results(results, args.mode, args.model, args.source, benchmark_name)
     if args.seed is not None:
         summary["seed"] = args.seed
+    summary.update(max_dim=args.max_dim, crop_frac=args.crop_frac)
     if args.out:
         out_path = Path(args.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)

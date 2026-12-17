@@ -129,3 +129,15 @@ python scripts/screenspot_eval.py --dataset screenspot-v2 --source windows --lim
 **Hypothesis and sources:** Ask the model to locate the actual glyph rather than a nearby label, then distinguish it from similar glyphs inside one crop. This differs from tiling: it does not enumerate regions or rank candidates. See [icon zoom research](../research/screenspot-pro-icon-zoom.md) for the exact prompts and why a segmentation-based Set-of-Mark overlay was deferred.
 
 **Verification and decision:** The trial scored 82/100 overall and 27/43 icons on dev, versus seeded controls of 82–85 overall and 27–30 icons. On the offset-100 holdout it scored 84/100 overall and 30/39 icons, versus 82–83 overall and 29–30 icons. It did not beat the repeatability threshold on either split. Rejected; no Rust port.
+
+## Track 2 — Local resolution, prompt, crop and UI-TARS
+
+**Hypothesis and sources:** Reduce image preprocessing at 1280 px, make the output schema more prominent with a short prompt, or trade context for larger glyphs in a narrower crop. See [local VLM research](../research/windows-local-vlm.md) for settings, model licenses and all measured rows.
+
+**Verification and decision:** On 32 matched rows, the smaller image cap moved raw median latency from 1,588.7 to 563.0 ms (11 to 12 hits). The full 159-row follow-up did not reproduce the speedup: 1,556.3 versus 1,643.4 ms, both 56/159. The compact prompt did not improve parsing and its two extra hits are not a demonstrated gain; the narrower crop lost three hits. Keep only the evaluator's optional cap for reproducibility, not a new default. Apache-2.0 UI-TARS-2B-SFT ran in Ollama and scored 1/3, all three parsed, 3,502.2 ms median. No full-split UI-TARS or sub-second Qwen result was established.
+
+## Track 3 — Foreground lock review
+
+**Hypothesis and sources:** A background run started while the panel has focus can acquire the foreground lock in the parent, then deny activation from the child. See [panel Stop research](../research/windows-panel-stop.md) for Win32 foreground rules and why the parent guard does not acquire the lock.
+
+**Verification and decision:** Kept in `6339fa8`. The parent still restores window state on forced Stop; direct CLI background runs still attempt the lock. Verified the reachable path in code but did not reproduce a live focus transition.
