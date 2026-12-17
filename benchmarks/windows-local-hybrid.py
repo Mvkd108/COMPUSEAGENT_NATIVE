@@ -90,6 +90,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    args.out.parent.mkdir(parents=True, exist_ok=True)
     powershell = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"]
     model = "qwen3-vl:4b-instruct"
     with subprocess.Popen(powershell + [FIXTURE], stdout=subprocess.PIPE, text=True) as fixture:
