@@ -533,6 +533,11 @@ pub fn dispatch_hud_input(raw: &str, active_app: Option<String>) {
         delegate_open_commitment(index);
         return;
     }
+    dispatch_voice_input(trimmed, active_app);
+}
+
+#[cfg(windows)]
+pub fn dispatch_voice_input(trimmed: &str, active_app: Option<String>) {
     let Some((explicit_app, body)) = compuse_windows::hud::parse_command(trimmed) else {
         return;
     };
@@ -562,7 +567,7 @@ pub fn dispatch_hud_input(raw: &str, active_app: Option<String>) {
                 if let Some(app) = &target_app {
                     cmd.args(["--app", app]);
                 }
-                cmd.arg(&query);
+                cmd.args(["--", &query]);
                 let _ = cmd.output();
             });
         }
@@ -586,7 +591,7 @@ pub fn dispatch_hud_input(raw: &str, active_app: Option<String>) {
                 if let Some(app) = &target_app {
                     cmd.args(["--app", app]);
                 }
-                cmd.arg(&question);
+                cmd.args(["--", &question]);
                 let message = match cmd.output() {
                     Ok(out) if out.status.success() => {
                         let answer = String::from_utf8_lossy(&out.stdout).trim().to_owned();
@@ -626,7 +631,7 @@ pub fn dispatch_hud_input(raw: &str, active_app: Option<String>) {
                     if let Some(dir) = data_directory() {
                         cmd.arg("--memory").arg(dir.join("memory.json"));
                     }
-                    cmd.arg(&body);
+                    cmd.args(["--", &body]);
                     let outcome = match cmd.output() {
                         Ok(out) if out.status.success() => format!("Done on {app}: {body}"),
                         Ok(_) => format!("Stopped on {app}: {body}"),

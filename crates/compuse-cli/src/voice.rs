@@ -112,6 +112,17 @@ pub fn transcribe_wav_offline(wav_bytes: &[u8]) -> Result<String, String> {
 
 #[cfg(windows)]
 pub fn run_voice(arguments: &Arguments) -> Result<(), String> {
+    let fireworks = arguments.value("fireworks").is_some();
+    let offline = arguments.value("offline").is_some();
+    if arguments.value("live").is_some() {
+        if offline || fireworks {
+            return Err("--live cannot be combined with --offline or --fireworks".to_owned());
+        }
+        return crate::voice_live::run(arguments);
+    }
+    if offline && fireworks {
+        return Err("--offline and --fireworks cannot be combined".to_owned());
+    }
     compuse_windows::tts::stop_speaking();
     let seconds = arguments.number("seconds")?.unwrap_or(8).clamp(1, 15);
     eprintln!("Listening (auto-stops on silence, max {seconds} s)...");
@@ -151,12 +162,10 @@ pub fn run_voice(arguments: &Arguments) -> Result<(), String> {
         o.set_level(0.0);
         o.set_mode(compuse_windows::orb::OrbMode::Thinking);
     }
-    let offline = arguments.value("offline").is_some()
-        || crate::config::stored_key("FIREWORKS_API_KEY").is_none();
-    let transcript = if offline {
-        transcribe_wav_offline(&wav)?
-    } else {
+    let transcript = if fireworks {
         transcribe_wav_fireworks(&wav).or_else(|_| transcribe_wav_offline(&wav))?
+    } else {
+        transcribe_wav_offline(&wav)?
     };
     let (active_app, prefetched_frame) = prefetch.join().unwrap_or((None, None));
     if let Some(p) = pill {

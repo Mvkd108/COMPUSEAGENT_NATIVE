@@ -13,6 +13,8 @@ mod setup;
 mod storage;
 mod vision;
 mod voice;
+#[cfg(windows)]
+mod voice_live;
 mod watch;
 
 use std::io::{BufRead, Write};
@@ -51,7 +53,7 @@ MEMORY:
       Locate a UI element via UIA + model and draw a click-through highlight box over it on screen.
   compuse see [--app APP] [--provider fireworks|openai|ollama] [--model M] [--width N] \"question\"
       Capture the active or named window in memory and ask a multimodal model (defaults to Fireworks deepseek-v4p1-flash).
-  compuse voice [--seconds N] [--dry-run]
+  compuse voice [--live | --offline | --fireworks] [--seconds N] [--dry-run]
       Record a spoken command via Windows microphone, transcribe with Fireworks Whisper, and route automatically.
   compuse config show | set-key <provider> | startup on|off
       Manage DPAPI-encrypted provider keys and Windows startup registration.
