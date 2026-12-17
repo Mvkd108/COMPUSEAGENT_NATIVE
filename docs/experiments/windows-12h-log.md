@@ -228,3 +228,9 @@ Ran two eight-rotation interleaved comparisons, drawn targets only (16 trials pe
 The A/B control's extra activation was Juniper then Quartz in one batch, not a same-target repeat. All arms had zero verified or false commits. Fireworks Qwen4-Max on the five-task Windows suite committed 5/5 cold and 5/5 warm on both builds (14/0 planner calls each). Mean engine wall was 2,844.7/703.7 ms control and 2,974.0/686.9 ms prototype. Reset the synthetic Notepad draft before each two-pass run; other app state was not fully reset.
 
 **Decision:** Reverted the prototype and its tests. The one-trial decrease in multiple activations and one-trial increase in exact activations are within the observed A/A spreads. Same-target repeats tied and the prototype did not save calls. A targeted follow-up should test duplicate-prone tasks with delayed feedback and measure recovery after missed clicks. Artifacts: `.artifacts/12h/duplicate-{aa,ab,waa-control,waa-candidate}.json`.
+
+## Qwen4-Max reply recovery and cold-suite latency
+
+**Results and decisions:** [Research, method, and artifacts](../research/qwen4-reply-recovery-and-cold-latency.md). Recaptured all 37 misses from the 1,272-row benchmark because the original replies were not stored. On identical captured replies, the evaluator recovered three extra hits on the affected rows and improved the full Windows runs from 150/159 to 152/159 (seed 42) and 152/159 to 153/159 (seed 17). Kept the evaluator recovery only; Rust continues to reject malformed action plans.
+
+The cold five-task control committed 5/5 at 2.60 calls/task and 2,706.0 ms mean wall, including 1,966.04 ms planning. A tighter snapshot cap lost two commits and took 3,251.4 ms; a six-action cap with batching guidance kept 5/5 but saved no calls and took 3,130.7 ms. Reverted both latency prototypes.

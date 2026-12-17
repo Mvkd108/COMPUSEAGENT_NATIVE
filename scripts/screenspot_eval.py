@@ -266,30 +266,30 @@ def parse_bbox_or_point(text: str) -> tuple[tuple[float, float] | None, tuple[fl
 
 def parse_point(text: str) -> tuple[float, float] | None:
     cleaned = text.strip()
-    fenced = re.search(r"\{[^{}]*\}", cleaned, flags=re.DOTALL)
-    candidates = [fenced.group(0)] if fenced else []
-    candidates.append(cleaned)
-    for chunk in candidates:
-        try:
-            obj = json.loads(chunk)
-            if isinstance(obj, dict) and "x" in obj and "y" in obj:
-                return normalize_xy(float(obj["x"]), float(obj["y"]))
-        except (ValueError, TypeError):
-            pass
-    match_kv = re.search(
-        r'"?x"?\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)\s*[,;]\s*"?y"?\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)',
-        cleaned,
-        flags=re.IGNORECASE,
-    )
-    if match_kv:
-        return normalize_xy(float(match_kv.group(1)), float(match_kv.group(2)))
-    match_pair = re.search(
-        r"\(\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*([0-9]+(?:\.[0-9]+)?)\s*\)",
-        cleaned,
-    )
-    if match_pair:
-        return normalize_xy(float(match_pair.group(1)), float(match_pair.group(2)))
-    return None
+    fence = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", cleaned, flags=re.DOTALL)
+    if fence:
+        cleaned = fence[1]
+    number = r"[0-9]+(?:\.[0-9]+)?"
+    for pattern in (
+        rf'\{{\s*"x"\s*:\s*({number})\s*,\s*({number})\s*\}}',
+        rf'\{{\s*"x"\s*:\s*({number})\s*,\s*y"\s*:\s*({number})\s*\}}',
+        rf'"?x"?\s*[:=]\s*({number})\s*[,;]\s*"?y"?\s*[:=]\s*({number})',
+        rf"(?:center at\s*)?\(\s*({number})\s*,\s*({number})\s*\)",
+    ):
+        if match := re.fullmatch(pattern, cleaned, flags=re.IGNORECASE):
+            x, y = map(float, match.groups())
+            return normalize_xy(x, y) if 0 <= x <= 1000 and 0 <= y <= 1000 else None
+    try:
+        pairs = json.loads(cleaned, object_pairs_hook=tuple)
+        if not isinstance(pairs, tuple) or len(pairs) != 2 or {key for key, _ in pairs} != {"x", "y"}:
+            return None
+        obj = dict(pairs)
+        x, y = obj["x"], obj["y"]
+    except ValueError:
+        return None
+    if type(x) not in (float, int) or type(y) not in (float, int) or not (0 <= x <= 1000 and 0 <= y <= 1000):
+        return None
+    return normalize_xy(x, y)
 
 
 def normalize_xy(x: float, y: float) -> tuple[float, float]:

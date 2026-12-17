@@ -48,6 +48,8 @@ fn structural_violations_are_malformed() {
         r#"{"snapshot":"s1","status":"continue","actions":[{"do":"set_value","ref":"e2"}]}"#,
         r#"{"snapshot":"s1","status":"continue","actions":[{"do":"scroll","ref":"e2"}]}"#,
         r#"[{"snapshot":"s1","status":"done","actions":[]}]"#,
+        r#"{"snapshot":"s1","status":"continue","actions":[{"do":"click_point","x":711,278}]}"#,
+        r#"{"snapshot":"s1","status":"continue","actions":[{"do":"click_point","x":254,y":318}]}"#,
     ];
     for reply in cases {
         assert_eq!(

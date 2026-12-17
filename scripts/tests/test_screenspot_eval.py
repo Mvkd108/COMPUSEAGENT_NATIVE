@@ -74,6 +74,18 @@ class ScreenSpotEvalTests(unittest.TestCase):
         self.assertEqual(sse.parse_point('{"x": 0.42, "y": 0.75}'), (0.42, 0.75))
         self.assertIsNone(sse.parse_point("no coordinates here"))
 
+    def test_recovers_only_an_unambiguous_unlabelled_y(self) -> None:
+        self.assertEqual(sse.parse_point('{"x": 711, 278}'), (0.711, 0.278))
+        self.assertEqual(sse.parse_point('{"x": 254, y": 318}'), (0.254, 0.318))
+        for reply in (
+            '{"x":711,278,100}', '{"y":278,711}', '{"x":711,278} (100,200)',
+            '{"x":711,"x":100,"y":278}', '{"x":711,"y":278} {"x":100,"y":200}',
+            '{"x":711,"y":278,"point_2d":[100,200]}', '{"x":711,1001}',
+            '{"x":true,"y":278}', '{"x":NaN,"y":278}',
+        ):
+            with self.subTest(reply=reply):
+                self.assertIsNone(sse.parse_point(reply))
+
     def test_explicit_point_spaces_and_formats(self) -> None:
         parse = sse.parse_explicit_point
         size = (960, 540)
