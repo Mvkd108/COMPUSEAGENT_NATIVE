@@ -210,15 +210,19 @@ pub fn run_voice(arguments: &Arguments) -> Result<(), String> {
         return Ok(());
     }
     compuse_linux::audio::speak_async(&format!("On it. {transcript}"));
-    let app_name = arguments
-        .value("app")
-        .map(str::to_owned)
-        .or_else(|| compuse_linux::desktop::active_window().map(|w| w.image_name))
-        .ok_or_else(|| "no active Linux window found; pass --app <name>".to_owned())?;
     let exe = std::env::current_exe()
         .map_err(|error| format!("could not locate compuse binary: {error}"))?;
-    let status = std::process::Command::new(exe)
-        .args(["run", "--app", &app_name, &transcript])
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("run");
+    if let Some(app_name) = arguments.value("app") {
+        cmd.args(["--app", app_name]);
+    } else {
+        let active = compuse_linux::desktop::active_window()
+            .ok_or_else(|| "no active Linux window found; pass --app <name>".to_owned())?;
+        cmd.args(["--delay", "0", "--app", &active.image_name]);
+    }
+    let status = cmd
+        .arg(&transcript)
         .status()
         .map_err(|error| format!("failed to dispatch spoken command: {error}"))?;
     if !status.success() {

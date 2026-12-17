@@ -263,9 +263,10 @@ pub fn walk_application(app_name: &str, window_title: Option<&str>) -> Vec<RawEl
             .iter()
             .find(|(_, _, name)| !name.is_empty() && *name == title_lower)
             .or_else(|| {
-                frames
-                    .iter()
-                    .find(|(_, _, name)| !name.is_empty() && title_lower.contains(name.as_str()))
+                frames.iter().find(|(_, _, name)| {
+                    !name.is_empty()
+                        && (title_lower.contains(name.as_str()) || name.contains(&title_lower))
+                })
             });
         if let Some((frame_bus, frame_path, _)) = matched {
             walk_node(&address, frame_bus, frame_path, 0, &mut elements);
