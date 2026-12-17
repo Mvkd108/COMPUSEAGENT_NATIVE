@@ -116,7 +116,9 @@ pub fn run_voice(arguments: &Arguments) -> Result<(), String> {
     let seconds = arguments.number("seconds")?.unwrap_or(8).clamp(1, 15);
     eprintln!("Listening (auto-stops on silence, max {seconds} s)...");
     let pill = compuse_windows::pill::StatusPill::show("Compuse: Listening...").ok();
-    let orb = compuse_windows::orb::VoiceOrb::start().ok();
+    let orb =
+        compuse_windows::orb::VoiceOrb::start(crate::config::load_config().orb_position, false)
+            .ok();
     if let Some((ref o, _)) = orb {
         o.set_mode(compuse_windows::orb::OrbMode::Listening);
     }

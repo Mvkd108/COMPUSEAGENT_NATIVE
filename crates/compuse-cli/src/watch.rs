@@ -929,7 +929,8 @@ pub fn run_tray_daemon() -> Result<(), String> {
         .map_err(|error| format!("could not start Companion Panel: {error}"))?;
     let panel = Arc::new(panel_raw);
     let conversation = Arc::new(Mutex::new(PanelConversation::default()));
-    let orb = compuse_windows::orb::VoiceOrb::start().ok();
+    let orb =
+        compuse_windows::orb::VoiceOrb::start(crate::config::load_config().orb_position, true).ok();
     let stopped = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stopped);
     let _ = ctrlc::set_handler(move || flag.store(true, Ordering::SeqCst));
@@ -945,6 +946,13 @@ pub fn run_tray_daemon() -> Result<(), String> {
         if let Some((ref _orb_handle, ref orb_rx)) = orb {
             while let Ok(orb_ev) = orb_rx.try_recv() {
                 match orb_ev {
+                    compuse_windows::orb::OrbEvent::Repositioned(x, y) => {
+                        let mut config = crate::config::load_config();
+                        config.orb_position = Some((x, y));
+                        if crate::config::save_config(&config).is_err() {
+                            panel.append_line("Compuse", "Could not save the Voice Orb position.");
+                        }
+                    }
                     compuse_windows::orb::OrbEvent::Clicked => {
                         compuse_windows::tts::stop_speaking();
                         panel.set_status("Listening...");

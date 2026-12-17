@@ -18,6 +18,9 @@ pub struct UserConfig {
     pub default_provider: Option<String>,
     #[serde(default)]
     pub default_model: Option<String>,
+    #[cfg(windows)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orb_position: Option<(i32, i32)>,
 }
 
 fn config_path() -> Result<PathBuf, String> {
