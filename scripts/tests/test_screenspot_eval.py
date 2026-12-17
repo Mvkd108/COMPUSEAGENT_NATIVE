@@ -50,6 +50,33 @@ class ScreenSpotEvalTests(unittest.TestCase):
         self.assertEqual(gridded.size, (320, 180))
         self.assertEqual(gridded.mode, "RGB")
 
+    def test_tiled_zoom_maps_tiles_and_refines_a_nearby_alternative(self) -> None:
+        image = Image.new("RGB", (3840, 1080))
+        points = iter([(0.5, 0.5), None, (0.5, 0.5), (0.1, 0.5), (0.6, 0.5), (0.5, 0.5)])
+        sizes = []
+
+        def predict(im, _prompt):
+            sizes.append(im.size)
+            return next(points)
+
+        def choose(board, _prompt):
+            self.assertEqual(board.size, (792, 290))
+            return '{"choice": 2}'
+
+        coarse, final = sse.tiled_zoom(image, "target", 0.26, predict, choose)
+        self.assertEqual(coarse, (0.5, 0.5))
+        self.assertEqual(final, (1920.5 / 3840, 0.5))
+        self.assertEqual(sizes, [(3840, 1080), *[(1455, 1080)] * 3, (1996, 562), (998, 280)])
+
+    def test_tiled_zoom_rejects_a_distant_alternative(self) -> None:
+        image = Image.new("RGB", (3840, 1080))
+        points = iter([(0.1, 0.5), (0.25, 0.5), None, (0.75, 0.5), None])
+        coarse, final = sse.tiled_zoom(
+            image, "target", 0.26, lambda *_: next(points), lambda *_: '{"choice": 2}'
+        )
+        self.assertEqual(coarse, (0.1, 0.5))
+        self.assertEqual(final, (1455 * 0.25 / 3840, 0.5))
+
     def test_summarize_results(self) -> None:
         rows = [
             {

@@ -5,6 +5,7 @@ import concurrent.futures
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import statistics
@@ -13,6 +14,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -386,6 +388,93 @@ def call_vision_model(
     raise RuntimeError(f"vision model call failed: {last_err}")
 
 
+def tiled_zoom(
+    image: Image.Image,
+    instruction: str,
+    crop_frac: float,
+    predict: Callable[[Image.Image, str], tuple[float, float] | None],
+    request: Callable[[Image.Image, str], str],
+) -> tuple[tuple[float, float] | None, tuple[float, float] | None]:
+    width, height = image.size
+    result_format = 'Return JSON {"x": <0..1000>, "y": <0..1000>}'
+    coarse_prompt = f"Target UI element: {instruction}\n{result_format} for its exact center."
+    crop_prompt = (
+        f"This is a zoomed-in crop around the target UI element: {instruction}\n"
+        f"{result_format} for the exact center of the target element inside THIS zoomed crop."
+    )
+    find_prompt = (
+        f"Locate the exact requested UI element: {instruction}\n"
+        'If visible, return JSON {"x": <0..1000>, "y": <0..1000>} for its center. '
+        'If not visible, return JSON {"found": false}. Do not substitute another control.'
+    )
+
+    def distance(a, b):
+        return math.hypot((a[0] - b[0]) * width, (a[1] - b[1]) * height)
+
+    def region(box, prompt, zoom=False):
+        cropped = image.crop(box)
+        if zoom:
+            cw, ch = cropped.size
+            cropped = cropped.resize((cw * 2, ch * 2), Image.Resampling.LANCZOS)
+        point = predict(cropped, prompt)
+        return map_crop_point(*point, box, width, height) if point is not None else None
+
+    def refine(center, fraction, prompt):
+        return region(compute_crop_box(*center, width, height, fraction), prompt, True)
+
+    coarse = predict(image, coarse_prompt)
+    count = max(2, math.ceil(width / height / 1.5))
+    tile_width = round(width / (count - (count - 1) * 0.18))
+    options = []
+    for i in range(count):
+        left = round(i * (width - tile_width) / (count - 1))
+        point = region((left, 0, left + tile_width, height), find_prompt)
+        if point is not None:
+            options.append(point)
+    center = (
+        min(options, key=lambda p: distance(p, coarse))
+        if options and coarse is not None
+        else next(iter(options), coarse)
+    )
+    if center is None:
+        return coarse, None
+    final = refine(center, crop_frac, crop_prompt) or center
+    candidates = [final]
+    for point in [coarse, *options]:
+        if point is not None and all(distance(point, candidate) > 24 for candidate in candidates):
+            candidates.append(point)
+    if len(candidates) == 1:
+        return coarse, final
+
+    cell = 264
+    board = Image.new("RGB", (cell * len(candidates), cell + 26), "white")
+    draw = ImageDraw.Draw(board)
+    for i, point in enumerate(candidates):
+        x, y = round(point[0] * width), round(point[1] * height)
+        tile = image.crop((x - 66, y - 66, x + 66, y + 66)).resize((cell, cell))
+        board.paste(tile, (i * cell, 26))
+        draw.text((i * cell + 12, 4), str(i + 1), fill="black")
+        middle = i * cell + cell // 2
+        draw.rectangle(
+            (middle - 14, 26 + cell // 2 - 14, middle + 14, 26 + cell // 2 + 14),
+            outline="cyan",
+            width=1,
+        )
+    question = (
+        f"Target: {instruction}\nThese labeled closeups show candidate locations. "
+        "The cyan square marks the candidate center in each closeup. "
+        'Which marked candidate is the exact target? Reply with JSON {"choice": <label>}, '
+        'or {"choice": 0} if none is correct.'
+    )
+    match = re.search(r'"choice"\s*:\s*(\d+)', request(board, question))
+    selected = int(match[1]) if match else 0
+    if 1 < selected <= len(candidates):
+        alternative = candidates[selected - 1]
+        if distance(alternative, final) <= width / 3:
+            final = refine(alternative, crop_frac / 2, find_prompt) or alternative
+    return coarse, final
+
+
 def evaluate_sample(
     sample: dict[str, Any],
     mode: str,
@@ -580,6 +669,18 @@ def evaluate_sample(
             refined, _ = parse_bbox_or_point(reply2)
             if refined is not None:
                 final_point = map_crop_point(refined[0], refined[1], crop_box, w, h)
+    elif mode == "tiles-local":
+        def request(im: Image.Image, prompt: str) -> str:
+            nonlocal prompt_tokens, completion_tokens
+            reply, pt, ct = call_vision_model(api_key, base_url, model, im, prompt, reasoning_effort)
+            prompt_tokens += pt
+            completion_tokens += ct
+            return reply
+
+        def predict(im: Image.Image, prompt: str) -> tuple[float, float] | None:
+            return parse_point(request(im, prompt))
+
+        coarse_point, final_point = tiled_zoom(image, instruction, crop_frac, predict, request)
     else:
         raise ValueError(f"unsupported mode: {mode}")
 
@@ -653,7 +754,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--offset", type=int, default=0)
     parser.add_argument(
         "--mode",
-        choices=["raw", "grid", "zoom", "zoom_raw", "zoom_verify", "adaptive_zoom"],
+        choices=["raw", "grid", "zoom", "zoom_raw", "zoom_verify", "adaptive_zoom", "tiles-local"],
         default="adaptive_zoom",
     )
     parser.add_argument("--model", default=DEFAULT_MODEL)
