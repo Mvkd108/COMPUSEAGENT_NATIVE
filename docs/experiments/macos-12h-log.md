@@ -51,3 +51,11 @@ Calculator independently verified AX invoke, Quartz key, and Quartz click throug
 **Limits.** The HTTPS download and GitHub release publication were not exercised. Forced x86_64 execution returned `Bad CPU type in executable` on this arm64 host; the x86_64 slice was built and verified structurally, not run. The Keychain authorization blocker from iteration 1 remains open.
 
 **Milestone commit.** `Record local universal macOS installer qualification`.
+
+## Iteration 1 follow-up — live Keychain authorization
+
+**Question and sources.** Can all three CLI stores complete a round trip through the login Keychain after the user authorizes the test executable? The storage design and Apple Security sources are in [macOS Keychain-backed persistence](../research/macos-keychain.md) and [ADR 0032](../adr/0032-macos-keychain-storage.md).
+
+**Live result.** With a fresh `COMPUSE_HOME`, the login-Keychain dialog for the test executable was approved using **Always Allow**. `keychain_protects_all_cli_stores` passed. The fixture reloaded each store and verified that `config.json`, `world.json`, and `memory.json` used the authenticated envelope, did not contain the plaintext fixture marker, and could not be opened under the wrong storage purpose. Save-and-load took 8,914.85 ms for config (including interactive authorization), 5.15 ms for world, and 3.76 ms for memory.
+
+**Milestone commit.** `Record live macOS Keychain store qualification`.
