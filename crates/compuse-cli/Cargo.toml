@@ -27,7 +27,9 @@ serde_json.workspace = true
 ureq.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+base64 = "0.23.1"
 compuse-windows.workspace = true
+tungstenite = { workspace = true, features = ["rustls-tls-webpki-roots"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 compuse-macos.workspace = true

@@ -1,5 +1,9 @@
+#[cfg(any(windows, test))]
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+#[cfg(windows)]
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -529,9 +533,15 @@ pub fn dispatch_hud_input(raw: &str, active_app: Option<String>) {
         delegate_open_commitment(index);
         return;
     }
-    let Some((explicit_app, body)) = compuse_windows::hud::parse_command(trimmed) else {
-        return;
-    };
+    let _ = dispatch_voice_input(trimmed, active_app);
+}
+
+#[cfg(windows)]
+pub fn dispatch_voice_input(
+    trimmed: &str,
+    active_app: Option<String>,
+) -> Option<std::thread::JoinHandle<()>> {
+    let (explicit_app, body) = compuse_windows::hud::parse_command(trimmed)?;
     let target_is_fg = match (&explicit_app, &active_app) {
         (Some(exp), Some(act)) => Some(exp.eq_ignore_ascii_case(act)),
         (Some(_), None) => Some(false),
@@ -549,7 +559,7 @@ pub fn dispatch_hud_input(raw: &str, active_app: Option<String>) {
                 .unwrap_or(trimmed)
                 .to_owned();
             let target_app = explicit_app.or(active_app);
-            std::thread::spawn(move || {
+            Some(std::thread::spawn(move || {
                 let Ok(exe) = std::env::current_exe() else {
                     return;
                 };
@@ -558,9 +568,9 @@ pub fn dispatch_hud_input(raw: &str, active_app: Option<String>) {
                 if let Some(app) = &target_app {
                     cmd.args(["--app", app]);
                 }
-                cmd.arg(&query);
+                cmd.args(["--", &query]);
                 let _ = cmd.output();
-            });
+            }))
         }
         crate::mode::ExecutionMode::Vision => {
             let question = trimmed
@@ -573,7 +583,7 @@ pub fn dispatch_hud_input(raw: &str, active_app: Option<String>) {
             let target_app = explicit_app.or(active_app);
             let _ =
                 crate::notify::send_notification("Compuse Vision", &format!("Looking: {question}"));
-            std::thread::spawn(move || {
+            Some(std::thread::spawn(move || {
                 let Ok(exe) = std::env::current_exe() else {
                     return;
                 };
@@ -582,7 +592,7 @@ pub fn dispatch_hud_input(raw: &str, active_app: Option<String>) {
                 if let Some(app) = &target_app {
                     cmd.args(["--app", app]);
                 }
-                cmd.arg(&question);
+                cmd.args(["--", &question]);
                 let message = match cmd.output() {
                     Ok(out) if out.status.success() => {
                         let answer = String::from_utf8_lossy(&out.stdout).trim().to_owned();
@@ -603,7 +613,7 @@ pub fn dispatch_hud_input(raw: &str, active_app: Option<String>) {
                 };
                 let _ = crate::notify::send_notification("Compuse Vision", &message);
                 compuse_windows::tts::speak_async(&message);
-            });
+            }))
         }
         crate::mode::ExecutionMode::Background | crate::mode::ExecutionMode::Foreground => {
             let target_app = explicit_app.or(active_app);
@@ -613,7 +623,7 @@ pub fn dispatch_hud_input(raw: &str, active_app: Option<String>) {
                     "Compuse",
                     &format!("Running ({mode_arg}) on {app}: {body}"),
                 );
-                std::thread::spawn(move || {
+                Some(std::thread::spawn(move || {
                     let Ok(exe) = std::env::current_exe() else {
                         return;
                     };
@@ -622,19 +632,20 @@ pub fn dispatch_hud_input(raw: &str, active_app: Option<String>) {
                     if let Some(dir) = data_directory() {
                         cmd.arg("--memory").arg(dir.join("memory.json"));
                     }
-                    cmd.arg(&body);
+                    cmd.args(["--", &body]);
                     let outcome = match cmd.output() {
                         Ok(out) if out.status.success() => format!("Done on {app}: {body}"),
                         Ok(_) => format!("Stopped on {app}: {body}"),
                         Err(error) => format!("Failed to start: {error}"),
                     };
                     let _ = crate::notify::send_notification("Compuse", &outcome);
-                });
+                }))
             } else {
                 let _ = crate::notify::send_notification(
                     "Compuse",
                     "Prefix with app.exe: task (no foreground window detected)",
                 );
+                None
             }
         }
     }
@@ -650,11 +661,55 @@ fn spawn_voice_command() {
     });
 }
 
+#[cfg(any(windows, test))]
+#[derive(Default)]
+struct PanelConversation {
+    turns: BTreeMap<u64, (String, String)>,
+    next_id: u64,
+}
+
+#[cfg(any(windows, test))]
+impl PanelConversation {
+    fn begin(&mut self, user: &str) -> ((u64, String), Option<String>) {
+        let context = (!self.turns.is_empty()).then(|| {
+            let history: Vec<_> = self.turns.values().collect();
+            serde_json::to_string(&history).expect("conversation serializes")
+        });
+        let id = self.next_id;
+        self.next_id += 1;
+        ((id, user.chars().take(512).collect()), context)
+    }
+
+    fn complete(&mut self, (id, user): (u64, String), reply: &str) {
+        self.turns
+            .insert(id, (user, reply.chars().take(512).collect()));
+        if self.turns.len() > 5 {
+            self.turns.pop_first();
+        }
+    }
+}
+
+#[cfg(windows)]
+fn add_panel_context(command: &mut std::process::Command, context: Option<&str>) {
+    if let Some(context) = context {
+        command.arg("--conversation-context").arg(context);
+    }
+}
+
+#[cfg(windows)]
+struct PanelRun {
+    id: usize,
+    stop: Arc<AtomicBool>,
+    worker: std::thread::JoinHandle<()>,
+}
+
 #[cfg(windows)]
 fn dispatch_panel_input(
     raw: &str,
     active_app: Option<String>,
     panel: &Arc<compuse_windows::panel::CompanionPanel>,
+    conversation: &Arc<Mutex<PanelConversation>>,
+    active_run: &mut Option<PanelRun>,
 ) {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -705,6 +760,7 @@ fn dispatch_panel_input(
         .unwrap_or(crate::mode::ExecutionMode::Foreground);
     let target_app = explicit_app.or(active_app);
     let panel_bg = Arc::clone(panel);
+    let conversation_bg = Arc::clone(conversation);
 
     match mode {
         crate::mode::ExecutionMode::Point => {
@@ -714,6 +770,7 @@ fn dispatch_panel_input(
                 .unwrap_or(trimmed)
                 .to_owned();
             panel_bg.set_status("Highlighting element...");
+            let (turn, context) = conversation.lock().unwrap().begin(trimmed);
             std::thread::spawn(move || {
                 if let Ok(exe) = std::env::current_exe() {
                     let mut cmd = std::process::Command::new(exe);
@@ -721,7 +778,8 @@ fn dispatch_panel_input(
                     if let Some(app) = &target_app {
                         cmd.args(["--app", app]);
                     }
-                    cmd.arg(&query);
+                    add_panel_context(&mut cmd, context.as_deref());
+                    cmd.arg("--").arg(&query);
                     let reply = match cmd.output() {
                         Ok(out) if out.status.success() => {
                             let s = String::from_utf8_lossy(&out.stdout).trim().to_owned();
@@ -735,6 +793,7 @@ fn dispatch_panel_input(
                         Err(error) => format!("Point failed: {error}"),
                     };
                     panel_bg.append_line("Compuse", &reply);
+                    conversation_bg.lock().unwrap().complete(turn, &reply);
                 }
                 panel_bg.set_status("Ready");
             });
@@ -748,6 +807,7 @@ fn dispatch_panel_input(
                 .unwrap_or(trimmed)
                 .to_owned();
             panel_bg.set_status("Looking at screen...");
+            let (turn, context) = conversation.lock().unwrap().begin(trimmed);
             std::thread::spawn(move || {
                 let started = std::time::Instant::now();
                 let message = match std::env::current_exe() {
@@ -757,7 +817,8 @@ fn dispatch_panel_input(
                         if let Some(app) = &target_app {
                             cmd.args(["--app", app]);
                         }
-                        cmd.arg(&question);
+                        add_panel_context(&mut cmd, context.as_deref());
+                        cmd.arg("--").arg(&question);
                         match cmd.output() {
                             Ok(out) if out.status.success() => {
                                 let answer = String::from_utf8_lossy(&out.stdout).trim().to_owned();
@@ -778,11 +839,22 @@ fn dispatch_panel_input(
                 };
                 let ms = started.elapsed().as_millis();
                 panel_bg.append_line(&format!("Vision · {ms} ms"), &message);
+                conversation_bg.lock().unwrap().complete(turn, &message);
                 panel_bg.set_status("Ready");
                 compuse_windows::tts::speak_async(&message);
             });
         }
         crate::mode::ExecutionMode::Background | crate::mode::ExecutionMode::Foreground => {
+            if active_run
+                .as_ref()
+                .is_some_and(|run| !run.worker.is_finished())
+            {
+                panel.append_line(
+                    "Compuse",
+                    "A run is already active. Stop it before starting another.",
+                );
+                return;
+            }
             let mode_arg = mode.as_str().to_owned();
             let Some(app) = target_app else {
                 panel.append_line(
@@ -793,38 +865,166 @@ fn dispatch_panel_input(
             };
             panel_bg.set_status(&format!("Running ({mode_arg}) on {app}..."));
             panel_bg.append_line("Compuse", &format!("Running ({mode_arg}) on {app}: {body}"));
-            std::thread::spawn(move || {
+            let (turn, context) = conversation.lock().unwrap().begin(trimmed);
+            let id = turn.0 as usize + 1;
+            let stop = Arc::new(AtomicBool::new(false));
+            let stop_worker = Arc::clone(&stop);
+            panel_bg.set_run(Some(id));
+            let worker = std::thread::spawn(move || {
                 let started = std::time::Instant::now();
                 let outcome = match std::env::current_exe() {
                     Ok(exe) => {
                         let mut cmd = std::process::Command::new(exe);
-                        cmd.args(["run", "--app", &app, "--mode", &mode_arg, "--gui-confirm"]);
+                        cmd.args([
+                            "run",
+                            "--app",
+                            &app,
+                            "--mode",
+                            &mode_arg,
+                            "--gui-confirm",
+                            "--stream",
+                            "--panel-run",
+                        ]);
                         if let Some(dir) = data_directory() {
                             cmd.arg("--memory").arg(dir.join("memory.json"));
                         }
+                        add_panel_context(&mut cmd, context.as_deref());
+                        cmd.arg("--");
                         cmd.arg(&body);
-                        match cmd.output() {
-                            Ok(out) if out.status.success() => format!("Done on {app}: {body}"),
-                            Ok(out) => {
-                                let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-                                if err.is_empty() {
-                                    format!("Stopped on {app}: {body}")
-                                } else {
-                                    format!("Stopped on {app}: {err}")
-                                }
+                        match stream_run(
+                            cmd,
+                            &stop_worker,
+                            || {
+                                (mode == crate::mode::ExecutionMode::Background)
+                                    .then(|| compuse_windows::desktop::find_window(&app))
+                                    .flatten()
+                                    .map(|window| {
+                                        compuse_windows::desktop::BackgroundSession::enter_for_child(
+                                            window.hwnd,
+                                        )
+                                    })
+                            },
+                            |line| panel_bg.append_line("Run", line),
+                        ) {
+                            Ok(PanelRunResult::Finished(outcome)) => format!("{app}: {outcome}"),
+                            Ok(PanelRunResult::StoppedBeforeStart) => {
+                                format!("{app}: stopped before launch; no action taken")
                             }
-                            Err(error) => format!("Failed to start: {error}"),
+                            Ok(PanelRunResult::Terminated) => format!(
+                                "{app}: indeterminate — stopped; previous actions may have taken effect"
+                            ),
+                            Err(reason) => format!("Run on {app}: {reason}"),
                         }
                     }
                     Err(error) => format!("Failed to locate compuse: {error}"),
                 };
                 let ms = started.elapsed().as_millis();
                 panel_bg.append_line(&format!("Compuse · {ms} ms"), &outcome);
+                conversation_bg.lock().unwrap().complete(turn, &outcome);
+                panel_bg.set_run(None);
                 panel_bg.set_status("Ready");
                 compuse_windows::tts::speak_async(&outcome);
             });
+            *active_run = Some(PanelRun { id, stop, worker });
         }
     }
+}
+
+#[cfg(windows)]
+#[derive(Debug, PartialEq, Eq)]
+enum PanelRunResult {
+    Finished(compuse_contracts::OperationOutcome),
+    StoppedBeforeStart,
+    Terminated,
+}
+
+#[cfg(windows)]
+fn stream_run<T>(
+    mut command: std::process::Command,
+    stop: &AtomicBool,
+    prepare: impl FnOnce() -> T,
+    mut publish: impl FnMut(&str) + Send,
+) -> Result<PanelRunResult, &'static str> {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+
+    if stop.load(Ordering::Acquire) {
+        return Ok(PanelRunResult::StoppedBeforeStart);
+    }
+    let _cleanup = prepare();
+    if stop.load(Ordering::Acquire) {
+        return Ok(PanelRunResult::StoppedBeforeStart);
+    }
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "could not start the run process")?;
+    let stdout = child.stdout.take().expect("piped stdout");
+    let mut control = child.stdin.take();
+    std::thread::scope(|scope| {
+        let reader = scope.spawn(move || {
+            let mut outcome = None;
+            for line in BufReader::new(stdout).lines() {
+                let line = line?;
+                if let Some(value) = line.strip_prefix("outcome: ") {
+                    outcome = value.parse().ok();
+                } else if line.starts_with("step ") {
+                    publish(&line);
+                }
+            }
+            Ok::<_, std::io::Error>(outcome)
+        });
+        let mut stop_deadline = None;
+        let (status, terminated) = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break (Ok(status), false),
+                Ok(None) => {}
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break (Err(error), false);
+                }
+            }
+            if stop.load(Ordering::Acquire) {
+                let deadline = stop_deadline.get_or_insert_with(|| {
+                    drop(control.take());
+                    Instant::now() + Duration::from_secs(2)
+                });
+                if Instant::now() >= *deadline {
+                    match child.kill() {
+                        Ok(()) => break (child.wait(), true),
+                        Err(error) => match child.try_wait() {
+                            Ok(Some(status)) => break (Ok(status), false),
+                            _ => break (Err(error), false),
+                        },
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        };
+        let status = status.map_err(|_| "could not wait for the run process")?;
+        if terminated {
+            return Ok(PanelRunResult::Terminated);
+        }
+        let outcome = reader
+            .join()
+            .map_err(|_| "could not read run updates")?
+            .map_err(|_| "could not read run updates")?;
+        panel_run_outcome(status.success(), outcome).map(PanelRunResult::Finished)
+    })
+}
+
+#[cfg(any(windows, test))]
+fn panel_run_outcome(
+    success: bool,
+    outcome: Option<compuse_contracts::OperationOutcome>,
+) -> Result<compuse_contracts::OperationOutcome, &'static str> {
+    if !success {
+        return Err("the run process exited with an error");
+    }
+    outcome.ok_or("the run process did not report an outcome")
 }
 
 #[cfg(windows)]
@@ -843,7 +1043,10 @@ pub fn run_tray_daemon() -> Result<(), String> {
     let (panel_raw, panel_rx) = compuse_windows::panel::CompanionPanel::start()
         .map_err(|error| format!("could not start Companion Panel: {error}"))?;
     let panel = Arc::new(panel_raw);
-    let orb = compuse_windows::orb::VoiceOrb::start().ok();
+    let conversation = Arc::new(Mutex::new(PanelConversation::default()));
+    let mut active_run = None;
+    let orb =
+        compuse_windows::orb::VoiceOrb::start(crate::config::load_config().orb_position, true).ok();
     let stopped = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stopped);
     let _ = ctrlc::set_handler(move || flag.store(true, Ordering::SeqCst));
@@ -859,6 +1062,13 @@ pub fn run_tray_daemon() -> Result<(), String> {
         if let Some((ref _orb_handle, ref orb_rx)) = orb {
             while let Ok(orb_ev) = orb_rx.try_recv() {
                 match orb_ev {
+                    compuse_windows::orb::OrbEvent::Repositioned(x, y) => {
+                        let mut config = crate::config::load_config();
+                        config.orb_position = Some((x, y));
+                        if crate::config::save_config(&config).is_err() {
+                            panel.append_line("Compuse", "Could not save the Voice Orb position.");
+                        }
+                    }
                     compuse_windows::orb::OrbEvent::Clicked => {
                         compuse_windows::tts::stop_speaking();
                         panel.set_status("Listening...");
@@ -878,7 +1088,7 @@ pub fn run_tray_daemon() -> Result<(), String> {
             match event {
                 compuse_windows::panel::PanelEvent::Submit(text) => {
                     let target = foreground_non_compuse_app().or_else(|| last_active_app.clone());
-                    dispatch_panel_input(&text, target, &panel);
+                    dispatch_panel_input(&text, target, &panel, &conversation, &mut active_run);
                 }
                 compuse_windows::panel::PanelEvent::Voice => {
                     panel.set_status("Listening...");
@@ -887,7 +1097,13 @@ pub fn run_tray_daemon() -> Result<(), String> {
                 }
                 compuse_windows::panel::PanelEvent::SeeScreen => {
                     let target = foreground_non_compuse_app().or_else(|| last_active_app.clone());
-                    dispatch_panel_input("? describe what is on this screen", target, &panel);
+                    dispatch_panel_input(
+                        "? describe what is on this screen",
+                        target,
+                        &panel,
+                        &conversation,
+                        &mut active_run,
+                    );
                 }
                 compuse_windows::panel::PanelEvent::Commitments => {
                     let summary = format_open_commitments_summary();
@@ -895,6 +1111,15 @@ pub fn run_tray_daemon() -> Result<(), String> {
                 }
                 compuse_windows::panel::PanelEvent::ConfigureKey => {
                     prompt_and_save_api_key();
+                }
+                compuse_windows::panel::PanelEvent::StopRun(id) => {
+                    if let Some(run) = active_run.as_ref().filter(|run| run.id == id)
+                        && !run.worker.is_finished()
+                        && !run.stop.swap(true, Ordering::AcqRel)
+                    {
+                        panel.set_run(None);
+                        panel.append_line("Run", "Stopping…");
+                    }
                 }
             }
         }
@@ -933,6 +1158,10 @@ pub fn run_tray_daemon() -> Result<(), String> {
             Err(RecvTimeoutError::Disconnected) => break,
         }
     }
+    if let Some(run) = active_run {
+        run.stop.store(true, Ordering::Release);
+        let _ = run.worker.join();
+    }
     handle.stop();
     Ok(())
 }
@@ -949,6 +1178,118 @@ mod tests {
     use compuse_companion::{AttentionPolicy, Author, Clock, Companion, Observation, SourceKind};
 
     use super::{follow, follow_with_hooks, render};
+
+    #[test]
+    fn panel_run_reports_safe_process_failure_reasons() {
+        use compuse_contracts::OperationOutcome::Refused;
+
+        assert_eq!(super::panel_run_outcome(true, Some(Refused)), Ok(Refused));
+        assert_eq!(
+            super::panel_run_outcome(false, Some(Refused)),
+            Err("the run process exited with an error")
+        );
+        assert_eq!(
+            super::panel_run_outcome(true, None),
+            Err("the run process did not report an outcome")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn panel_stop_terminates_and_reaps_the_streaming_child() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let stop = AtomicBool::new(false);
+        let mut command = std::process::Command::new("powershell.exe");
+        command.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Write-Output 'step 1: started'; Start-Sleep -Seconds 10; Write-Output 'outcome: committed'",
+        ]);
+        struct Restore<'a>(&'a AtomicBool);
+        impl Drop for Restore<'_> {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::Release);
+            }
+        }
+        let restored = AtomicBool::new(false);
+        assert_eq!(
+            super::stream_run(
+                command,
+                &stop,
+                || Restore(&restored),
+                |_| stop.store(true, Ordering::Release)
+            ),
+            Ok(super::PanelRunResult::Terminated)
+        );
+        assert!(restored.load(Ordering::Acquire));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn panel_stop_lets_the_child_finish_cleanup_before_reporting_its_outcome() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let stop = AtomicBool::new(false);
+        let mut command = std::process::Command::new("powershell.exe");
+        command.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Write-Output 'step 1: started'; $null = [Console]::In.ReadLine(); Write-Output 'outcome: refused'",
+        ]);
+        assert_eq!(
+            super::stream_run(
+                command,
+                &stop,
+                || (),
+                |_| stop.store(true, Ordering::Release)
+            ),
+            Ok(super::PanelRunResult::Finished(
+                compuse_contracts::OperationOutcome::Refused
+            ))
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn panel_stop_before_spawn_does_not_launch_a_child() {
+        let stop = std::sync::atomic::AtomicBool::new(true);
+        let command = std::process::Command::new("not-a-valid-compuse-command");
+        assert_eq!(
+            super::stream_run(command, &stop, || (), |_| panic!("unexpected progress")),
+            Ok(super::PanelRunResult::StoppedBeforeStart)
+        );
+    }
+
+    #[test]
+    fn panel_context_keeps_five_completed_turns_and_omits_unfinished_replies() {
+        let mut conversation = super::PanelConversation::default();
+        let (one, _) = conversation.begin("one");
+        conversation.complete(one, "first");
+        let (two, _) = conversation.begin("two");
+        let (three, _) = conversation.begin("three");
+        conversation.complete(three, "third");
+        let (four, context) = conversation.begin("four");
+        assert_eq!(
+            context.as_deref(),
+            Some(r#"[["one","first"],["three","third"]]"#)
+        );
+        conversation.complete(two, "second");
+        conversation.complete(four, "fourth");
+        let (five, _) = conversation.begin("five");
+        conversation.complete(five, "fifth");
+        let (six, _) = conversation.begin("six");
+        conversation.complete(six, "sixth");
+        let (_, context) = conversation.begin("seven");
+        assert_eq!(
+            context.as_deref(),
+            Some(
+                r#"[["two","second"],["three","third"],["four","fourth"],["five","fifth"],["six","sixth"]]"#
+            )
+        );
+    }
 
     #[test]
     fn paused_watch_drops_observations_without_nudging() {

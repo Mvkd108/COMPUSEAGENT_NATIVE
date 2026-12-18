@@ -10,7 +10,7 @@ compuse-agent.workspace = true
 compuse-observer.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows.workspace = true
+windows = { workspace = true, features = ["Win32_UI_Controls"] }
 windows-core.workspace = true
 
 [lints.rust]

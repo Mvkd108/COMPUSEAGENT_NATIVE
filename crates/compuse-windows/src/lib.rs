@@ -27,6 +27,8 @@ mod uia;
 #[cfg(windows)]
 pub mod voice;
 #[cfg(windows)]
+pub mod voice_stream;
+#[cfg(windows)]
 mod watch;
 
 #[cfg(windows)]

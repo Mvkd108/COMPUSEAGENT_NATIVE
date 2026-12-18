@@ -1,0 +1,12 @@
+# Observable evidence after vision-only actions
+
+The [resettable Windows grounding suite](windows-grounding-actions.md) found real activations that remained indeterminate. How can the agent prove the requested effect, not just that it sent input?
+
+- Microsoft, [SendInput function](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) (Win32 API): its return value counts events inserted into the input stream, not which control received them or what changed.
+- Microsoft, [Subscribing to UI Automation Events](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-eventsforclients) (Windows UI Automation): providers do not raise every possible event, and an event can be used to trigger a read, not to substitute for reading the expected postcondition.
+- Microsoft, [PrintWindow function](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-printwindow) (Win32 API): this renders a window into a device context. Capture success is not a semantic assertion.
+- Microsoft, [Playwright Assertions](https://playwright.dev/docs/test-assertions) (current documentation): retrying assertions repeatedly check an explicit expectation such as element text; a successful click is separate from that assertion.
+
+The existing product verifier intentionally returns no evidence for `ClickPoint`. Keep that default. Prefer a bounded read of a specific expected change on the approved target: for example, a previously absent, uniquely identified result label becomes the expected value. The element receiving the click need not itself expose accessibility. A trusted app-specific read-only adapter could instead verify a new record or an output artifact if that is the requested effect. A model may suggest an expectation but cannot decide what is authorized or certify that it happened; the expectation must be bound to the task by trusted code or explicitly supplied by the user.
+
+For canvases with no accessible or app-readable effect, a future experiment could compare a bounded semantic region against an application-specific deterministic predicate before and after. Raw pixel change, a visual model's interpretation, focus and hover changes, and an input return code are not sufficient. Treat unavailable, sensitive, ambiguous, or already-true states as indeterminate rather than weakening the invariant. Do not log captured frames or observed values.

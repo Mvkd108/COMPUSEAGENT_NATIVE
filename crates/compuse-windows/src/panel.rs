@@ -41,6 +41,7 @@ const WM_PANEL_SHOW: u32 = WM_APP + 11;
 const WM_PANEL_APPEND: u32 = WM_APP + 12;
 const WM_PANEL_STATUS: u32 = WM_APP + 13;
 const WM_PANEL_QUIT: u32 = WM_APP + 14;
+const WM_PANEL_RUN: u32 = WM_APP + 15;
 
 const EM_SETSEL: u32 = 0x00B1;
 const EM_REPLACESEL: u32 = 0x00C2;
@@ -51,6 +52,7 @@ const ID_BTN_VOICE: usize = 2002;
 const ID_BTN_SEE: usize = 2003;
 const ID_BTN_COMMITMENTS: usize = 2004;
 const ID_BTN_KEY: usize = 2005;
+const ID_BTN_STOP: usize = 2006;
 
 const COLOR_BG: COLORREF = COLORREF(0x001C_1512);
 const COLOR_SURFACE: COLORREF = COLORREF(0x0029_1F1B);
@@ -84,12 +86,15 @@ pub enum PanelEvent {
     SeeScreen,
     Commitments,
     ConfigureKey,
+    StopRun(usize),
 }
 
 struct PanelState {
     events: Sender<PanelEvent>,
     status_label: HWND,
     transcript: HWND,
+    stop: HWND,
+    run_id: usize,
     input: HWND,
     orig_input_proc: WNDPROC,
     brush_bg: HBRUSH,
@@ -135,6 +140,13 @@ impl CompanionPanel {
 
     pub fn set_status(&self, status: &str) {
         self.post_string(WM_PANEL_STATUS, format!("Compuse Companion  •  {status}"));
+    }
+
+    pub fn set_run(&self, id: Option<usize>) {
+        let hwnd = HWND(self.hwnd as *mut c_void);
+        unsafe {
+            let _ = PostMessageW(Some(hwnd), WM_PANEL_RUN, WPARAM(id.unwrap_or(0)), LPARAM(0));
+        }
     }
 
     pub fn stop(mut self) {
@@ -295,13 +307,20 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
             MARGIN,
             42,
             inner_w,
-            378,
+            344,
             Some(hwnd),
             None,
             Some(hinstance.into()),
             None,
         )
     };
+    let stop = create_button(
+        hwnd,
+        hinstance.into(),
+        "[Stop]",
+        [MARGIN + inner_w - 78, 392, 78, 28],
+        ID_BTN_STOP,
+    );
 
     let btn_y = 430;
     let btn_h = 30;
@@ -361,7 +380,9 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
         ID_BTN_SEND,
     );
 
-    let (Ok(status_label), Ok(transcript), Ok(input)) = (status_label, transcript, input) else {
+    let (Ok(status_label), Ok(transcript), Ok(input), Some(stop)) =
+        (status_label, transcript, input, stop)
+    else {
         unsafe {
             let _ = DestroyWindow(hwnd);
         }
@@ -374,6 +395,10 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
     apply_font(status_label, font_bold);
     apply_font(transcript, font_ui);
     apply_font(input, font_ui);
+    apply_font(stop, font_bold);
+    unsafe {
+        let _ = ShowWindow(stop, SW_HIDE);
+    }
     for ctrl in [btn_voice, btn_see, btn_comm, btn_key, btn_send]
         .into_iter()
         .flatten()
@@ -397,6 +422,8 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
         events,
         status_label,
         transcript,
+        stop,
+        run_id: 0,
         input,
         orig_input_proc,
         brush_bg,
@@ -730,6 +757,16 @@ unsafe extern "system" fn panel_window_proc(
             }
             LRESULT(0)
         }
+        WM_PANEL_RUN => {
+            if let Some(state) = unsafe { ptr.as_mut() } {
+                state.run_id = wparam.0;
+                let stop = state.stop;
+                unsafe {
+                    let _ = ShowWindow(stop, if wparam.0 == 0 { SW_HIDE } else { SW_SHOW });
+                }
+            }
+            LRESULT(0)
+        }
         WM_COMMAND => {
             let cmd = wparam.0 & 0xffff;
             if let Some(state) = unsafe { ptr.as_ref() } {
@@ -746,6 +783,9 @@ unsafe extern "system" fn panel_window_proc(
                     }
                     ID_BTN_KEY => {
                         let _ = state.events.send(PanelEvent::ConfigureKey);
+                    }
+                    ID_BTN_STOP if state.run_id != 0 => {
+                        let _ = state.events.send(PanelEvent::StopRun(state.run_id));
                     }
                     _ => {}
                 }

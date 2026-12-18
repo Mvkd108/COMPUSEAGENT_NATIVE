@@ -1,0 +1,90 @@
+{
+  "suite": "perf/waa-smoke.json",
+  "provider": "fireworks",
+  "passes": [
+    {
+      "pass": 1,
+      "summary": {
+        "tasks": 3,
+        "committed": 3,
+        "success_rate": 1.0,
+        "mean_wall_ms": 1187.0,
+        "mean_planner_calls": 2.0,
+        "input_tokens": 4516,
+        "output_tokens": 167,
+        "estimated_usd": 0.001003
+      },
+      "tasks": [
+        {
+          "id": "notepad_draft",
+          "exit_code": 0,
+          "outcome": "committed",
+          "wall_ms": 1398.78,
+          "model_calls": 2,
+          "input_tokens": 1708,
+          "output_tokens": 66
+        },
+        {
+          "id": "notepad_replace",
+          "exit_code": 0,
+          "outcome": "committed",
+          "wall_ms": 997.04,
+          "model_calls": 2,
+          "input_tokens": 1696,
+          "output_tokens": 51
+        },
+        {
+          "id": "cross_app_switch",
+          "exit_code": 0,
+          "outcome": "committed",
+          "wall_ms": 1165.16,
+          "model_calls": 2,
+          "input_tokens": 1112,
+          "output_tokens": 50
+        }
+      ]
+    },
+    {
+      "pass": 2,
+      "summary": {
+        "tasks": 3,
+        "committed": 3,
+        "success_rate": 1.0,
+        "mean_wall_ms": 150.2,
+        "mean_planner_calls": 0.0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "estimated_usd": 0.0
+      },
+      "tasks": [
+        {
+          "id": "notepad_draft",
+          "exit_code": 0,
+          "outcome": "committed",
+          "wall_ms": 161.65,
+          "model_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "id": "notepad_replace",
+          "exit_code": 0,
+          "outcome": "committed",
+          "wall_ms": 139.6,
+          "model_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        },
+        {
+          "id": "cross_app_switch",
+          "exit_code": 0,
+          "outcome": "committed",
+          "wall_ms": 149.26,
+          "model_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0
+        }
+      ]
+    }
+  ]
+}

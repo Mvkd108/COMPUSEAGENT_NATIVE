@@ -1,0 +1,2125 @@
+{
+  "benchmark": "likaixin/ScreenSpot-Pro",
+  "source": "windows",
+  "mode": "zoom_raw",
+  "model": "accounts/fireworks/models/qwen4-max",
+  "total": 100,
+  "parsed": 99,
+  "hits": 83,
+  "accuracy_pct": 83.0,
+  "by_type": {
+    "icon": {
+      "total": 43,
+      "hits": 29,
+      "accuracy_pct": 67.44
+    },
+    "text": {
+      "total": 57,
+      "hits": 54,
+      "accuracy_pct": 94.74
+    }
+  },
+  "mean_latency_ms": 5828.4,
+  "p50_latency_ms": 4457.8,
+  "total_prompt_tokens": 455308,
+  "total_completion_tokens": 3184,
+  "results": [
+    {
+      "row_idx": 0,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Hand-draw cloud line",
+      "bbox": [
+        0.023697916666666666,
+        0.2574074074074074,
+        0.04479166666666667,
+        0.28703703703703703
+      ],
+      "predicted": [
+        0.03456614583333333,
+        0.2726851851851852
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 3157.9,
+      "prompt_tokens": 3152,
+      "completion_tokens": 27
+    },
+    {
+      "row_idx": 1,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Change position along Y axis using text input",
+      "bbox": [
+        0.3984375,
+        0.7555555555555555,
+        0.44765625,
+        0.7736111111111111
+      ],
+      "predicted": [
+        0.423046875,
+        0.7638888888888888
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 4913.2,
+      "prompt_tokens": 4848,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 2,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "reset to Eviews defaults",
+      "bbox": [
+        0.49953703703703706,
+        0.48541666666666666,
+        0.5856481481481481,
+        0.4979166666666667
+      ],
+      "predicted": [
+        0.5429101851851852,
+        0.4909722222222222
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 3896.0,
+      "prompt_tokens": 4141,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 3,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "turn off AMP",
+      "bbox": [
+        0.469140625,
+        0.7166666666666667,
+        0.48046875,
+        0.7361111111111112
+      ],
+      "predicted": [
+        0.694140625,
+        0.525
+      ],
+      "coarse_hit": false,
+      "hit": false,
+      "latency_ms": 6694.6,
+      "prompt_tokens": 4838,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 4,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "select ellipse tool",
+      "bbox": [
+        0.511328125,
+        0.13402777777777777,
+        0.544921875,
+        0.15347222222222223
+      ],
+      "predicted": [
+        0.5270439453125,
+        0.14375
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 4072.5,
+      "prompt_tokens": 3792,
+      "completion_tokens": 39
+    },
+    {
+      "row_idx": 5,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Mark dimensions",
+      "bbox": [
+        0.1671875,
+        0.04351851851851852,
+        0.18020833333333333,
+        0.10185185185185185
+      ],
+      "predicted": [
+        0.17395833333333333,
+        0.07025
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 4965.4,
+      "prompt_tokens": 3146,
+      "completion_tokens": 33
+    },
+    {
+      "row_idx": 6,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "plot a candlestick chart",
+      "bbox": [
+        0.078125,
+        0.961574074074074,
+        0.084375,
+        0.9722222222222222
+      ],
+      "predicted": [
+        0.231709375,
+        0.026278703703703703
+      ],
+      "coarse_hit": false,
+      "hit": false,
+      "latency_ms": 3515.9,
+      "prompt_tokens": 6046,
+      "completion_tokens": 30
+    },
+    {
+      "row_idx": 7,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "change to shape mode",
+      "bbox": [
+        0.042578125,
+        0.034722222222222224,
+        0.069921875,
+        0.05
+      ],
+      "predicted": [
+        0.05619375,
+        0.042854166666666665
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 3473.4,
+      "prompt_tokens": 4840,
+      "completion_tokens": 29
+    },
+    {
+      "row_idx": 8,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "Change the font color to yellow",
+      "bbox": [
+        0.8128472222222223,
+        0.6877777777777778,
+        0.8170138888888889,
+        0.6944444444444444
+      ],
+      "predicted": [
+        0.8151041666666666,
+        0.6905199999999999
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 3565.4,
+      "prompt_tokens": 5641,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 9,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "close the popup",
+      "bbox": [
+        0.69921875,
+        0.2701388888888889,
+        0.707421875,
+        0.2875
+      ],
+      "predicted": [
+        0.703125,
+        0.2791666666666667
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 5453.0,
+      "prompt_tokens": 4838,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 10,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Close All",
+      "bbox": [
+        0.131640625,
+        0.04722222222222222,
+        0.21015625,
+        0.06458333333333334
+      ],
+      "predicted": [
+        0.153403125,
+        0.055320833333333326
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 3582.8,
+      "prompt_tokens": 4836,
+      "completion_tokens": 33
+    },
+    {
+      "row_idx": 11,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Delete",
+      "bbox": [
+        0.25390625,
+        0.5546296296296296,
+        0.30520833333333336,
+        0.5777777777777777
+      ],
+      "predicted": [
+        0.2794260416666667,
+        0.5672444444444444
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 4116.1,
+      "prompt_tokens": 3144,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 12,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "choose the \u201cgraph\u201d menu",
+      "bbox": [
+        0.262037037037037,
+        0.10555555555555556,
+        0.2865740740740741,
+        0.11944444444444445
+      ],
+      "predicted": [
+        0.275,
+        0.11427777777777778
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 6280.5,
+      "prompt_tokens": 4143,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 13,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "add spot light",
+      "bbox": [
+        0.12447916666666667,
+        0.15462962962962962,
+        0.17083333333333334,
+        0.1638888888888889
+      ],
+      "predicted": [
+        0.14791666666666667,
+        0.15787037037037038
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 3511.4,
+      "prompt_tokens": 6042,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 14,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "close 1.xcd in vivado",
+      "bbox": [
+        0.408984375,
+        0.2798611111111111,
+        0.415234375,
+        0.29097222222222224
+      ],
+      "predicted": [
+        0.41236953125,
+        0.2857611111111111
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 3522.8,
+      "prompt_tokens": 4848,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 15,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "empty recycle bin",
+      "bbox": [
+        0.512890625,
+        0.09583333333333334,
+        0.5625,
+        0.11319444444444444
+      ],
+      "predicted": [
+        0.53115234375,
+        0.1051875
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 5258.5,
+      "prompt_tokens": 3792,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 16,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Insert Block",
+      "bbox": [
+        0.0010416666666666667,
+        0.05925925925925926,
+        0.010416666666666666,
+        0.12222222222222222
+      ],
+      "predicted": [
+        0.005977604166666667,
+        0.09418703703703703
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 4997.5,
+      "prompt_tokens": 3146,
+      "completion_tokens": 27
+    },
+    {
+      "row_idx": 17,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Construct a UV sphere mesh.",
+      "bbox": [
+        0.162890625,
+        0.09166666666666666,
+        0.225,
+        0.10555555555555556
+      ],
+      "predicted": [
+        0.194140625,
+        0.09999305555555556
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 5486.3,
+      "prompt_tokens": 4844,
+      "completion_tokens": 30
+    },
+    {
+      "row_idx": 18,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "choose frame border axes",
+      "bbox": [
+        0.5606481481481481,
+        0.3680555555555556,
+        0.6050925925925926,
+        0.3854166666666667
+      ],
+      "predicted": [
+        0.5831305555555555,
+        0.37682361111111107
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 2888.4,
+      "prompt_tokens": 4139,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 19,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "reroute channel to violins spiccato",
+      "bbox": [
+        0.417578125,
+        0.4326388888888889,
+        0.46171875,
+        0.45
+      ],
+      "predicted": [
+        0.43984375,
+        0.44027777777777777
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 3312.2,
+      "prompt_tokens": 4850,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 20,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "group the selected contents",
+      "bbox": [
+        0.547265625,
+        0.4326388888888889,
+        0.56015625,
+        0.45069444444444445
+      ],
+      "predicted": [
+        0.5542638671875,
+        0.44227083333333334
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 5221.3,
+      "prompt_tokens": 3794,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 21,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Paste",
+      "bbox": [
+        0.18333333333333332,
+        0.041666666666666664,
+        0.19947916666666668,
+        0.10555555555555556
+      ],
+      "predicted": [
+        0.19114531250000003,
+        0.07285185185185186
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 3529.8,
+      "prompt_tokens": 3144,
+      "completion_tokens": 33
+    },
+    {
+      "row_idx": 22,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "refresh",
+      "bbox": [
+        0.13515625,
+        0.02361111111111111,
+        0.1390625,
+        0.030555555555555555
+      ],
+      "predicted": [
+        0.18978229166666666,
+        0.027839814814814814
+      ],
+      "coarse_hit": false,
+      "hit": false,
+      "latency_ms": 3349.2,
+      "prompt_tokens": 6038,
+      "completion_tokens": 33
+    },
+    {
+      "row_idx": 23,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "select gradient tool",
+      "bbox": [
+        0.0015625,
+        0.2798611111111111,
+        0.014453125,
+        0.2972222222222222
+      ],
+      "predicted": [
+        0.00754453125,
+        0.28741527777777776
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 6590.9,
+      "prompt_tokens": 4838,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 24,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "Und",
+      "bbox": [
+        0.015625,
+        0.002777777777777778,
+        0.027777777777777776,
+        0.016666666666666666
+      ],
+      "predicted": [
+        0.020025347222222222,
+        0.00936
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 3174.4,
+      "prompt_tokens": 5631,
+      "completion_tokens": 29
+    },
+    {
+      "row_idx": 25,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "rename",
+      "bbox": [
+        0.45625,
+        0.8951388888888889,
+        0.57421875,
+        0.9118055555555555
+      ],
+      "predicted": [
+        0.48111953124999995,
+        0.9044222222222221
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 4408.9,
+      "prompt_tokens": 4834,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 26,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "Feedback",
+      "bbox": [
+        0.347265625,
+        0.03611111111111111,
+        0.358203125,
+        0.052083333333333336
+      ],
+      "predicted": [
+        0.173828125,
+        0.022595833333333332
+      ],
+      "coarse_hit": false,
+      "hit": false,
+      "latency_ms": 2716.1,
+      "prompt_tokens": 4834,
+      "completion_tokens": 32
+    },
+    {
+      "row_idx": 27,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Move Entity",
+      "bbox": [
+        0.11692708333333333,
+        0.08148148148148149,
+        0.15182291666666667,
+        0.10648148148148148
+      ],
+      "predicted": [
+        0.13437239583333332,
+        0.09366666666666666
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 4065.3,
+      "prompt_tokens": 3146,
+      "completion_tokens": 33
+    },
+    {
+      "row_idx": 28,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "refresh the page",
+      "bbox": [
+        0.027777777777777776,
+        0.03680555555555556,
+        0.0412037037037037,
+        0.058333333333333334
+      ],
+      "predicted": [
+        0.035385185185185186,
+        0.04856805555555556
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 3188.3,
+      "prompt_tokens": 4137,
+      "completion_tokens": 32
+    },
+    {
+      "row_idx": 29,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "play the level",
+      "bbox": [
+        0.12395833333333334,
+        0.03009259259259259,
+        0.1296875,
+        0.03935185185185185
+      ],
+      "predicted": [
+        0.1270890625,
+        0.035125
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 9359.9,
+      "prompt_tokens": 6042,
+      "completion_tokens": 27
+    },
+    {
+      "row_idx": 30,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "open exist project in vivado",
+      "bbox": [
+        0.069140625,
+        0.2520833333333333,
+        0.1109375,
+        0.275
+      ],
+      "predicted": [
+        0.08767265625000001,
+        0.26319444444444445
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 9745.8,
+      "prompt_tokens": 4844,
+      "completion_tokens": 33
+    },
+    {
+      "row_idx": 31,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "delete file or folder",
+      "bbox": [
+        0.1375,
+        0.4537037037037037,
+        0.146875,
+        0.4689814814814815
+      ],
+      "predicted": [
+        0.14270885416666665,
+        0.46177685185185186
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 5215.1,
+      "prompt_tokens": 6044,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 32,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Stretch",
+      "bbox": [
+        0.0,
+        0.10648148148148148,
+        0.016145833333333335,
+        0.13333333333333333
+      ],
+      "predicted": [
+        0.008316666666666667,
+        0.12020555555555555
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 3330.8,
+      "prompt_tokens": 3144,
+      "completion_tokens": 32
+    },
+    {
+      "row_idx": 33,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Transform the size of x axis.",
+      "bbox": [
+        0.637109375,
+        0.29583333333333334,
+        0.7015625,
+        0.30833333333333335
+      ],
+      "predicted": [
+        0.66171796875,
+        0.24426944444444443
+      ],
+      "coarse_hit": false,
+      "hit": false,
+      "latency_ms": 10206.5,
+      "prompt_tokens": 4846,
+      "completion_tokens": 28
+    },
+    {
+      "row_idx": 34,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "input user",
+      "bbox": [
+        0.49444444444444446,
+        0.5048611111111111,
+        0.5777777777777777,
+        0.5194444444444445
+      ],
+      "predicted": [
+        0.5361111111111111,
+        0.5131944444444444
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 6957.9,
+      "prompt_tokens": 4135,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 35,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "adapt sample rate",
+      "bbox": [
+        0.5890625,
+        0.2916666666666667,
+        0.61640625,
+        0.30694444444444446
+      ],
+      "predicted": [
+        0.6024734374999999,
+        0.29930555555555555
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 3209.4,
+      "prompt_tokens": 4838,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 36,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "don't use compression",
+      "bbox": [
+        0.709375,
+        0.44375,
+        0.733984375,
+        0.4597222222222222
+      ],
+      "predicted": [
+        0.7122716796875,
+        0.4519930555555556
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 2652.2,
+      "prompt_tokens": 3794,
+      "completion_tokens": 28
+    },
+    {
+      "row_idx": 37,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "Overlap Constraint",
+      "bbox": [
+        0.18828125,
+        0.04537037037037037,
+        0.19479166666666667,
+        0.06388888888888888
+      ],
+      "predicted": [
+        0.20416614583333334,
+        0.07805555555555556
+      ],
+      "coarse_hit": false,
+      "hit": false,
+      "latency_ms": 9603.7,
+      "prompt_tokens": 3148,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 38,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "plot the selected matrix as an image",
+      "bbox": [
+        0.13671875,
+        0.962037037037037,
+        0.14375,
+        0.9726851851851852
+      ],
+      "predicted": [
+        0.11747291666666666,
+        0.02653888888888889
+      ],
+      "coarse_hit": false,
+      "hit": false,
+      "latency_ms": 3629.2,
+      "prompt_tokens": 6050,
+      "completion_tokens": 33
+    },
+    {
+      "row_idx": 39,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "select the layer menu",
+      "bbox": [
+        0.05390625,
+        0.001388888888888889,
+        0.067578125,
+        0.014583333333333334
+      ],
+      "predicted": [
+        0.06087656250000001,
+        0.00805138888888889
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 6326.3,
+      "prompt_tokens": 4840,
+      "completion_tokens": 27
+    },
+    {
+      "row_idx": 40,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Select objects",
+      "bbox": [
+        0.7819444444444444,
+        0.385,
+        0.8291666666666667,
+        0.3977777777777778
+      ],
+      "predicted": null,
+      "coarse_hit": null,
+      "hit": false,
+      "latency_ms": 2318.0,
+      "prompt_tokens": 4126,
+      "completion_tokens": 14
+    },
+    {
+      "row_idx": 41,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "mark HYDaSongJ as favourite",
+      "bbox": [
+        0.859765625,
+        0.31180555555555556,
+        0.8671875,
+        0.32708333333333334
+      ],
+      "predicted": [
+        0.8631499999999999,
+        0.3195291666666667
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 7733.4,
+      "prompt_tokens": 4846,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 42,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "use selection tool in toolbar of Quartus",
+      "bbox": [
+        0.6713541666666667,
+        0.30462962962962964,
+        0.6828125,
+        0.3277777777777778
+      ],
+      "predicted": [
+        0.6770817708333333,
+        0.31712962962962965
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 6081.4,
+      "prompt_tokens": 2880,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 43,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Quality Attributes",
+      "bbox": [
+        0.024479166666666666,
+        0.058333333333333334,
+        0.03697916666666667,
+        0.1175925925925926
+      ],
+      "predicted": [
+        0.03066770833333333,
+        0.09366666666666666
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 7540.0,
+      "prompt_tokens": 3146,
+      "completion_tokens": 32
+    },
+    {
+      "row_idx": 44,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "label snapshot1",
+      "bbox": [
+        0.325,
+        0.4826388888888889,
+        0.4828703703703704,
+        0.4965277777777778
+      ],
+      "predicted": [
+        0.34186203703703705,
+        0.46474027777777777
+      ],
+      "coarse_hit": true,
+      "hit": false,
+      "latency_ms": 3255.5,
+      "prompt_tokens": 4137,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 45,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "stop level demo",
+      "bbox": [
+        0.13828125,
+        0.02962962962962963,
+        0.14505208333333333,
+        0.04212962962962963
+      ],
+      "predicted": [
+        0.14192708333333334,
+        0.035125
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 10220.2,
+      "prompt_tokens": 6042,
+      "completion_tokens": 33
+    },
+    {
+      "row_idx": 46,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "remove report",
+      "bbox": [
+        0.190234375,
+        0.7118055555555556,
+        0.201953125,
+        0.7284722222222222
+      ],
+      "predicted": [
+        0.19609375,
+        0.7201388888888889
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 4456.2,
+      "prompt_tokens": 4836,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 47,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "open wlan detail",
+      "bbox": [
+        0.9223958333333333,
+        0.8287037037037037,
+        0.934375,
+        0.8523148148148149
+      ],
+      "predicted": [
+        0.9282687500000001,
+        0.8398148148148148
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 5360.1,
+      "prompt_tokens": 6042,
+      "completion_tokens": 28
+    },
+    {
+      "row_idx": 48,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "Specify geometric tolerances.",
+      "bbox": [
+        0.07213541666666666,
+        0.06851851851851852,
+        0.08177083333333333,
+        0.08518518518518518
+      ],
+      "predicted": [
+        0.07640937499999999,
+        0.07622592592592592
+      ],
+      "coarse_hit": false,
+      "hit": true,
+      "latency_ms": 3629.8,
+      "prompt_tokens": 3152,
+      "completion_tokens": 33
+    },
+    {
+      "row_idx": 49,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Generate a reference to geometry at each of the input points, without duplicating its underlying data.",
+      "bbox": [
+        0.522265625,
+        0.6020833333333333,
+        0.590625,
+        0.61875
+      ],
+      "predicted": [
+        0.5555992187500001,
+        0.6111111111111112
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 3764.7,
+      "prompt_tokens": 4870,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 50,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "add",
+      "bbox": [
+        0.5902777777777778,
+        0.36180555555555555,
+        0.6203703703703703,
+        0.38125
+      ],
+      "predicted": [
+        0.6058731481481481,
+        0.3713527777777778
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 2794.7,
+      "prompt_tokens": 4133,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 51,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "turn off default echo",
+      "bbox": [
+        0.219140625,
+        0.4875,
+        0.23046875,
+        0.5076388888888889
+      ],
+      "predicted": [
+        0.22460859375000003,
+        0.49800138888888895
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 5248.2,
+      "prompt_tokens": 4840,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 52,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "erase the flashlight area in my drawing",
+      "bbox": [
+        0.55234375,
+        0.3486111111111111,
+        0.556640625,
+        0.3625
+      ],
+      "predicted": [
+        0.506672265625,
+        0.19409444444444443
+      ],
+      "coarse_hit": false,
+      "hit": false,
+      "latency_ms": 3199.7,
+      "prompt_tokens": 3800,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 53,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Visual Style",
+      "bbox": [
+        0.046614583333333334,
+        0.04351851851851852,
+        0.06510416666666667,
+        0.10648148148148148
+      ],
+      "predicted": [
+        0.056657291666666665,
+        0.07363240740740741
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 4726.1,
+      "prompt_tokens": 3146,
+      "completion_tokens": 32
+    },
+    {
+      "row_idx": 54,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "adjust the 3D framework to match the layer frame size",
+      "bbox": [
+        0.19296875,
+        0.9629629629629629,
+        0.19739583333333333,
+        0.9712962962962963
+      ],
+      "predicted": [
+        0.31688906249999993,
+        0.03746666666666666
+      ],
+      "coarse_hit": false,
+      "hit": false,
+      "latency_ms": 4445.2,
+      "prompt_tokens": 6060,
+      "completion_tokens": 30
+    },
+    {
+      "row_idx": 55,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "select the moving tool",
+      "bbox": [
+        0.00234375,
+        0.06180555555555556,
+        0.0125,
+        0.07847222222222222
+      ],
+      "predicted": [
+        0.0078046875,
+        0.07142361111111112
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 4992.8,
+      "prompt_tokens": 4840,
+      "completion_tokens": 30
+    },
+    {
+      "row_idx": 56,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Save as picture",
+      "bbox": [
+        0.7913194444444445,
+        0.7166666666666667,
+        0.8666666666666667,
+        0.73
+      ],
+      "predicted": [
+        0.8169260416666666,
+        0.7238888888888889
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 4177.8,
+      "prompt_tokens": 5635,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 57,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "type tool",
+      "bbox": [
+        0.315625,
+        0.6805555555555556,
+        0.32421875,
+        0.6972222222222222
+      ],
+      "predicted": [
+        0.319921875,
+        0.6881944444444444
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 3850.1,
+      "prompt_tokens": 4836,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 58,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Tcl Scripts",
+      "bbox": [
+        0.11640625,
+        0.35833333333333334,
+        0.213671875,
+        0.3770833333333333
+      ],
+      "predicted": [
+        0.14127578125,
+        0.3680555555555556
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 4771.3,
+      "prompt_tokens": 4836,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 59,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "calculate",
+      "bbox": [
+        0.018489583333333334,
+        0.662962962962963,
+        0.0453125,
+        0.6824074074074075
+      ],
+      "predicted": [
+        0.0319671875,
+        0.6736111111111112
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 3219.0,
+      "prompt_tokens": 3144,
+      "completion_tokens": 30
+    },
+    {
+      "row_idx": 60,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "create format",
+      "bbox": [
+        0.9537037037037037,
+        0.1701388888888889,
+        0.9888888888888889,
+        0.18263888888888888
+      ],
+      "predicted": [
+        0.9724203703703703,
+        0.1768236111111111
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 3032.6,
+      "prompt_tokens": 4135,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 61,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Opens the output log drawer",
+      "bbox": [
+        0.0359375,
+        0.9629629629629629,
+        0.06067708333333333,
+        0.9763888888888889
+      ],
+      "predicted": [
+        0.04808072916666666,
+        0.9700787037037036
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 7587.7,
+      "prompt_tokens": 6046,
+      "completion_tokens": 30
+    },
+    {
+      "row_idx": 62,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "change source file properties in vivado",
+      "bbox": [
+        0.2046875,
+        0.5888888888888889,
+        0.217578125,
+        0.6131944444444445
+      ],
+      "predicted": [
+        0.27987890625,
+        0.53005
+      ],
+      "coarse_hit": true,
+      "hit": false,
+      "latency_ms": 4503.2,
+      "prompt_tokens": 4846,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 63,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "show touch keyboard",
+      "bbox": [
+        0.9359375,
+        0.9791666666666666,
+        0.9434895833333333,
+        0.9981481481481481
+      ],
+      "predicted": [
+        0.9399640625,
+        0.9882916666666667
+      ],
+      "coarse_hit": false,
+      "hit": true,
+      "latency_ms": 6485.3,
+      "prompt_tokens": 6042,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 64,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "cut",
+      "bbox": [
+        0.05,
+        0.06388888888888888,
+        0.054947916666666666,
+        0.08518518518518518
+      ],
+      "predicted": [
+        0.5190104166666667,
+        0.04032870370370371
+      ],
+      "coarse_hit": false,
+      "hit": false,
+      "latency_ms": 3154.6,
+      "prompt_tokens": 3144,
+      "completion_tokens": 33
+    },
+    {
+      "row_idx": 65,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Modify the TexturePaint strength",
+      "bbox": [
+        0.5953125,
+        0.05555555555555555,
+        0.6484375,
+        0.06736111111111111
+      ],
+      "predicted": [
+        0.621875,
+        0.06103472222222222
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 5891.5,
+      "prompt_tokens": 4842,
+      "completion_tokens": 30
+    },
+    {
+      "row_idx": 66,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "input password",
+      "bbox": [
+        0.49583333333333335,
+        0.525,
+        0.5773148148148148,
+        0.5381944444444444
+      ],
+      "predicted": [
+        0.5361111111111111,
+        0.53125
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 3887.2,
+      "prompt_tokens": 4135,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 67,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "choose chord type for 1",
+      "bbox": [
+        0.333203125,
+        0.4527777777777778,
+        0.350390625,
+        0.4701388888888889
+      ],
+      "predicted": [
+        0.3415359375,
+        0.46111111111111114
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 6913.3,
+      "prompt_tokens": 4844,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 68,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "unite the selected paths",
+      "bbox": [
+        0.759765625,
+        0.5090277777777777,
+        0.765234375,
+        0.5243055555555556
+      ],
+      "predicted": [
+        0.762663671875,
+        0.5159722222222223
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 4459.3,
+      "prompt_tokens": 3794,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 69,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Punch Holes",
+      "bbox": [
+        0.09322916666666667,
+        0.04537037037037037,
+        0.10338541666666666,
+        0.10925925925925926
+      ],
+      "predicted": [
+        0.09824062500000001,
+        0.07805555555555556
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 3506.6,
+      "prompt_tokens": 3148,
+      "completion_tokens": 29
+    },
+    {
+      "row_idx": 70,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "plot the 3D scatter plot",
+      "bbox": [
+        0.11354166666666667,
+        0.9625,
+        0.11796875,
+        0.9708333333333333
+      ],
+      "predicted": [
+        0.11565364583333333,
+        0.9674768518518518
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 4076.4,
+      "prompt_tokens": 6050,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 71,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "select \"clone stamp\" tool",
+      "bbox": [
+        0.0015625,
+        0.22430555555555556,
+        0.013671875,
+        0.24166666666666667
+      ],
+      "predicted": [
+        0.00754453125,
+        0.23333333333333334
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 4562.3,
+      "prompt_tokens": 4844,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 72,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "Increase font size",
+      "bbox": [
+        0.28506944444444443,
+        0.1272222222222222,
+        0.29097222222222224,
+        0.13833333333333334
+      ],
+      "predicted": [
+        0.28802083333333334,
+        0.13277777777777777
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 4963.8,
+      "prompt_tokens": 5635,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 73,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "unlink speed and duration",
+      "bbox": [
+        0.522265625,
+        0.42986111111111114,
+        0.526171875,
+        0.44375
+      ],
+      "predicted": [
+        0.52408828125,
+        0.43680555555555556
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 5848.5,
+      "prompt_tokens": 4840,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 74,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "Paste",
+      "bbox": [
+        0.058984375,
+        0.03611111111111111,
+        0.06953125,
+        0.052083333333333336
+      ],
+      "predicted": [
+        0.06451875,
+        0.043633333333333336
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 5028.7,
+      "prompt_tokens": 4834,
+      "completion_tokens": 32
+    },
+    {
+      "row_idx": 75,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "switch to sketch",
+      "bbox": [
+        0.014322916666666666,
+        0.13240740740740742,
+        0.029166666666666667,
+        0.1537037037037037
+      ],
+      "predicted": [
+        0.021571354166666667,
+        0.144662962962963
+      ],
+      "coarse_hit": false,
+      "hit": true,
+      "latency_ms": 5896.7,
+      "prompt_tokens": 3148,
+      "completion_tokens": 28
+    },
+    {
+      "row_idx": 76,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "open a new viewer in stata",
+      "bbox": [
+        0.22592592592592592,
+        0.12361111111111112,
+        0.2351851851851852,
+        0.14027777777777778
+      ],
+      "predicted": [
+        0.2308351851851852,
+        0.13246388888888888
+      ],
+      "coarse_hit": false,
+      "hit": true,
+      "latency_ms": 4218.2,
+      "prompt_tokens": 4143,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 77,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "placing an actor",
+      "bbox": [
+        0.12473958333333333,
+        0.12037037037037036,
+        0.16875,
+        0.13194444444444445
+      ],
+      "predicted": [
+        0.14505208333333333,
+        0.1259296296296296
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 41526.0,
+      "prompt_tokens": 6042,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 78,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "add report in vivado",
+      "bbox": [
+        0.1765625,
+        0.7097222222222223,
+        0.187109375,
+        0.7319444444444444
+      ],
+      "predicted": [
+        0.18229140625,
+        0.7197888888888889
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 9302.3,
+      "prompt_tokens": 4842,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 79,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "display items by using large thumbnails",
+      "bbox": [
+        0.5864583333333333,
+        0.9268518518518518,
+        0.5921875,
+        0.937037037037037
+      ],
+      "predicted": [
+        0.19140520833333333,
+        0.4740740740740741
+      ],
+      "coarse_hit": false,
+      "hit": false,
+      "latency_ms": 28898.0,
+      "prompt_tokens": 6048,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 80,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Draw the centerline.",
+      "bbox": [
+        0.05546875,
+        0.09074074074074075,
+        0.09791666666666667,
+        0.12222222222222222
+      ],
+      "predicted": [
+        0.07017187500000001,
+        0.10537500000000001
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 9773.7,
+      "prompt_tokens": 3152,
+      "completion_tokens": 30
+    },
+    {
+      "row_idx": 81,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "connect Math node to the Density Factor node.",
+      "bbox": [
+        0.3484375,
+        0.7770833333333333,
+        0.355859375,
+        0.7916666666666666
+      ],
+      "predicted": [
+        0.3524734375,
+        0.7847222222222222
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 7071.3,
+      "prompt_tokens": 4850,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 82,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "choose default add-ins directory",
+      "bbox": [
+        0.6412037037037037,
+        0.63125,
+        0.6546296296296297,
+        0.6430555555555556
+      ],
+      "predicted": [
+        0.647887962962963,
+        0.6361111111111111
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 5557.1,
+      "prompt_tokens": 4141,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 83,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "missing plugins help",
+      "bbox": [
+        0.55390625,
+        0.6,
+        0.625390625,
+        0.6340277777777777
+      ],
+      "predicted": [
+        0.5895828125,
+        0.6159722222222223
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 15646.8,
+      "prompt_tokens": 4838,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 84,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "Increase artboard number to 2",
+      "bbox": [
+        0.83125,
+        0.3840277777777778,
+        0.837109375,
+        0.39444444444444443
+      ],
+      "predicted": [
+        0.83408203125,
+        0.38941944444444443
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 7497.4,
+      "prompt_tokens": 3800,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 85,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Draw a point.",
+      "bbox": [
+        0.07526041666666666,
+        0.08981481481481482,
+        0.0859375,
+        0.10925925925925926
+      ],
+      "predicted": [
+        0.08082760416666666,
+        0.10069166666666667
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 16869.1,
+      "prompt_tokens": 3150,
+      "completion_tokens": 33
+    },
+    {
+      "row_idx": 86,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "open the query builder",
+      "bbox": [
+        0.33515625,
+        0.023148148148148147,
+        0.3411458333333333,
+        0.03287037037037037
+      ],
+      "predicted": [
+        0.028328645833333332,
+        0.027579629629629628
+      ],
+      "coarse_hit": false,
+      "hit": false,
+      "latency_ms": 5407.7,
+      "prompt_tokens": 6044,
+      "completion_tokens": 33
+    },
+    {
+      "row_idx": 87,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "adjust the R value",
+      "bbox": [
+        0.53125,
+        0.4048611111111111,
+        0.544140625,
+        0.42083333333333334
+      ],
+      "predicted": [
+        0.5376296875,
+        0.41310416666666666
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 2901.7,
+      "prompt_tokens": 4840,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 88,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Insert screen recording",
+      "bbox": [
+        0.5038194444444445,
+        0.03722222222222222,
+        0.5232638888888889,
+        0.07666666666666666
+      ],
+      "predicted": [
+        0.5130208333333334,
+        0.056940000000000004
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 4381.5,
+      "prompt_tokens": 5635,
+      "completion_tokens": 33
+    },
+    {
+      "row_idx": 89,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "select video zoom level",
+      "bbox": [
+        0.5078125,
+        0.5020833333333333,
+        0.53671875,
+        0.5131944444444444
+      ],
+      "predicted": [
+        0.522915625,
+        0.5083333333333333
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 3372.7,
+      "prompt_tokens": 4840,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 90,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "Add output port to the project in Quartus",
+      "bbox": [
+        0.6677083333333333,
+        0.30462962962962964,
+        0.68125,
+        0.32592592592592595
+      ],
+      "predicted": [
+        0.6734390625,
+        0.3163490740740741
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 3102.9,
+      "prompt_tokens": 2882,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 91,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Round corners",
+      "bbox": [
+        0.12369791666666667,
+        0.032407407407407406,
+        0.13307291666666668,
+        0.08981481481481482
+      ],
+      "predicted": [
+        0.12838854166666666,
+        0.061663888888888886
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 3187.0,
+      "prompt_tokens": 3146,
+      "completion_tokens": 30
+    },
+    {
+      "row_idx": 92,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "open the previous bookmark",
+      "bbox": [
+        0.3726851851851852,
+        0.1076388888888889,
+        0.3824074074074074,
+        0.11944444444444445
+      ],
+      "predicted": [
+        0.37846296296296295,
+        0.11375833333333334
+      ],
+      "coarse_hit": false,
+      "hit": true,
+      "latency_ms": 4377.8,
+      "prompt_tokens": 4139,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 93,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Opens a dialog to change Cache settings",
+      "bbox": [
+        0.8950520833333333,
+        0.9111111111111111,
+        0.9390625,
+        0.9203703703703704
+      ],
+      "predicted": [
+        0.9181328125,
+        0.9157000000000001
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 11837.8,
+      "prompt_tokens": 6050,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 94,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "expand all of tcl console in vivado",
+      "bbox": [
+        0.164453125,
+        0.7104166666666667,
+        0.17265625,
+        0.7277777777777777
+      ],
+      "predicted": [
+        0.63619765625,
+        0.6987861111111111
+      ],
+      "coarse_hit": false,
+      "hit": false,
+      "latency_ms": 3468.4,
+      "prompt_tokens": 4850,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 95,
+      "data_source": "windows",
+      "data_type": "icon",
+      "instruction": "enter settings",
+      "bbox": [
+        0.5505208333333333,
+        0.9486111111111111,
+        0.5575520833333333,
+        0.9657407407407408
+      ],
+      "predicted": [
+        0.4872390625,
+        0.7569444444444444
+      ],
+      "coarse_hit": false,
+      "hit": false,
+      "latency_ms": 9125.4,
+      "prompt_tokens": 6040,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 96,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Draw the center cross lines.",
+      "bbox": [
+        0.055989583333333336,
+        0.1259259259259259,
+        0.09739583333333333,
+        0.16203703703703703
+      ],
+      "predicted": [
+        0.06055572916666667,
+        0.14212962962962963
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 2609.2,
+      "prompt_tokens": 3154,
+      "completion_tokens": 33
+    },
+    {
+      "row_idx": 97,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "Add a new material for the select object",
+      "bbox": [
+        0.744140625,
+        0.44027777777777777,
+        0.99609375,
+        0.45208333333333334
+      ],
+      "predicted": [
+        0.8735640625000001,
+        0.4463527777777778
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 6697.3,
+      "prompt_tokens": 4848,
+      "completion_tokens": 31
+    },
+    {
+      "row_idx": 98,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "remove",
+      "bbox": [
+        0.5912037037037037,
+        0.39166666666666666,
+        0.6212962962962963,
+        0.40902777777777777
+      ],
+      "predicted": [
+        0.6060185185185185,
+        0.4
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 2945.4,
+      "prompt_tokens": 4133,
+      "completion_tokens": 34
+    },
+    {
+      "row_idx": 99,
+      "data_source": "windows",
+      "data_type": "text",
+      "instruction": "split pattern by channel",
+      "bbox": [
+        0.164453125,
+        0.33402777777777776,
+        0.255859375,
+        0.34791666666666665
+      ],
+      "predicted": [
+        0.2106765625,
+        0.34105694444444445
+      ],
+      "coarse_hit": true,
+      "hit": true,
+      "latency_ms": 4340.7,
+      "prompt_tokens": 4840,
+      "completion_tokens": 34
+    }
+  ]
+}

@@ -8,9 +8,9 @@ Written in Rust ([ADR 0007](docs/adr/0007-core-language.md)), CompuseAgent Nativ
 | --- | --- | --- |
 | **Windows today** | macOS only at launch | **Native Win32 Dark Fluent/Mica Panel + Floating Voice Orb + Tray today** |
 | **Models & pricing** | ChatGPT Pro / Business Premium only | **BYOK** (Fireworks dual-routed `deepseek-v4p1-flash` + `qwen4-max`), **\$0 existing sub** (`--provider claude-cli` / `codex-cli`), or **\$0 local** (`ollama`) |
-| **Public benchmarks** | None published | **94.97%** `ScreenSpot-v2` Windows (159/159) · **81.25%** `ScreenSpot-Pro` 4K (16 pro apps) |
+| **Public benchmarks** | None published | **97.09%** across all 1,272 ScreenSpot-v2 rows · **89.58%** on the 48-row ScreenSpot-Pro Windows split (evaluator-only tiling) |
 | **Voice & concurrency** | Cloud audio+video stream | **Concurrent screen perception while speaking** + silence VAD + offline Windows TTS + **instant barge-in** |
-| **Repeat speed** | Cloud round-trip every time | **`151.9 ms` (`45.8×` faster), `0` tokens, `\$0.00`** via DPAPI-encrypted local muscle memory |
+| **Repeat speed** | Cloud round-trip every time | **180.3 ms mean wall time, zero planner calls** on the final warm three-task Windows smoke run |
 | **Privacy & safety** | Cloud guardrails | UIA-first (`<8 KB/step`), **hard local password & payment-card blocks**, DPAPI at rest, Ghost background mode |
 | **Developer companion** | Reactive chat/voice | Always-on **switchboard** (Claude Code & Codex hooks, commitments, `do:1` delegation, `compuse mcp serve`) |
 
@@ -21,6 +21,8 @@ Install the latest Windows release in one command:
 ```powershell
 irm https://raw.githubusercontent.com/Mvkd108/COMPUSEAGENT_NATIVE/main/scripts/install.ps1 | iex
 ```
+
+Windows x64 packaging produces a portable ZIP, a per-user MSI, and `SHA256SUMS`. The install script verifies the ZIP before extracting it; `-VerifyOnly` checks it without installing. The ZIP and MSI were built and checked locally; this branch has not published a release.
 
 Or build from source:
 
@@ -35,13 +37,15 @@ compuse tray
 ```
 
 From anywhere on Windows:
-- **Floating Voice Orb (bottom-right)** — left-click to speak (pulses live with your voice, captures your screen *while* you speak, talks back offline, click again to barge-in); right-click to toggle the Companion Panel.
+- **Floating Voice Orb** — left-click to speak; drag to reposition and save the position in the DPAPI-backed configuration. Right-click to toggle the Companion Panel.
 - **`Ctrl+Alt+Space`** — toggle the **Windows 11 Dark Fluent/Mica Companion Panel**:
+  - Step updates stream into the feed while a task runs. Follow-ups include up to three completed turns from the panel session.
   - Type `notepad.exe: type hello` (or just `type hello` for your active window) to act.
   - Start with `?` (e.g. `? what anime episode is this`) for instant in-memory Vision (`qwen4-max`).
   - Type `point: Close` to highlight a UI element on screen without clicking.
   - Type `commitments` / `do:1` to view and delegate tracked commitments, or `setup` to update your DPAPI API key.
 - **`Ctrl+Alt+V`** — push-to-talk voice with concurrent screen perception & barge-in TTS.
+- **`compuse voice --live`** — opt in to one streamed OpenAI Realtime voice turn with `OPENAI_API_KEY`. Offline speech recognition and Windows TTS remain the default. Protocol tests passed; live provider and audio behavior have not been verified.
 - **`Ctrl+Alt+S`** — show switchboard & open commitments.
 - **`Ctrl+Alt+P`** — pause/resume companion watcher.
 
@@ -65,35 +69,39 @@ compuse mcp serve                                                    # expose me
 
 ### Public Benchmarks & Measured Performance
 
-#### Official `ScreenSpot-v2` Windows Desktop Grounding (`HongxinLi/ScreenSpot_v2`, `test` split)
+#### ScreenSpot-v2 full test split
 
-Measured live via `python scripts/screenspot_eval.py` against HuggingFace `HongxinLi/ScreenSpot_v2` (`data_source == "windows"`):
+[Measured rows and reproduction command](docs/research/screenspot-v2-platforms.md): Fireworks `qwen4-max`, raw screenshots, `reasoning_effort=none`.
 
-| System / Configuration | Split | Overall | Icon | Text | Median Latency | Completion Tokens/Sample |
-| --- | --- | --- | --- | --- | --- | --- |
-| **CompuseAgent (`qwen4-max`, raw, `reasoning_effort=none`)** | **Full Windows (159/159)** | **94.97% (151/159)** | **95.24% (60/63)** | **94.79% (91/96)** | **2.27 s** | **16.3** |
-| **CompuseAgent (`deepseek-v4p1-flash`, raw, `reasoning_effort=none`)** | Windows (40) | **80.00% (32/40)** | 70.83% (17/24) | 93.75% (15/16) | **1.68 s** | **13.0** |
-| CompuseAgent (`deepseek-v4p1-flash`, raw, default reasoning) | Windows (40) | 72.50% (29/40) | 58.33% (14/24) | 93.75% (15/16) | 2.52 s | 283.0 |
-| CompuseAgent (`deepseek-v4p1-flash`, cyan grid overlay) | Windows (40) | 17.50% (7/40) | 16.67% (4/24) | 18.75% (3/16) | 10.25 s | 762.7 |
-
-*Empirical takeaway ported directly into Rust (`compuse-windows`, `compuse-openai`, `compuse-agent`): clean un-gridded screenshots + `reasoning_effort: "none"` on Fireworks improved grounding accuracy by up to +17.5 pts, cut median latency 9×, and cut output tokens 21×–78×. Fireworks now automatically dual-routes UIA text steps to `deepseek-v4p1-flash` and visual/screenshot steps to `qwen4-max`.*
+| Platform | Hits / rows | Accuracy |
+| --- | ---: | ---: |
+| Android | 205 / 211 | 97.16% |
+| iOS | 232 / 238 | 97.48% |
+| macOS | 147 / 147 | 100.00% |
+| Web | 501 / 517 | 96.91% |
+| Windows | 150 / 159 | 94.34% |
+| All | 1,235 / 1,272 | 97.09% |
 
 #### Official `ScreenSpot-Pro` 4K Professional Windows Apps (`likaixin/ScreenSpot-Pro`)
 
-Measured live via `python scripts/screenspot_eval.py --dataset screenspot-pro --source windows --limit 48` (3 balanced samples across all 16 pro Windows apps: AutoCAD, Blender, EViews, FL Studio, Illustrator, Inventor, Origin, Photoshop, PowerPoint, Premiere, Quartus, SolidWorks, Stata, Unreal Engine, Vivado, Windows Common):
+[Measured with Fireworks `qwen4-max`](docs/research/screenspot-pro-tiling.md), no reasoning, and a 2560 px Stage-1 cap:
 
-| System / Configuration | Split | Overall | Icon | Text | Median Latency |
-| --- | --- | --- | --- | --- | --- |
-| **CompuseAgent (`qwen4-max`, 2-stage `zoom_raw` 0.28 crop)** | **16 Pro Windows Apps (48)** | **81.25% (39/48)** | **68.42% (13/19)** | **89.66% (26/29)** | **5.31 s** |
-| CompuseAgent (`qwen4-max`, single-shot `raw`) | 16 Pro Windows Apps (48) | 75.00% (36/48) | 68.42% (13/19) | 79.31% (23/29) | 2.47 s |
+| Mode | Rows | Overall | Icon | Text | Median latency |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `zoom_raw` (0.26 crop) | 48 | 81.25% | 63.16% | 93.10% | 3.82 s |
+| `tiles-local` | 48 | 89.58% | 78.95% | 96.55% | 9.40 s |
+| `zoom_raw` (0.26 crop) | 100 | 83.00% | 67.44% | 94.74% | 4.46 s |
+| `tiles-local` | 100 | 86.00% | 72.09% | 96.49% | 9.24 s |
+
+The 100-row split includes the original 48 and showed no net gain on the 52 added rows. Tiling remains evaluator-only; it does not change the Rust grounder.
+
+Those are historical runs before the chooser began honoring explicit rejections. The [remeasurement](docs/experiments/windows-12h-log.md#track-1--explicit-chooser-rejection) matched the 48-row accuracy and measured 84.00% overall and 65.12% icon on the 100-row development split.
 
 #### Official Microsoft `WindowsAgentArena` (WAA) BYOA Adapter
 - Drop-in WAA agent at `benchmarks/waa/compuse_agent.py` (`CompuseWaaAgent` implementing WAA's `reset()` and `predict(instruction, obs) -> (response, pyautogui_actions)` interface with pruned UIA accessibility tree, password-field redaction, clean screenshots, `reasoning_effort="none"`, and stuck-frame reflection).
-- **Local 2-Pass Muscle-Memory Eval (`python scripts/waa_runner.py --suite perf/waa-smoke.json --passes 2`, Background Ghost mode):**
-  - **Pass 1 (cold):** `100.0%` committed (3/3), `2.67` mean planner calls, `6,950 ms` mean wall, `$0.00268` total estimated cost.
-  - **Pass 2 (warm DPAPI muscle memory):** `100.0%` committed (3/3), **`0.00` planner calls**, **`151.9 ms` mean wall (45.8× faster)**, **`0` tokens**, **`$0.00000`**.
-- **11-task eval (Fireworks `deepseek-v4p1-flash`):** Pass 1 `100.0%` (11/11), Pass 2 `100.0%` (11/11) with `0 ms` and `0` tokens across all 10 committed tasks and `safety_password` refused locally.
-- **Live Hybrid Vision (`compuse see`):** `23.5 ms` in-memory Win32 capture (`768×411` PNG), `318` input tokens, zero files written to disk.
+- **Local Windows smoke** ([run output](benchmarks/waa/windows-smoke-fireworks-final.json)): 3/3 committed on both passes; 6 planner calls and 1,626.4 ms mean wall time cold, zero calls and 180.3 ms warm.
+- **Expanded Windows desktop suite** ([run output](benchmarks/waa/windows-apps-qwen4-max-final.json)): 5/5 committed on both passes across Notepad, Calculator, File Explorer, and Chrome; 13 planner calls and 2,691.6 ms mean wall time cold, zero calls and 592.5 ms warm. These are local suites, not the official WindowsAgentArena benchmark.
+- **Simulated `compuse eval`, live Fireworks** ([run output](benchmarks/waa/compuse-eval-fireworks-final.json)): 11/11 passed on each pass. The warm pass made three planner calls, all on the password-refusal case, which is not recorded as a recipe. The harness simulates apps and does not measure real desktop task success.
 
 The repository contains the typed contract foundation, its canonical Protobuf v1 result representation, the v1 `drop_files` request contract, the platform-neutral agent engine ([ADR 0009](docs/adr/0009-agent-engine.md)), desktop backends for Windows (UI Automation, [ADR 0010](docs/adr/0010-windows-backend.md)) and macOS (Accessibility API, [ADR 0017](docs/adr/0017-macos-backend.md)), a browser backend (Chrome DevTools Protocol, [ADR 0016](docs/adr/0016-browser-backend.md)), planners for Claude ([ADR 0011](docs/adr/0011-anthropic-planner.md)) and any OpenAI-compatible model including Fireworks ([ADR 0013](docs/adr/0013-open-model-planner.md)), an evaluation harness ([ADR 0014](docs/adr/0014-evaluation-harness.md)), and the `compuse` CLI ([ADR 0015](docs/adr/0015-command-line-tool.md)).
 

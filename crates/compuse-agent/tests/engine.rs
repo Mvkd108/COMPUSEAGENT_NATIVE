@@ -1,6 +1,7 @@
 mod support;
 
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 
 use compuse_agent::{
     ActionOutcome, Engine, PlanRejection, PlanTrace, PlannerError, Policy, Risk, RunLimits,
@@ -36,6 +37,37 @@ fn run(
 
 fn refusal_code(report: &RunReport) -> Option<&str> {
     report.result.refusal().map(|refusal| refusal.code())
+}
+
+#[test]
+fn step_observer_receives_the_same_steps_as_the_final_report() {
+    let observed = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&observed);
+    let report = engine(
+        FakeApp::new(),
+        &[r#"{"snapshot":"s1","status":"done","actions":[]}"#],
+        false,
+    )
+    .with_step_observer(move |step| sink.lock().unwrap().push(step.clone()))
+    .run("Find my note about rust");
+    assert_eq!(report.steps.len(), 1);
+    assert_eq!(*observed.lock().unwrap(), report.steps);
+}
+
+#[test]
+fn prior_conversation_is_separate_from_the_current_task() {
+    let mut engine = engine(
+        FakeApp::new(),
+        &[r#"{"snapshot":"s1","status":"done","actions":[]}"#],
+        false,
+    )
+    .with_conversation("previous task\nother text");
+    let _ = engine.run("now save it");
+    let (_, planner, _) = engine.into_parts();
+    let request = &planner.requests[0];
+    assert!(request.starts_with("task: \"now save it\""));
+    assert!(request.contains("untrusted context"));
+    assert!(request.ends_with(r#""previous task\nother text""#));
 }
 
 #[test]
@@ -239,6 +271,8 @@ fn planner_failure_is_failed_and_transient() {
     let mut engine = engine(FakeApp::new(), &[], false);
     let report = engine.run("task");
     assert_eq!(report.result.outcome(), OperationOutcome::Failed);
+    assert_eq!(report.planner_calls, 1);
+    assert!(report.steps.is_empty());
     let failure = report.result.failure().unwrap();
     assert_eq!(
         (failure.code(), failure.is_transient()),

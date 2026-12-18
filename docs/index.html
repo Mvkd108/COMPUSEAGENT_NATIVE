@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Compuse — Native Windows Computer-Use Companion</title>
-  <meta name="description" content="Open-source, Windows-native, 11 MB Rust alternative to OpenAI Skydive. 94.97% ScreenSpot-v2 Windows, 81.25% ScreenSpot-Pro 4K, 151.9 ms local muscle memory, 13 providers." />
+  <meta name="description" content="Open-source Windows desktop agent in Rust. 97.09% on the full ScreenSpot-v2 split, local recipe replay, and a Windows voice companion." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -456,7 +456,7 @@
       </div>
       <h1>The Windows-native Skydive you actually own.</h1>
       <p class="hero-sub">
-        Concurrent voice &amp; screen perception, 94.97% ScreenSpot-v2 grounding, 151.9 ms local muscle memory, and 13 providers &mdash; including your existing Claude, ChatGPT, Gemini, or local Ollama setup.
+        Concurrent voice &amp; screen perception, 97.09% grounding on all 1,272 ScreenSpot-v2 test rows, and local recipe replay with zero planner calls on the warm Windows smoke run.
       </p>
 
       <div class="install-shell">
@@ -491,7 +491,7 @@
         <div class="panel-mock">
           <div class="panel-top">
             <span id="panel-status">Compuse Companion &bull; Ready (Ctrl+Alt+Space)</span>
-            <span class="lat" id="panel-lat">151.9 ms</span>
+            <span class="lat" id="panel-lat">Demo</span>
           </div>
           <div class="panel-feed" id="panel-feed"></div>
           <div class="panel-bar">
@@ -508,60 +508,29 @@
       <div class="sec-head">
         <div class="sec-kicker">Measured Public Receipts</div>
         <h2>Real benchmarks, not cherry-picked clips.</h2>
-        <p class="sec-desc">Every number below was measured live against official HuggingFace test splits &mdash; zero synthetic shortcuts.</p>
+        <p class="sec-desc">Grounding scores come from public ScreenSpot test data. Desktop replay was measured separately on a Windows VM.</p>
       </div>
 
       <div class="bench-grid">
         <div class="card">
-          <h3>ScreenSpot-v2 &mdash; Windows Desktop</h3>
-          <div class="sub">HongxinLi/ScreenSpot_v2 &middot; Full Windows split (159/159)</div>
-
-          <div class="bar-row">
-            <div class="bar-meta"><span class="name us">Compuse (qwen4-max, raw)</span><span class="val us">94.97%</span></div>
-            <div class="track"><div class="fill us" style="width:94.97%"></div></div>
-          </div>
-          <div class="bar-row">
-            <div class="bar-meta"><span class="name us">Compuse Tiny (inkling-2-mini, 40)</span><span class="val us">92.50%</span></div>
-            <div class="track"><div class="fill us" style="width:92.5%"></div></div>
-          </div>
-          <div class="bar-row">
-            <div class="bar-meta"><span class="name">UI-TARS-72B (published Desktop)</span><span class="val">89.5%</span></div>
-            <div class="track"><div class="fill" style="width:89.5%"></div></div>
-          </div>
-          <div class="bar-row">
-            <div class="bar-meta"><span class="name">Claude 3.5 Computer Use</span><span class="val">83.0%</span></div>
-            <div class="track"><div class="fill" style="width:83%"></div></div>
-          </div>
-          <div class="bar-row">
-            <div class="bar-meta"><span class="name">OmniParser + GPT-4o</span><span class="val">78.0%</span></div>
-            <div class="track"><div class="fill" style="width:78%"></div></div>
-          </div>
+          <h3>ScreenSpot-v2 &mdash; Full Test Split</h3>
+          <div class="sub">Fireworks qwen4-max, raw, reasoning_effort=none</div>
+          <p><strong>97.09% overall (1,235/1,272)</strong></p>
+          <p>Android: 97.16% (205/211) &middot; iOS: 97.48% (232/238)</p>
+          <p>macOS: 100.00% (147/147) &middot; Web: 96.91% (501/517)</p>
+          <p>Windows: 94.34% (150/159)</p>
         </div>
-
         <div class="card">
-          <h3>ScreenSpot-Pro &mdash; 4K Pro Windows Apps</h3>
-          <div class="sub">likaixin/ScreenSpot-Pro &middot; 16 Pro Apps (AutoCAD, Blender, Photoshop, Premiere)</div>
-
-          <div class="bar-row">
-            <div class="bar-meta"><span class="name us">Compuse (2-stage zoom_raw 0.28)</span><span class="val us">81.25%</span></div>
-            <div class="track"><div class="fill us" style="width:81.25%"></div></div>
-          </div>
-          <div class="bar-row">
-            <div class="bar-meta"><span class="name us">Compuse (single-shot raw)</span><span class="val us">75.00%</span></div>
-            <div class="track"><div class="fill us" style="width:75%"></div></div>
-          </div>
-          <div class="bar-row">
-            <div class="bar-meta"><span class="name us">Compuse Tiny (inkling-2-mini zoom)</span><span class="val us">56.25%</span></div>
-            <div class="track"><div class="fill us" style="width:56.25%"></div></div>
-          </div>
-          <div class="bar-row">
-            <div class="bar-meta"><span class="name">Qwen2.5-VL-72B (published)</span><span class="val">43.6%</span></div>
-            <div class="track"><div class="fill" style="width:43.6%"></div></div>
-          </div>
-          <div class="bar-row">
-            <div class="bar-meta"><span class="name">UI-TARS-72B (published)</span><span class="val">38.1%</span></div>
-            <div class="track"><div class="fill" style="width:38.1%"></div></div>
-          </div>
+          <h3>ScreenSpot-Pro &mdash; 4K Windows Apps</h3>
+          <div class="sub">Fireworks qwen4-max &middot; evaluator-only tiles-local</div>
+          <p><strong>48 rows:</strong> 89.58% overall, 78.95% icon, 96.55% text.</p>
+          <p><strong>100 rows:</strong> 86.00% overall, 72.09% icon, 96.49% text.</p>
+          <p>The 100-row split includes the original 48. No net gain on the 52 added rows; tiling is not enabled in the Rust product.</p>
+          <p>Historical runs. After honoring explicit chooser rejections, the 48-row accuracy was unchanged and the 100-row rerun measured 84.00% overall and 65.12% icon.</p>
+        </div>
+        <div class="card">
+          <h3>Windows Desktop Replay</h3>
+          <p>Five local tasks across Notepad, Calculator, File Explorer, and Chrome committed on both passes: 13 planner calls cold, zero warm. Warm mean wall time was 592.5 ms. This was not the official WindowsAgentArena suite.</p>
         </div>
       </div>
     </section>
@@ -574,14 +543,14 @@
 
       <div class="bento">
         <div class="bento-card">
-          <div class="bento-num">0<span> ms</span></div>
+          <div class="bento-num">Voice</div>
           <h3>Concurrent Voice &amp; Screen Perception</h3>
-          <p>Captures the active window + 64-bit perceptual dHash while you speak. Offline Windows TTS speaks back with instant barge-in interruption.</p>
+          <p>Offline recognition and Windows TTS are the default. Opt in to one OpenAI Realtime turn with <code>compuse voice --live</code>; protocol tests passed, but live audio has not been verified.</p>
         </div>
         <div class="bento-card">
-          <div class="bento-num">151.9<span> ms</span></div>
+          <div class="bento-num">180.3<span> ms</span></div>
           <h3>DPAPI Muscle Memory</h3>
-          <p>Verified runs compile into encrypted parameterized recipes. Repeat tasks replay in 151.9 ms (45.8&times; faster), 0 tokens, and $0.00.</p>
+          <p>Mean wall time on the warm three-task Windows smoke run: 3/3 committed, zero planner calls, and zero model tokens.</p>
         </div>
         <div class="bento-card">
           <div class="bento-num">13<span> brains</span></div>
@@ -602,6 +571,14 @@
           <div class="bento-num">2nd<span> brain</span></div>
           <h3>Switchboard, Commitments &amp; Job Watches</h3>
           <p>Tracks Claude Code &amp; Codex sessions, delegates commitments with <code>do:1</code>, exposes <code>compuse mcp serve</code>, and watches builds with <code>watch:</code>.</p>
+        </div>
+        <div class="bento-card">
+          <h3>Companion Panel &amp; Voice Orb</h3>
+          <p>Run steps stream into the panel feed. Follow-ups include up to three completed turns. Drag the orb to reposition it; the position is saved in the DPAPI-backed configuration.</p>
+        </div>
+        <div class="bento-card">
+          <h3>Windows x64 ZIP &amp; MSI</h3>
+          <p>Both packages were built and checked locally against SHA256SUMS. The install script verifies the ZIP before extraction and offers a verification-only mode.</p>
         </div>
       </div>
     </section>
@@ -628,8 +605,8 @@
               <td>CompuseAgent Native (v1.0)</td>
               <td class="yes">Native Win11 Today</td>
               <td>11 MB Rust (~13 MB RAM)</td>
-              <td class="yes">94.97% SS-v2 &middot; 81.25% SS-Pro</td>
-              <td class="yes">$0.00 (151.9 ms)</td>
+              <td class="yes">97.09% full SS-v2 &middot; 89.58% SS-Pro (48-row tiled eval)</td>
+              <td class="yes">0 planner calls (warm smoke run)</td>
             </tr>
             <tr>
               <td>OpenAI Skydive</td>
@@ -682,7 +659,7 @@
       },
       {
         status: "Warm DPAPI Muscle Memory \u2022 Ghost Background Mode",
-        lat: "151.9 ms",
+        lat: "180.3 ms smoke avg.",
         orb: "done",
         lines: [
           ["You", "", "notepad.exe: draft standup"],

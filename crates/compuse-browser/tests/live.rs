@@ -1,6 +1,7 @@
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use compuse_agent::{
@@ -21,13 +22,14 @@ const PAGE: &str = r#"<!doctype html><html><head><title>Notes</title></head><bod
 struct Browser {
     child: Child,
     endpoint: String,
-    _profile: PathBuf,
+    profile: PathBuf,
 }
 
 impl Drop for Browser {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.profile);
     }
 }
 
@@ -46,14 +48,19 @@ fn chrome_path() -> Option<PathBuf> {
 }
 
 fn launch() -> Browser {
+    static NEXT_PROFILE: AtomicU64 = AtomicU64::new(0);
     let chrome = chrome_path().expect("set COMPUSE_CHROME to a Chrome or Chromium binary");
-    let port = TcpListener::bind("127.0.0.1:0")
+    let epoch = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let profile =
-        std::env::temp_dir().join(format!("compuse-chrome-{}-{port}", std::process::id()));
+        .as_nanos();
+    let id = NEXT_PROFILE.fetch_add(1, Ordering::Relaxed);
+    let profile = std::env::temp_dir().join(format!(
+        "compuse-chrome-{}-{epoch}-{id}",
+        std::process::id()
+    ));
+    std::fs::create_dir(&profile).unwrap();
+    let log = profile.join("chrome.stderr");
     let child = Command::new(chrome)
         .args([
             "--headless=new",
@@ -61,26 +68,100 @@ fn launch() -> Browser {
             "--disable-gpu",
             "--no-first-run",
         ])
-        .arg(format!("--remote-debugging-port={port}"))
+        .arg("--remote-debugging-port=0")
         .arg(format!("--user-data-dir={}", profile.display()))
         .arg("about:blank")
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(std::fs::File::create(&log).unwrap())
         .spawn()
         .unwrap();
-    let endpoint = format!("http://127.0.0.1:{port}");
+    let mut browser = Browser {
+        child,
+        endpoint: String::new(),
+        profile,
+    };
+    let active_port = browser.profile.join("DevToolsActivePort");
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(1)))
+        .proxy(None)
+        .build()
+        .into();
     let deadline = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < deadline {
-        if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
-            break;
+    let mut last_discovery = None;
+    loop {
+        if let Some(status) = browser.child.try_wait().unwrap() {
+            panic!(
+                "Chrome exited before CDP was ready ({status}): {}",
+                chrome_stderr(&log)
+            );
         }
+        if let Ok(contents) = std::fs::read_to_string(&active_port)
+            && let Some(port) = contents
+                .lines()
+                .next()
+                .and_then(|line| line.parse::<u16>().ok())
+                .filter(|port| *port != 0)
+        {
+            let endpoint = format!("http://127.0.0.1:{port}");
+            match page_target_ready(&agent, &endpoint) {
+                Ok(true) => {
+                    browser.endpoint = endpoint;
+                    return browser;
+                }
+                result => last_discovery = Some(result),
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Chrome did not publish a ready CDP page before the startup deadline (discovery: {last_discovery:?}): {}",
+            chrome_stderr(&log)
+        );
         std::thread::sleep(Duration::from_millis(100));
     }
-    std::thread::sleep(Duration::from_millis(300));
-    Browser {
-        child,
-        endpoint,
-        _profile: profile,
+}
+
+fn chrome_stderr(log: &std::path::Path) -> String {
+    std::fs::read_to_string(log).unwrap_or_else(|error| error.to_string())
+}
+
+fn page_target_ready(agent: &ureq::Agent, endpoint: &str) -> Result<bool, String> {
+    let body = agent
+        .get(format!("{endpoint}/json/list"))
+        .call()
+        .map_err(|err| err.to_string())?
+        .body_mut()
+        .read_to_string()
+        .map_err(|err| err.to_string())?;
+    let targets: serde_json::Value = serde_json::from_str(&body).map_err(|err| err.to_string())?;
+    Ok(targets
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|target| target["type"] == "page")
+        .and_then(|target| target["webSocketDebuggerUrl"].as_str())
+        .is_some_and(|url| !url.is_empty()))
+}
+
+#[test]
+fn cdp_readiness_requires_a_page_websocket_not_just_a_listener() {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(2)))
+        .proxy(None)
+        .build()
+        .into();
+    for (response, ready) in [
+        ("[]", false),
+        (r#"[{"type":"page"}]"#, false),
+        (
+            r#"[{"type":"page","webSocketDebuggerUrl":"ws://127.0.0.1/devtools/page/1"}]"#,
+            true,
+        ),
+    ] {
+        let port = serve(vec![("/json/list", response.to_owned())]);
+        assert_eq!(
+            page_target_ready(&agent, &format!("http://127.0.0.1:{port}")).unwrap(),
+            ready
+        );
     }
 }
 
