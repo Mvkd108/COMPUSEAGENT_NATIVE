@@ -105,7 +105,7 @@ impl PanelMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Auto => "Auto",
+            Self::Auto => "Dynamic",
             Self::Ghost => "Ghost",
             Self::Takeover => "Takeover",
             Self::Point => "Point",
@@ -115,11 +115,11 @@ impl PanelMode {
     pub fn description(self) -> &'static str {
         match self {
             Self::Auto => {
-                "Auto: Ghost for background apps, Takeover for active window, Vision for ? queries."
+                "Dynamic: Adapts mid-conversation — say \"take over\", \"drag ...\", \"in the background\", \"show me where\", or ask about your screen."
             }
             Self::Ghost => "Ghost: Acts in background without taking your mouse or stealing focus.",
             Self::Takeover => {
-                "Takeover: Uses mouse & keyboard on your active window; yields instantly if you move your mouse."
+                "Takeover: Uses mouse, drag & keyboard on your active window; yields instantly if you move your mouse."
             }
             Self::Point => "Point: Highlights the matching UI element on screen without clicking.",
         }
@@ -357,7 +357,7 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
             Default::default(),
             w!("EDIT"),
             w!(
-                "Welcome to Compuse — Native AI Companion.\r\n\r\nModes (click a pill below):\r\n• Auto: smartly picks Ghost, Takeover, or Vision\r\n• Ghost: works in background — never takes your mouse\r\n• Takeover: controls mouse/keyboard (yields if you move mouse)\r\n• Point: highlights UI elements without clicking\r\n\r\nAI Brains (click Setup / AI or type below):\r\n• Paste any API key (Fireworks, OpenAI, Claude, Gemini, Groq...)\r\n• $0 Subscriptions: provider: claude-cli | codex-cli | gemini-cli\r\n• 100% Private Local (<2GB): provider: local-tiny\r\n\r\n"
+                "Welcome to Compuse — Native AI Companion.\r\n\r\nModes (click a pill below):\r\n• Dynamic: adapts as you talk (\"take over\", \"drag\", \"in the background\", \"show me where\")\r\n• Ghost: works in background — never takes your mouse\r\n• Takeover: controls mouse/drag/keyboard (yields if you move mouse)\r\n• Point: highlights UI elements without clicking\r\n\r\nAI Brains (click Setup / AI or type below):\r\n• Paste any API key (Fireworks, OpenAI, Claude, Gemini, Groq...)\r\n• $0 Subscriptions: provider: claude-cli | codex-cli | gemini-cli\r\n• 100% Private Local (<2GB): provider: local-tiny\r\n\r\n"
             ),
             WS_CHILD
                 | WS_VISIBLE
@@ -387,7 +387,7 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
     let btn_mode_auto = create_button(
         hwnd,
         hinstance.into(),
-        "Auto",
+        "Dynamic",
         [MARGIN, mode_y, btn_w, btn_h],
         ID_MODE_AUTO,
     );

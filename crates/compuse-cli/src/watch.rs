@@ -745,6 +745,22 @@ fn dispatch_panel_input(
         return;
     }
     panel.append_line("You", trimmed);
+    let lower_cmd = trimmed.to_lowercase();
+    if matches!(
+        lower_cmd.as_str(),
+        "stop" | "cancel" | "hands off" | "never mind" | "nevermind" | "i'll take it"
+    ) {
+        if let Some(run) = active_run.as_ref()
+            && !run.worker.is_finished()
+            && !run.stop.swap(true, Ordering::AcqRel)
+        {
+            panel.set_run(None);
+            panel.append_line("Compuse", "Yielded control — stopping active run.");
+        } else {
+            panel.append_line("Compuse", "No active run to stop.");
+        }
+        return;
+    }
     if trimmed.eq_ignore_ascii_case("setup") || trimmed.eq_ignore_ascii_case("key") {
         panel.append_line(
             "Setup",

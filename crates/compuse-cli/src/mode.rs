@@ -26,13 +26,13 @@ pub fn select_mode(
 ) -> Result<ExecutionMode, String> {
     if let Some(raw) = explicit {
         return match raw.trim().to_lowercase().as_str() {
-            "auto" => Ok(auto_select(input, target_is_foreground)),
+            "auto" | "dynamic" => Ok(auto_select(input, target_is_foreground)),
             "background" | "ghost" => Ok(ExecutionMode::Background),
-            "foreground" | "interactive" => Ok(ExecutionMode::Foreground),
+            "foreground" | "interactive" | "takeover" => Ok(ExecutionMode::Foreground),
             "vision" | "see" | "find" => Ok(ExecutionMode::Vision),
             "point" | "guide" => Ok(ExecutionMode::Point),
             other => Err(format!(
-                "unknown --mode {other}; choose auto, background, foreground, vision, or point"
+                "unknown --mode {other}; choose dynamic, auto, background, foreground, vision, or point"
             )),
         };
     }
@@ -41,11 +41,13 @@ pub fn select_mode(
 
 fn auto_select(input: &str, target_is_foreground: Option<bool>) -> ExecutionMode {
     let lower = input.trim().to_lowercase();
-    if lower.starts_with("point:")
-        || lower.starts_with("point to ")
-        || lower.starts_with("highlight ")
-        || lower.starts_with("where is the ")
-    {
+    if is_takeover_intent(&lower) {
+        return ExecutionMode::Foreground;
+    }
+    if is_ghost_intent(&lower) {
+        return ExecutionMode::Background;
+    }
+    if is_point_intent(&lower) {
         return ExecutionMode::Point;
     }
     if lower.starts_with('?')
@@ -61,6 +63,48 @@ fn auto_select(input: &str, target_is_foreground: Option<bool>) -> ExecutionMode
     ExecutionMode::Foreground
 }
 
+fn is_takeover_intent(lower: &str) -> bool {
+    const TAKEOVER_PHRASES: [&str; 12] = [
+        "take over",
+        "takeover",
+        "take control",
+        "you drive",
+        "control my mouse",
+        "use my mouse",
+        "with my cursor",
+        "with my mouse",
+        "drag ",
+        "grab the mouse",
+        "do it for me",
+        "handle it on screen",
+    ];
+    TAKEOVER_PHRASES.iter().any(|phrase| lower.contains(phrase))
+}
+
+fn is_ghost_intent(lower: &str) -> bool {
+    const GHOST_PHRASES: [&str; 9] = [
+        "in the background",
+        "behind the scenes",
+        "without taking my mouse",
+        "don't touch my mouse",
+        "dont touch my mouse",
+        "keep my mouse",
+        "hands off my mouse",
+        "ghost mode",
+        "silently ",
+    ];
+    GHOST_PHRASES.iter().any(|phrase| lower.contains(phrase))
+}
+
+fn is_point_intent(lower: &str) -> bool {
+    lower.starts_with("point:")
+        || lower.starts_with("point to ")
+        || lower.starts_with("point at ")
+        || lower.starts_with("highlight ")
+        || lower.starts_with("where is ")
+        || lower.contains("show me where")
+}
+
 fn is_visual_media_intent(lower: &str) -> bool {
     let visual_verbs = [
         "what anime",
@@ -71,7 +115,11 @@ fn is_visual_media_intent(lower: &str) -> bool {
         "what episode",
         "which episode",
         "what is on my screen",
+        "what's on my screen",
+        "whats on my screen",
         "what is on screen",
+        "look at my screen",
+        "read this screen",
         "identify this scene",
         "what movie is this",
         "what show is this",
@@ -90,7 +138,11 @@ mod tests {
             Ok(ExecutionMode::Vision)
         );
         assert_eq!(
-            select_mode(None, "point to the save button", Some(true)),
+            select_mode(None, "what's on my screen right now", Some(true)),
+            Ok(ExecutionMode::Vision)
+        );
+        assert_eq!(
+            select_mode(None, "show me where the export button is", Some(true)),
             Ok(ExecutionMode::Point)
         );
         assert_eq!(
@@ -100,6 +152,22 @@ mod tests {
         assert_eq!(
             select_mode(None, "type hello world", Some(true)),
             Ok(ExecutionMode::Foreground)
+        );
+        assert_eq!(
+            select_mode(
+                Some("dynamic"),
+                "take over and fill out the form",
+                Some(false)
+            ),
+            Ok(ExecutionMode::Foreground)
+        );
+        assert_eq!(
+            select_mode(
+                Some("dynamic"),
+                "don't touch my mouse, save the file in notepad",
+                Some(true)
+            ),
+            Ok(ExecutionMode::Background)
         );
         assert_eq!(
             select_mode(Some("ghost"), "type hello world", Some(true)),
