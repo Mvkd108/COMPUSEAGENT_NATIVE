@@ -27,7 +27,9 @@ use compuse_agent::{
     Backend, ConfirmationRequest, Confirmer, Engine, ObservationBudget, Policy, RecipeBook,
     RunLimits, Snapshot, SnapshotId,
 };
-use compuse_eval::{OraclePlanner, SuiteReport, Task, run_suite_with_memory, suite};
+use compuse_eval::{
+    OraclePlanner, SuiteReport, Task, run_suite_with_memory, run_suite_with_options, suite,
+};
 
 const USAGE: &str = "compuse: computer-use agent
 
@@ -211,12 +213,13 @@ fn eval(arguments: &Arguments) -> Result<(), String> {
             )
         } else {
             let choice = providers::choose(arguments)?;
-            run_suite_with_memory(
+            run_suite_with_options(
                 &choice.label,
                 &tasks,
                 &mut |_: &Task| choice.planner(),
                 limits,
                 &mut book,
+                choice.compact_shortlist,
             )
         };
         if passes > 1 || arguments.value("memory").is_some() {

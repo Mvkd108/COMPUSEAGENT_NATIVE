@@ -50,7 +50,12 @@ impl ProviderChoice {
 }
 
 pub fn choose(arguments: &Arguments) -> Result<ProviderChoice, String> {
-    let default_provider = if environment("ANTHROPIC_API_KEY").is_some()
+    let saved_config = crate::config::load_config();
+    let default_provider = if let Some(saved) = saved_config.default_provider.as_deref()
+        && PROVIDERS.contains(&saved)
+    {
+        saved
+    } else if environment("ANTHROPIC_API_KEY").is_some()
         || environment("ANTHROPIC_AUTH_TOKEN").is_some()
     {
         "anthropic"
@@ -72,7 +77,13 @@ pub fn choose(arguments: &Arguments) -> Result<ProviderChoice, String> {
         "anthropic"
     };
     let selected_provider = arguments.value("provider").unwrap_or(default_provider);
-    let explicit_model = arguments.value("model").map(str::to_owned);
+    let explicit_model = arguments.value("model").map(str::to_owned).or_else(|| {
+        if arguments.value("provider").is_none() {
+            saved_config.default_model.clone()
+        } else {
+            None
+        }
+    });
     let primary = build_one(
         selected_provider,
         explicit_model.clone(),
@@ -292,8 +303,11 @@ fn build_one(
             })
         }
         "local-tiny" => {
-            let model = model.unwrap_or_else(|| "qwen3:0.6b".to_owned());
+            let model = model.unwrap_or_else(|| "qwen3:1.7b".to_owned());
             let mut config = OpenAiCompatibleConfig::ollama(model);
+            config.output = compuse_openai::OutputMode::JsonSchema;
+            config.reasoning_effort = Some("none".to_owned());
+            config.max_tokens = 512;
             if let Some(url) = base_url {
                 config.base_url = url;
             }

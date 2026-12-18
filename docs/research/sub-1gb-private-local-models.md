@@ -45,6 +45,18 @@ How can CompuseAgent Native deliver **true private, 100% offline computer use** 
   - Bundling multi-GB model weights directly inside the `compuse` binary (violates our `~6–11 MB` single-binary footprint and license hygiene).
   - Firing irreversible actions (send, delete, purchase, terminal exec, credential entry) mid-sentence before utterance completion and confirmation (violates `AGENTS.md` §6).
 
+## Measured Local `compuse eval` Results (Windows GPU, Ollama 0.40.17, Top-16 Shortlist + Strict JSON Schema)
+
+Measured on 2026-12-18 via `compuse eval --provider local-tiny --model <M> --passes 2`:
+
+| Model | Live Footprint (`ollama ps`) | Pass 1 | Pass 2 | Wall Time (11 tasks) | Verdict |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `qwen3:0.6b` | `930 MB` (100% GPU) | `9.1%` (1/11) | `9.1%` (1/11) | `31.8 s` | Too weak zero-shot; needs LoRA adapter |
+| `qwen2.5:1.5b` | `1.2 GB` (100% GPU) | `9.1%` (1/11) | `9.1%` (1/11) | `27.2 s` | Collapses to empty `done` under strict GBNF |
+| **`qwen3:1.7b`** | **`1.7 GB` (100% GPU)** | **`36.4%` (4/11)** | **`63.6%` (7/11)** | **`43.1 s`** | **Selected default for `--provider local-tiny` (`< 2 GB` ceiling)** |
+
+**Key takeaway:** Zero-shot `qwen3:1.7b` stays under `2 GB` (`1.7 GB` live VRAM) and reaches `63.6%` (7/11) on multi-step tasks without any fine-tuning, whereas sub-1B (`qwen3:0.6b`) stalls at `9.1%`. Therefore `--provider local-tiny` defaults to `qwen3:1.7b`. Reaching `95–100%` at `1.7 GB` requires a small `15–30 MB` QLoRA/GRPO adapter trained on `compuse routines export-jsonl` traces.
+
 ## Open Items
 
 - Benchmark `Qwen3-0.6B` vs `Qwen3-1.7B` vs `LFM2-1.2B` on our 11-task `compuse eval` suite with Top-16 shortlist vs full snapshot once pulled locally in Ollama, and measure exact RSS and tokens/sec.

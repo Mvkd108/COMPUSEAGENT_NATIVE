@@ -14,8 +14,9 @@ use windows::Win32::Graphics::Dwm::{
 use windows::Win32::Graphics::Gdi::{
     CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, CreatePen, CreateSolidBrush,
     DEFAULT_CHARSET, DEFAULT_PITCH, DT_CENTER, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW,
-    FF_SWISS, FW_NORMAL, FW_SEMIBOLD, FillRect, HBRUSH, HDC, HGDIOBJ, OUT_DEFAULT_PRECIS, PS_SOLID,
-    RoundRect, SelectObject, SetBkColor, SetBkMode, SetTextColor, TRANSPARENT,
+    FF_SWISS, FW_NORMAL, FW_SEMIBOLD, FillRect, HBRUSH, HDC, HGDIOBJ, InvalidateRect,
+    OUT_DEFAULT_PRECIS, PS_SOLID, RoundRect, SelectObject, SetBkColor, SetBkMode, SetTextColor,
+    TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{SetFocus, VK_ESCAPE, VK_RETURN};
@@ -33,7 +34,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{PCWSTR, w};
 
 const PANEL_WIDTH: i32 = 468;
-const PANEL_HEIGHT: i32 = 572;
+const PANEL_HEIGHT: i32 = 612;
 const MARGIN: i32 = 14;
 
 const WM_PANEL_TOGGLE: u32 = WM_APP + 10;
@@ -53,6 +54,10 @@ const ID_BTN_SEE: usize = 2003;
 const ID_BTN_COMMITMENTS: usize = 2004;
 const ID_BTN_KEY: usize = 2005;
 const ID_BTN_STOP: usize = 2006;
+const ID_MODE_AUTO: usize = 2010;
+const ID_MODE_GHOST: usize = 2011;
+const ID_MODE_TAKEOVER: usize = 2012;
+const ID_MODE_POINT: usize = 2013;
 
 const COLOR_BG: COLORREF = COLORREF(0x001C_1512);
 const COLOR_SURFACE: COLORREF = COLORREF(0x0029_1F1B);
@@ -79,6 +84,57 @@ struct DrawItemStruct {
     item_data: usize,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PanelMode {
+    #[default]
+    Auto,
+    Ghost,
+    Takeover,
+    Point,
+}
+
+impl PanelMode {
+    pub fn as_cli_mode(self) -> Option<&'static str> {
+        match self {
+            Self::Auto => None,
+            Self::Ghost => Some("background"),
+            Self::Takeover => Some("foreground"),
+            Self::Point => Some("point"),
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Auto",
+            Self::Ghost => "Ghost",
+            Self::Takeover => "Takeover",
+            Self::Point => "Point",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Auto => {
+                "Auto: Ghost for background apps, Takeover for active window, Vision for ? queries."
+            }
+            Self::Ghost => "Ghost: Acts in background without taking your mouse or stealing focus.",
+            Self::Takeover => {
+                "Takeover: Uses mouse & keyboard on your active window; yields instantly if you move your mouse."
+            }
+            Self::Point => "Point: Highlights the matching UI element on screen without clicking.",
+        }
+    }
+
+    fn button_id(self) -> usize {
+        match self {
+            Self::Auto => ID_MODE_AUTO,
+            Self::Ghost => ID_MODE_GHOST,
+            Self::Takeover => ID_MODE_TAKEOVER,
+            Self::Point => ID_MODE_POINT,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PanelEvent {
     Submit(String),
@@ -87,6 +143,7 @@ pub enum PanelEvent {
     Commitments,
     ConfigureKey,
     StopRun(usize),
+    SetMode(PanelMode),
 }
 
 struct PanelState {
@@ -95,6 +152,8 @@ struct PanelState {
     transcript: HWND,
     stop: HWND,
     run_id: usize,
+    mode: PanelMode,
+    mode_buttons: [HWND; 4],
     input: HWND,
     orig_input_proc: WNDPROC,
     brush_bg: HBRUSH,
@@ -298,7 +357,7 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
             Default::default(),
             w!("EDIT"),
             w!(
-                "Welcome to Compuse (Windows BYOK Companion).\r\nType a task, ? visual question, commitments, or do:1 below.\r\n\r\n"
+                "Welcome to Compuse — Native AI Companion.\r\n\r\nModes (click a pill below):\r\n• Auto: smartly picks Ghost, Takeover, or Vision\r\n• Ghost: works in background — never takes your mouse\r\n• Takeover: controls mouse/keyboard (yields if you move mouse)\r\n• Point: highlights UI elements without clicking\r\n\r\nAI Brains (click Setup / AI or type below):\r\n• Paste any API key (Fireworks, OpenAI, Claude, Gemini, Groq...)\r\n• $0 Subscriptions: provider: claude-cli | codex-cli | gemini-cli\r\n• 100% Private Local (<2GB): provider: local-tiny\r\n\r\n"
             ),
             WS_CHILD
                 | WS_VISIBLE
@@ -322,9 +381,39 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
         ID_BTN_STOP,
     );
 
-    let btn_y = 430;
+    let mode_y = 428;
     let btn_h = 30;
     let btn_w = (inner_w - 18) / 4;
+    let btn_mode_auto = create_button(
+        hwnd,
+        hinstance.into(),
+        "Auto",
+        [MARGIN, mode_y, btn_w, btn_h],
+        ID_MODE_AUTO,
+    );
+    let btn_mode_ghost = create_button(
+        hwnd,
+        hinstance.into(),
+        "Ghost",
+        [MARGIN + btn_w + 6, mode_y, btn_w, btn_h],
+        ID_MODE_GHOST,
+    );
+    let btn_mode_takeover = create_button(
+        hwnd,
+        hinstance.into(),
+        "Takeover",
+        [MARGIN + (btn_w + 6) * 2, mode_y, btn_w, btn_h],
+        ID_MODE_TAKEOVER,
+    );
+    let btn_mode_point = create_button(
+        hwnd,
+        hinstance.into(),
+        "Point",
+        [MARGIN + (btn_w + 6) * 3, mode_y, btn_w, btn_h],
+        ID_MODE_POINT,
+    );
+
+    let btn_y = 466;
     let btn_voice = create_button(
         hwnd,
         hinstance.into(),
@@ -349,12 +438,12 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
     let btn_key = create_button(
         hwnd,
         hinstance.into(),
-        "API Key",
+        "Setup / AI",
         [MARGIN + (btn_w + 6) * 3, btn_y, btn_w, btn_h],
         ID_BTN_KEY,
     );
 
-    let input_y = 472;
+    let input_y = 508;
     let send_w = 78;
     let input = unsafe {
         CreateWindowExW(
@@ -380,8 +469,25 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
         ID_BTN_SEND,
     );
 
-    let (Ok(status_label), Ok(transcript), Ok(input), Some(stop)) =
-        (status_label, transcript, input, stop)
+    let (
+        Ok(status_label),
+        Ok(transcript),
+        Ok(input),
+        Some(stop),
+        Some(m_auto),
+        Some(m_ghost),
+        Some(m_takeover),
+        Some(m_point),
+    ) = (
+        status_label,
+        transcript,
+        input,
+        stop,
+        btn_mode_auto,
+        btn_mode_ghost,
+        btn_mode_takeover,
+        btn_mode_point,
+    )
     else {
         unsafe {
             let _ = DestroyWindow(hwnd);
@@ -399,9 +505,19 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
     unsafe {
         let _ = ShowWindow(stop, SW_HIDE);
     }
-    for ctrl in [btn_voice, btn_see, btn_comm, btn_key, btn_send]
-        .into_iter()
-        .flatten()
+    for ctrl in [
+        Some(m_auto),
+        Some(m_ghost),
+        Some(m_takeover),
+        Some(m_point),
+        btn_voice,
+        btn_see,
+        btn_comm,
+        btn_key,
+        btn_send,
+    ]
+    .into_iter()
+    .flatten()
     {
         apply_font(ctrl, font_bold);
     }
@@ -424,6 +540,8 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
         transcript,
         stop,
         run_id: 0,
+        mode: PanelMode::Auto,
+        mode_buttons: [m_auto, m_ghost, m_takeover, m_point],
         input,
         orig_input_proc,
         brush_bg,
@@ -490,8 +608,9 @@ fn create_button(
     .ok()
 }
 
-fn draw_fluent_button(item: &DrawItemStruct) {
-    let is_accent = item.ctl_id as usize == ID_BTN_SEND;
+fn draw_fluent_button(item: &DrawItemStruct, active_mode: PanelMode) {
+    let ctl = item.ctl_id as usize;
+    let is_accent = ctl == ID_BTN_SEND || ctl == active_mode.button_id();
     let pressed = (item.item_state & ODS_SELECTED) != 0;
     let fill_color = match (is_accent, pressed) {
         (true, true) => COLOR_ACCENT_PRESSED,
@@ -683,7 +802,8 @@ unsafe extern "system" fn panel_window_proc(
         WM_DRAWITEM => {
             let raw = lparam.0 as *const DrawItemStruct;
             if let Some(item) = unsafe { raw.as_ref() } {
-                draw_fluent_button(item);
+                let active_mode = unsafe { ptr.as_ref() }.map_or(PanelMode::Auto, |s| s.mode);
+                draw_fluent_button(item, active_mode);
                 return LRESULT(1);
             }
             LRESULT(0)
@@ -769,7 +889,7 @@ unsafe extern "system" fn panel_window_proc(
         }
         WM_COMMAND => {
             let cmd = wparam.0 & 0xffff;
-            if let Some(state) = unsafe { ptr.as_ref() } {
+            if let Some(state) = unsafe { ptr.as_mut() } {
                 match cmd {
                     ID_BTN_SEND => submit_input(state),
                     ID_BTN_VOICE => {
@@ -786,6 +906,21 @@ unsafe extern "system" fn panel_window_proc(
                     }
                     ID_BTN_STOP if state.run_id != 0 => {
                         let _ = state.events.send(PanelEvent::StopRun(state.run_id));
+                    }
+                    ID_MODE_AUTO | ID_MODE_GHOST | ID_MODE_TAKEOVER | ID_MODE_POINT => {
+                        let next = match cmd {
+                            ID_MODE_GHOST => PanelMode::Ghost,
+                            ID_MODE_TAKEOVER => PanelMode::Takeover,
+                            ID_MODE_POINT => PanelMode::Point,
+                            _ => PanelMode::Auto,
+                        };
+                        state.mode = next;
+                        for btn in state.mode_buttons {
+                            unsafe {
+                                let _ = InvalidateRect(Some(btn), None, false);
+                            }
+                        }
+                        let _ = state.events.send(PanelEvent::SetMode(next));
                     }
                     _ => {}
                 }

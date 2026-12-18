@@ -80,7 +80,7 @@ pub fn run_suite<F: PlannerFactory>(
     factory: &mut F,
     limits: RunLimits,
 ) -> SuiteReport {
-    evaluate(planner, tasks, factory, limits, None)
+    evaluate(planner, tasks, factory, limits, None, None)
 }
 
 pub fn run_suite_with_memory<F: PlannerFactory>(
@@ -90,7 +90,25 @@ pub fn run_suite_with_memory<F: PlannerFactory>(
     limits: RunLimits,
     memory: &mut RecipeBook,
 ) -> SuiteReport {
-    evaluate(planner, tasks, factory, limits, Some(memory))
+    evaluate(planner, tasks, factory, limits, Some(memory), None)
+}
+
+pub fn run_suite_with_options<F: PlannerFactory>(
+    planner: &str,
+    tasks: &[Task],
+    factory: &mut F,
+    limits: RunLimits,
+    memory: &mut RecipeBook,
+    compact_shortlist: Option<usize>,
+) -> SuiteReport {
+    evaluate(
+        planner,
+        tasks,
+        factory,
+        limits,
+        Some(memory),
+        compact_shortlist,
+    )
 }
 
 fn evaluate<F: PlannerFactory>(
@@ -99,6 +117,7 @@ fn evaluate<F: PlannerFactory>(
     factory: &mut F,
     limits: RunLimits,
     mut memory: Option<&mut RecipeBook>,
+    compact_shortlist: Option<usize>,
 ) -> SuiteReport {
     let reports: Vec<TaskReport> = tasks
         .iter()
@@ -117,6 +136,9 @@ fn evaluate<F: PlannerFactory>(
             );
             if let Some(book) = memory.as_deref_mut() {
                 engine = engine.with_memory(std::mem::take(book));
+            }
+            if let Some(limit) = compact_shortlist {
+                engine = engine.with_compact_shortlist(limit);
             }
             let clock = Instant::now();
             let report = engine.run(task.instruction);

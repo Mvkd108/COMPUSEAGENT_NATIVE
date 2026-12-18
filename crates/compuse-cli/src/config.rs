@@ -140,6 +140,14 @@ pub fn save_detected_key(raw_key: &str) -> Result<&'static str, String> {
     Ok(provider)
 }
 
+#[cfg(windows)]
+pub fn save_default_provider(provider: &str, model: Option<&str>) -> Result<(), String> {
+    let mut cfg = read_config()?;
+    cfg.default_provider = Some(provider.to_owned());
+    cfg.default_model = model.map(str::to_owned);
+    save_config(&cfg)
+}
+
 fn env_for_provider(provider: &str) -> Result<&'static str, String> {
     match provider.to_lowercase().as_str() {
         "fireworks" => Ok("FIREWORKS_API_KEY"),

@@ -735,6 +735,7 @@ struct PanelRun {
 fn dispatch_panel_input(
     raw: &str,
     active_app: Option<String>,
+    selected_mode: compuse_windows::panel::PanelMode,
     panel: &Arc<compuse_windows::panel::CompanionPanel>,
     conversation: &Arc<Mutex<PanelConversation>>,
     active_run: &mut Option<PanelRun>,
@@ -745,9 +746,49 @@ fn dispatch_panel_input(
     }
     panel.append_line("You", trimmed);
     if trimmed.eq_ignore_ascii_case("setup") || trimmed.eq_ignore_ascii_case("key") {
+        panel.append_line(
+            "Setup",
+            "Options: paste any API key in the dialog, OR type `provider: claude-cli`, `provider: codex-cli`, `provider: gemini-cli` ($0 existing sub), or `provider: local-tiny` (<2GB private local).",
+        );
         prompt_and_save_api_key();
-        panel.append_line("Compuse", "Opened API key setup (DPAPI encrypted).");
         return;
+    }
+    if trimmed.eq_ignore_ascii_case("modes") || trimmed.eq_ignore_ascii_case("help") {
+        panel.append_line(
+            "Modes",
+            "Auto (smart) | Ghost (background, never takes mouse) | Takeover (mouse/keyboard, yields if you move mouse) | Point (highlight only).",
+        );
+        return;
+    }
+    if let Some(rest) = trimmed
+        .strip_prefix("provider:")
+        .or_else(|| trimmed.strip_prefix("brain:"))
+    {
+        let mut parts = rest.split_whitespace();
+        if let Some(provider) = parts.next() {
+            let normalized = provider.to_lowercase();
+            let model = parts.next();
+            if crate::providers::PROVIDERS.contains(&normalized.as_str()) {
+                match crate::config::save_default_provider(&normalized, model) {
+                    Ok(()) => {
+                        let label = model
+                            .map_or_else(|| normalized.clone(), |m| format!("{normalized} ({m})"));
+                        panel.append_line("Compuse", &format!("Active AI brain set to: {label}"));
+                        panel.set_status(&format!("{} · {label}", selected_mode.label()));
+                    }
+                    Err(error) => panel.append_line("Compuse", &format!("Could not save: {error}")),
+                }
+            } else {
+                panel.append_line(
+                    "Compuse",
+                    &format!(
+                        "Unknown provider `{normalized}`. Try: {}",
+                        crate::providers::PROVIDERS.join(", ")
+                    ),
+                );
+            }
+            return;
+        }
     }
     if trimmed.eq_ignore_ascii_case("commitments") || trimmed.eq_ignore_ascii_case("queue") {
         let summary = format_open_commitments_summary();
@@ -784,7 +825,7 @@ fn dispatch_panel_input(
         (None, Some(_)) => Some(true),
         (None, None) => None,
     };
-    let mode = crate::mode::select_mode(None, trimmed, target_is_fg)
+    let mode = crate::mode::select_mode(selected_mode.as_cli_mode(), trimmed, target_is_fg)
         .unwrap_or(crate::mode::ExecutionMode::Foreground);
     let target_app = explicit_app.or(active_app);
     let panel_bg = Arc::clone(panel);
@@ -1073,6 +1114,7 @@ pub fn run_tray_daemon() -> Result<(), String> {
     let panel = Arc::new(panel_raw);
     let conversation = Arc::new(Mutex::new(PanelConversation::default()));
     let mut active_run = None;
+    let mut selected_mode = compuse_windows::panel::PanelMode::Auto;
     let orb =
         compuse_windows::orb::VoiceOrb::start(crate::config::load_config().orb_position, true).ok();
     let stopped = Arc::new(AtomicBool::new(false));
@@ -1116,7 +1158,14 @@ pub fn run_tray_daemon() -> Result<(), String> {
             match event {
                 compuse_windows::panel::PanelEvent::Submit(text) => {
                     let target = foreground_non_compuse_app().or_else(|| last_active_app.clone());
-                    dispatch_panel_input(&text, target, &panel, &conversation, &mut active_run);
+                    dispatch_panel_input(
+                        &text,
+                        target,
+                        selected_mode,
+                        &panel,
+                        &conversation,
+                        &mut active_run,
+                    );
                 }
                 compuse_windows::panel::PanelEvent::Voice => {
                     panel.set_status("Listening...");
@@ -1128,6 +1177,7 @@ pub fn run_tray_daemon() -> Result<(), String> {
                     dispatch_panel_input(
                         "? describe what is on this screen",
                         target,
+                        compuse_windows::panel::PanelMode::Auto,
                         &panel,
                         &conversation,
                         &mut active_run,
@@ -1138,7 +1188,16 @@ pub fn run_tray_daemon() -> Result<(), String> {
                     panel.append_line("Commitments", &summary);
                 }
                 compuse_windows::panel::PanelEvent::ConfigureKey => {
+                    panel.append_line(
+                        "Setup",
+                        "Paste any API key in the dialog, OR type `provider: claude-cli`, `provider: codex-cli`, `provider: gemini-cli` ($0 existing sub), or `provider: local-tiny` (<2GB private local).",
+                    );
                     prompt_and_save_api_key();
+                }
+                compuse_windows::panel::PanelEvent::SetMode(mode) => {
+                    selected_mode = mode;
+                    panel.set_status(&format!("Mode: {}", mode.label()));
+                    panel.append_line("Mode", mode.description());
                 }
                 compuse_windows::panel::PanelEvent::StopRun(id) => {
                     if let Some(run) = active_run.as_ref().filter(|run| run.id == id)
