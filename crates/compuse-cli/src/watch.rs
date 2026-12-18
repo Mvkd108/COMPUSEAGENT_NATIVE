@@ -156,14 +156,42 @@ fn start(delay: u64, _app: Option<&str>, out: Sender<Observation>) -> Result<Sto
     Ok(Box::new(move || watcher.stop()))
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+fn start(delay: u64, app: Option<&str>, out: Sender<Observation>) -> Result<Stopper, String> {
+    let target = if let Some(query) = app {
+        let target = compuse_linux::LinuxWindowTarget::from_query(query)
+            .map_err(|error| error.to_string())?;
+        eprintln!(
+            "Matched {} (pid {}): {}",
+            target.image_name(),
+            target.process_id(),
+            printable(target.title())
+        );
+        target
+    } else {
+        eprintln!("Focus the window to watch; picking it in {delay} s.");
+        std::thread::sleep(Duration::from_secs(delay));
+        compuse_linux::LinuxWindowTarget::foreground().map_err(|error| error.to_string())?
+    };
+    let consent = consent_for(target.image_name())?;
+    let watcher = compuse_linux::WindowWatcher::start(
+        target,
+        consent,
+        compuse_linux::WatchTiming::default(),
+        out,
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(Box::new(move || watcher.stop()))
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn start(delay: u64, _app: Option<&str>, out: Sender<Observation>) -> Result<Stopper, String> {
     let _ = (
         delay,
         out,
         consent_for as fn(&str) -> Result<Consent, String>,
     );
-    Err("watching needs Windows or macOS".to_owned())
+    Err("watching needs Windows, macOS, or Linux".to_owned())
 }
 
 fn utc_offset(arguments: &Arguments) -> Result<i32, String> {

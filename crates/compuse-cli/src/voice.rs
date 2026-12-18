@@ -208,7 +208,44 @@ pub fn run_voice(arguments: &Arguments) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub fn run_voice(arguments: &Arguments) -> Result<(), String> {
+    compuse_linux::audio::stop_speaking();
+    let seconds = arguments.number("seconds")?.unwrap_or(5).clamp(1, 15);
+    eprintln!("Listening for {seconds} s on Linux audio input...");
+    let wav = compuse_linux::audio::record_wav(seconds)
+        .map_err(|error| format!("microphone capture failed: {error}"))?;
+    let transcript = compuse_linux::audio::transcribe_wav_offline(&wav)?;
+    println!("Heard: {transcript}");
+    if arguments.value("dry-run").is_some() {
+        return Ok(());
+    }
+    compuse_linux::audio::speak_async(&format!("On it. {transcript}"));
+    let exe = std::env::current_exe()
+        .map_err(|error| format!("could not locate compuse binary: {error}"))?;
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("run");
+    if let Some(app_name) = arguments.value("app") {
+        cmd.args(["--app", app_name]);
+    } else {
+        let active = compuse_linux::desktop::active_window()
+            .ok_or_else(|| "no active Linux window found; pass --app <name>".to_owned())?;
+        cmd.args(["--delay", "0", "--app", &active.image_name]);
+    }
+    let status = cmd
+        .arg(&transcript)
+        .status()
+        .map_err(|error| format!("failed to dispatch spoken command: {error}"))?;
+    if !status.success() {
+        return Err(format!(
+            "spoken command exited with status {}",
+            status.code().unwrap_or(-1)
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn run_voice(_arguments: &Arguments) -> Result<(), String> {
-    Err("compuse voice is currently supported on Windows".to_owned())
+    Err("compuse voice is currently supported on Windows and Linux".to_owned())
 }

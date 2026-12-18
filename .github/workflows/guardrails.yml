@@ -32,4 +32,6 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb imagemagick && xvfb-run -a cargo test -p compuse-linux --test xvfb_live --locked
+      - if: runner.os == 'Linux'
         run: COMPUSE_CHROME="$(command -v google-chrome || command -v chromium)" cargo test -p compuse-browser --locked -- --ignored

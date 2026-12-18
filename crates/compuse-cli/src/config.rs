@@ -73,6 +73,13 @@ pub fn stored_key(env_name: &str) -> Option<String> {
     {
         return Some(value);
     }
+    #[cfg(target_os = "linux")]
+    if let Ok(Some(secret)) =
+        compuse_linux::keyring::lookup_secret(compuse_linux::keyring::DEFAULT_SERVICE, env_name)
+        && !secret.trim().is_empty()
+    {
+        return Some(secret);
+    }
     load_config()
         .keys
         .get(env_name)
@@ -208,6 +215,18 @@ fn set_key(arguments: &Arguments) -> Result<(), String> {
     };
     if key.is_empty() {
         return Err("key cannot be empty".to_owned());
+    }
+    #[cfg(target_os = "linux")]
+    if compuse_linux::keyring::is_available()
+        && compuse_linux::keyring::store_secret(
+            compuse_linux::keyring::DEFAULT_SERVICE,
+            env_name,
+            &key,
+        )
+        .is_ok()
+    {
+        println!("Saved {env_name} in Linux Secret Service keyring.");
+        return Ok(());
     }
     let mut config = read_config()?;
     config.keys.insert(env_name.to_owned(), key);

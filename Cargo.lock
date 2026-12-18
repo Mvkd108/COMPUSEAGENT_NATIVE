@@ -236,6 +236,7 @@ dependencies = [
  "compuse-contracts",
  "compuse-delegate",
  "compuse-eval",
+ "compuse-linux",
  "compuse-macos",
  "compuse-mcp",
  "compuse-observer",
@@ -281,6 +282,14 @@ dependencies = [
  "compuse-contracts",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "compuse-linux"
+version = "0.1.0"
+dependencies = [
+ "compuse-agent",
+ "compuse-observer",
 ]
 
 [[package]]

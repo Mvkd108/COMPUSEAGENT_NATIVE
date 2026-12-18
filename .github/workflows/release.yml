@@ -86,9 +86,32 @@ jobs:
             install.sh
           if-no-files-found: error
 
+  linux-x86_64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.97.0
+          targets: x86_64-unknown-linux-gnu
+      - name: Build release binary
+        run: cargo build --release -p compuse-cli --target x86_64-unknown-linux-gnu --locked
+      - name: Package Linux tarball
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp target/x86_64-unknown-linux-gnu/release/compuse dist/compuse
+          cp README.md scripts/install.sh dist/
+          tar -czf compuse-linux-x86_64.tar.gz -C dist compuse README.md install.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: compuse-linux-x86_64.tar.gz
+          if-no-files-found: error
+
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows-x86_64, macos-universal]
+    needs: [windows-x86_64, macos-universal, linux-x86_64]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -99,10 +122,14 @@ jobs:
         with:
           name: release-macos
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-linux
+          path: dist
       - name: Compute release checksums
         working-directory: dist
         run: |
-          sha256sum compuse-windows-x86_64.zip compuse-windows-x86_64.msi compuse-macos-universal.tar.gz install.sh > SHA256SUMS
+          sha256sum compuse-windows-x86_64.zip compuse-windows-x86_64.msi compuse-macos-universal.tar.gz compuse-linux-x86_64.tar.gz install.sh > SHA256SUMS
           cp SHA256SUMS SHA256SUMS.txt
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -112,6 +139,7 @@ jobs:
             dist/compuse-windows-x86_64.zip
             dist/compuse-windows-x86_64.msi
             dist/compuse-macos-universal.tar.gz
+            dist/compuse-linux-x86_64.tar.gz
             dist/install.sh
             dist/SHA256SUMS
             dist/SHA256SUMS.txt

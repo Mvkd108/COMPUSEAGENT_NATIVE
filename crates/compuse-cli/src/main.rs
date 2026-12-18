@@ -65,7 +65,7 @@ MEMORY:
   compuse tray
       Show the Windows tray or macOS menu-bar item and open the floating panel with Ctrl+Alt/Option+Space.
   compuse windows
-      List open desktop windows (Windows) with app image name, PID, and title.
+      List open desktop windows (Windows, Linux) with app image name, PID, and title.
   compuse tasks
       List the evaluation tasks.
   compuse sessions [--format json]
@@ -95,8 +95,8 @@ MEMORY:
       Expose compuse's local switchboard and companion memory as a stdio MCP server for Claude Code and Codex.
 
 BACKEND OPTIONS:
-  --backend windows|macos|browser   (default: the current desktop; browser on Linux)
-  windows, macos: --delay S   attach to the window or app in front after S seconds (default 3)
+  --backend windows|macos|linux|browser   (default: the current desktop)
+  windows, macos, linux: --delay S   attach to the window or app in front after S seconds (default 3)
   browser: --cdp URL          Chrome DevTools endpoint (default http://127.0.0.1:9222)
            --url URL          navigate the first page there before starting
 
@@ -281,10 +281,16 @@ fn print_suite(report: &SuiteReport) {
 }
 
 fn backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
-    match arguments
-        .value("backend")
-        .unwrap_or(if cfg!(windows) { "windows" } else { "browser" })
-    {
+    let default_backend = if cfg!(windows) {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "linux") {
+        "linux"
+    } else {
+        "browser"
+    };
+    match arguments.value("backend").unwrap_or(default_backend) {
         "browser" => {
             let endpoint = arguments.value("cdp").unwrap_or("http://127.0.0.1:9222");
             let mut browser = compuse_browser::BrowserBackend::connect(endpoint, Duration::from_secs(15))
@@ -296,8 +302,9 @@ fn backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
         }
         "windows" => focused_backend(arguments),
         "macos" => frontmost_mac_backend(arguments),
+        "linux" => focused_linux_backend(arguments),
         other => Err(format!(
-            "unknown backend {other}; choose windows, macos, or browser"
+            "unknown backend {other}; choose windows, macos, linux, or browser"
         )),
     }
 }
@@ -366,9 +373,33 @@ fn list_windows() -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn list_windows() -> Result<(), String> {
-    Err("compuse windows is currently supported on Windows".to_owned())
+    let windows = compuse_linux::desktop::list_windows();
+    if windows.is_empty() {
+        println!("No targetable desktop windows found.");
+        return Ok(());
+    }
+    for win in windows {
+        let suffix = if win.is_foreground {
+            " [foreground]"
+        } else {
+            ""
+        };
+        println!(
+            "{:<24} pid {:<6} {}{}",
+            win.image_name,
+            win.pid,
+            companion::printable(&win.title),
+            suffix
+        );
+    }
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn list_windows() -> Result<(), String> {
+    Err("compuse windows is currently supported on Windows and Linux".to_owned())
 }
 
 #[cfg(not(windows))]
@@ -391,6 +422,40 @@ fn frontmost_mac_backend(arguments: &Arguments) -> Result<Box<dyn Backend>, Stri
 #[cfg(not(target_os = "macos"))]
 fn frontmost_mac_backend(_: &Arguments) -> Result<Box<dyn Backend>, String> {
     Err("the macos backend needs macOS; use --backend browser, or `compuse eval`".to_owned())
+}
+
+#[cfg(target_os = "linux")]
+fn focused_linux_backend(arguments: &Arguments) -> Result<Box<dyn Backend>, String> {
+    let target = if arguments.value("delay").is_none()
+        && let Some(app) = arguments.values("app").first()
+        && let Ok(found) = compuse_linux::LinuxWindowTarget::from_query(app)
+    {
+        eprintln!(
+            "Matched open window {} (pid {}): {}",
+            found.image_name(),
+            found.process_id(),
+            companion::printable(found.title())
+        );
+        found
+    } else {
+        let delay = arguments.number("delay")?.unwrap_or(3);
+        eprintln!("Focus the target window; attaching in {delay} s.");
+        std::thread::sleep(Duration::from_secs(delay));
+        compuse_linux::LinuxWindowTarget::foreground().map_err(|error| error.to_string())?
+    };
+    eprintln!(
+        "Attached to {} (pid {}).",
+        target.image_name(),
+        target.process_id()
+    );
+    Ok(Box::new(
+        compuse_linux::LinuxBackend::attach(target).map_err(|error| error.to_string())?,
+    ))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn focused_linux_backend(_: &Arguments) -> Result<Box<dyn Backend>, String> {
+    Err("the linux backend needs Linux; use --backend browser, or `compuse eval`".to_owned())
 }
 
 fn snapshot(arguments: &Arguments) -> Result<(), String> {

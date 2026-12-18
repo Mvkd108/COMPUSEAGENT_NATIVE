@@ -34,5 +34,8 @@ tungstenite = { workspace = true, features = ["rustls-tls-webpki-roots"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 compuse-macos.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+compuse-linux.workspace = true
+
 [lints]
 workspace = true

@@ -8,6 +8,7 @@ pub enum ExecutionMode {
 
 #[cfg(windows)]
 impl ExecutionMode {
+    #[cfg(windows)]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Background => "background",

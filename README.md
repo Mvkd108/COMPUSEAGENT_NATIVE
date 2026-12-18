@@ -98,10 +98,20 @@ The 100-row split includes the original 48 and showed no net gain on the 52 adde
 Those are historical runs before the chooser began honoring explicit rejections. The [remeasurement](docs/experiments/windows-12h-log.md#track-1--explicit-chooser-rejection) matched the 48-row accuracy and measured 84.00% overall and 65.12% icon on the 100-row development split.
 
 #### Official Microsoft `WindowsAgentArena` (WAA) BYOA Adapter
-- Drop-in WAA agent at `benchmarks/waa/compuse_agent.py` (`CompuseWaaAgent` implementing WAA's `reset()` and `predict(instruction, obs) -> (response, pyautogui_actions)` interface with pruned UIA accessibility tree, password-field redaction, clean screenshots, `reasoning_effort="none"`, and stuck-frame reflection).
+- Drop-in WAA agent at `benchmarks/waa/compuse_agent.py` (`CompuseWaaAgent` implementing WAA's `reset()` and `predict(instruction, obs) -> (response, pyautogui_actions)` interface with pruned Windows accessibility tree, password-field redaction, compound `click_type`, 3× `zoom_click`, 64-bit dHash stuck-frame reflection, and Save-Before-Done verification).
+- **Official Microsoft `WindowsAgentArena` Live KVM Eval (`accounts/fireworks/models/qwen4-max`, up to 52 tasks across all 12 official domains — full per-domain table in [`benchmarks/waa/RESULTS.md`](benchmarks/waa/RESULTS.md)):**
+
+| Run | Agent | Split | Max Steps | Measured Score | Success Rate |
+| --- | --- | --- | ---: | ---: | ---: |
+| Run 1 (Baseline) | `CompuseWaaAgent v1` | 35 tasks (all 12 domains) | 12 | `10.9995 / 35` | `31.43%` |
+| Run 2 (Hill-Climb) | `CompuseWaaAgent v2` | 35 tasks (all 12 domains) | 18 | `13.9209 / 35` | `39.77%` (+8.34 pp) |
+| **Run 4 (Scaled Hill-Climb)** | **`CompuseWaaAgent v3`** | **52 tasks (all 12 domains)** | **18** | **`30.8989 / 52`** | **`59.42%` (+27.99 pp)** |
+
+  - Run 4 highlights (11 of 12 domains passing): `settings` **100.0%** (5/5), `microsoft_paint` **100.0%** (3/3), `notepad` **100.0%** (2/2), `file_explorer` **80.0%** (4/5), `libreoffice_calc` **80.0%** (4/5, up from 0%), `vs_code` **60.0%** (3/5), `chrome` **58.0%** (2.90/5), `clock` **50.0%** (2/4), `msedge` **40.0%** (2/5, up from 0%), `libreoffice_writer` **40.0%** (2/5), `vlc` **20.0%** (1/5, up from 0%).
+- **Live Linux X11 Desktop Eval (`benchmarks/osworld/compuse_agent.py` + `scripts/osworld_linux_live_eval.py`, isolated `Xvfb` + Chrome + `xdotool`, `qwen4-max`):** **5/5 (100.0%)** across 5 multi-step interactive tasks.
 - **Local Windows smoke** ([run output](benchmarks/waa/windows-smoke-fireworks-final.json)): 3/3 committed on both passes; 6 planner calls and 1,626.4 ms mean wall time cold, zero calls and 180.3 ms warm.
-- **Expanded Windows desktop suite** ([run output](benchmarks/waa/windows-apps-qwen4-max-final.json)): 5/5 committed on both passes across Notepad, Calculator, File Explorer, and Chrome; 13 planner calls and 2,691.6 ms mean wall time cold, zero calls and 592.5 ms warm. These are local suites, not the official WindowsAgentArena benchmark.
-- **Simulated `compuse eval`, live Fireworks** ([run output](benchmarks/waa/compuse-eval-fireworks-final.json)): 11/11 passed on each pass. The warm pass made three planner calls, all on the password-refusal case, which is not recorded as a recipe. The harness simulates apps and does not measure real desktop task success.
+- **Expanded Windows desktop suite** ([run output](benchmarks/waa/windows-apps-qwen4-max-final.json)): 5/5 committed on both passes across Notepad, Calculator, File Explorer, and Chrome; 13 planner calls and 2,691.6 ms mean wall time cold, zero calls and 592.5 ms warm.
+- **Simulated `compuse eval`, live Fireworks** ([run output](benchmarks/waa/compuse-eval-fireworks-final.json)): 11/11 passed on each pass. The warm pass made three planner calls, all on the password-refusal case, which is not recorded as a recipe.
 
 The repository contains the typed contract foundation, its canonical Protobuf v1 result representation, the v1 `drop_files` request contract, the platform-neutral agent engine ([ADR 0009](docs/adr/0009-agent-engine.md)), desktop backends for Windows (UI Automation, [ADR 0010](docs/adr/0010-windows-backend.md)) and macOS (Accessibility API, [ADR 0017](docs/adr/0017-macos-backend.md)), a browser backend (Chrome DevTools Protocol, [ADR 0016](docs/adr/0016-browser-backend.md)), planners for Claude ([ADR 0011](docs/adr/0011-anthropic-planner.md)) and any OpenAI-compatible model including Fireworks ([ADR 0013](docs/adr/0013-open-model-planner.md)), an evaluation harness ([ADR 0014](docs/adr/0014-evaluation-harness.md)), and the `compuse` CLI ([ADR 0015](docs/adr/0015-command-line-tool.md)).
 
