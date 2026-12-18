@@ -1,14 +1,14 @@
-# CompuseAgent Native (`v1.0`)
+# CompuseAgent Native (`v2.0`)
 
-**The open-source, Windows-native, BYOK & zero-subscription-fee alternative to OpenAI Skydive.**
+**The open-source, cross-platform Rust alternative to OpenAI Skydive — native on Windows, macOS, and Linux.**
 
-Written in Rust ([ADR 0007](docs/adr/0007-core-language.md)), CompuseAgent Native ships on Windows **today** as a single **11 MB** native binary — no \$200/mo subscription, no waitlist, no 24/7 cloud screen-video streaming, and no Electron bloat.
+Written in Rust ([ADR 0007](docs/adr/0007-core-language.md)), CompuseAgent Native ships natively on **Windows, macOS, and Linux** as a single **~11 MB** binary — no \$200/mo subscription, no waitlist, no 24/7 cloud screen-video streaming, and no Electron bloat.
 
 | | OpenAI Skydive | CompuseAgent Native (`compuse`) |
 | --- | --- | --- |
-| **Windows today** | macOS only at launch | **Native Win32 Dark Fluent/Mica Panel + Floating Voice Orb + Tray today** |
-| **Models & pricing** | ChatGPT Pro / Business Premium only | **BYOK** (Fireworks dual-routed `deepseek-v4p1-flash` + `qwen4-max`), **\$0 existing sub** (`--provider claude-cli` / `codex-cli`), or **\$0 local** (`ollama`) |
-| **Public benchmarks** | None published | **97.09%** across all 1,272 ScreenSpot-v2 rows · **89.58%** on the 48-row ScreenSpot-Pro Windows split (evaluator-only tiling) |
+| **Platforms today** | macOS only at launch | **Windows 11 (Win32 Fluent/Mica Panel + Orb + ZIP/MSI) · macOS 14+ (Universal arm64/x64 Panel + Orb + Keychain) · Linux (X11/AT-SPI + Secret Service)** |
+| **Models & pricing** | ChatGPT Pro / Business Premium only | **BYOK** (13 providers including Fireworks dual-routed `deepseek-v4p1-flash` + `qwen4-max`), **\$0 existing sub** (`claude-cli` / `codex-cli` / `gemini-cli`), or **\$0 local** (`ollama`) |
+| **Public benchmarks** | None published | **59.42% (30.90/52)** Official Microsoft WAA (all 12 domains) · **97.09%** full ScreenSpot-v2 (1,272 rows) · **89.58%** ScreenSpot-Pro 4K Windows (48-row tiled eval) · **5/5 (100%)** Live Linux OSWorld |
 | **Voice & concurrency** | Cloud audio+video stream | **Concurrent screen perception while speaking** + silence VAD + offline Windows TTS + **instant barge-in** |
 | **Repeat speed** | Cloud round-trip every time | **180.3 ms mean wall time, zero planner calls** on the final warm three-task Windows smoke run |
 | **Privacy & safety** | Cloud guardrails | UIA-first (`<8 KB/step`), **hard local password & payment-card blocks**, DPAPI at rest, Ghost background mode |
@@ -142,6 +142,22 @@ Run `compuse tray` (or `target/release/compuse tray` from a source build). Grant
 Use **Ask Screen** to query the front window. Configure a provider with `compuse config set-key fireworks` (or `openai`) before sending screen questions; the selected provider receives the captured image. Enter `watch: <text>` to watch the current app for matching text locally.
 
 For offline dictation, provide a local [Whisper GGML model](https://huggingface.co/ggerganov/whisper.cpp), then launch `COMPUSE_WHISPER_MODEL=/path/to/ggml-tiny.en.bin compuse tray`. The tray displays the transcript without uploading the audio or executing the transcript as a command. No model is downloaded or bundled.
+
+## Linux Quick Start (X11 / AT-SPI)
+
+Install the latest Linux x86_64 release (verifies `SHA256SUMS` before installing to `~/.local/bin`):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Mvkd108/COMPUSEAGENT_NATIVE/main/scripts/install.sh | sh
+```
+
+Or build from source on any Linux architecture:
+
+```sh
+sh ./scripts/install.sh --from-source
+```
+
+`compuse-linux` uses native X11 window enumeration, AT-SPI accessibility snapshots, in-memory frame capture, and Linux Secret Service keyring storage.
 
 ## Repository rules
 

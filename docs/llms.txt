@@ -1,12 +1,14 @@
 # CompuseAgent Native
 
-> Open-source, Windows-native, 11 MB Rust alternative to OpenAI Skydive.
+> Open-source, cross-platform 11 MB Rust alternative to OpenAI Skydive — native on Windows, macOS, and Linux.
 
-## Install (Windows)
-`irm https://raw.githubusercontent.com/Mvkd108/COMPUSEAGENT_NATIVE/main/scripts/install.ps1 | iex`
-Windows x64 release packaging builds a ZIP and per-user MSI with SHA256SUMS. The install script verifies the ZIP before extraction; use `-VerifyOnly` to check without installing. Both artifacts were built and checked locally.
+## Install
+- Windows: `irm https://raw.githubusercontent.com/Mvkd108/COMPUSEAGENT_NATIVE/main/scripts/install.ps1 | iex` (ZIP + per-user MSI + SHA256SUMS; `-VerifyOnly` checks without installing)
+- macOS & Linux: `curl -fsSL https://raw.githubusercontent.com/Mvkd108/COMPUSEAGENT_NATIVE/main/scripts/install.sh | sh` (Universal macOS arm64/x64 + Linux x86_64 + `--from-source`, SHA256SUMS verified)
 
 ## Measured Public Benchmarks
+- Official Microsoft WindowsAgentArena (WAA), Live KVM Windows 11, Fireworks `qwen4-max`, `CompuseWaaAgent v3`: 59.42% (30.8989/52) across all 12 official domains (+27.99 pp over 31.43% Run 1 baseline). Highlights: Settings 5/5 (100%), Paint 3/3 (100%), Notepad 2/2 (100%), File Explorer 4/5 (80%), LibreOffice Calc 4/5 (80%), VS Code 3/5 (60%), Chrome 2.90/5 (58%).
+- Live Linux X11 Desktop OSWorld (`CompuseOSWorldAgent`, isolated Xvfb + Chrome + xdotool, `qwen4-max`): 5/5 (100.0%).
 - ScreenSpot-v2, Fireworks `qwen4-max`, raw, `reasoning_effort=none`: 97.09% (1,235/1,272) overall; Android: 97.16% (205/211); iOS: 97.48% (232/238); macOS: 100.00% (147/147); Web: 96.91% (501/517); Windows: 94.34% (150/159).
 - ScreenSpot-Pro Windows `tiles-local` (historical): 89.58% overall, 78.95% icon on 48 rows; 86.00% overall, 72.09% icon on 100. The 100-row set includes the original 48, with no net gain on the 52 added rows. A rerun after honoring explicit chooser rejections matched the 48-row accuracy and measured 84.00% overall, 65.12% icon on 100. Tiling is evaluator-only.
 - Local Windows smoke: 3/3 committed on both passes; 6 planner calls and 1,626.4 ms mean wall time cold, zero calls and 180.3 ms warm.

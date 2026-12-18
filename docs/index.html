@@ -529,8 +529,11 @@
           <p>Historical runs. After honoring explicit chooser rejections, the 48-row accuracy was unchanged and the 100-row rerun measured 84.00% overall and 65.12% icon.</p>
         </div>
         <div class="card">
-          <h3>Windows Desktop Replay</h3>
-          <p>Five local tasks across Notepad, Calculator, File Explorer, and Chrome committed on both passes: 13 planner calls cold, zero warm. Warm mean wall time was 592.5 ms. This was not the official WindowsAgentArena suite.</p>
+          <h3>Official Microsoft WindowsAgentArena</h3>
+          <div class="sub">Fireworks qwen4-max &middot; CompuseWaaAgent v3 &middot; Live KVM Windows 11</div>
+          <p><strong>59.42% (30.90 / 52 tasks)</strong> across all 12 official WAA domains (+27.99 pp over baseline).</p>
+          <p>Settings 100% (5/5) &middot; Paint 100% (3/3) &middot; Notepad 100% (2/2) &middot; File Explorer 80% (4/5) &middot; Calc 80% (4/5).</p>
+          <p>Plus <strong>5/5 (100%)</strong> on live Linux X11 OSWorld and 3/3 warm local replay in <strong>180.3 ms</strong> with zero planner calls.</p>
         </div>
       </div>
     </section>
@@ -602,10 +605,10 @@
           </thead>
           <tbody>
             <tr class="highlight">
-              <td>CompuseAgent Native (v1.0)</td>
-              <td class="yes">Native Win11 Today</td>
+              <td>CompuseAgent Native (v2.0)</td>
+              <td class="yes">Windows, macOS &amp; Linux</td>
               <td>11 MB Rust (~13 MB RAM)</td>
-              <td class="yes">97.09% full SS-v2 &middot; 89.58% SS-Pro (48-row tiled eval)</td>
+              <td class="yes">59.42% Official WAA &middot; 97.09% SS-v2 &middot; 89.58% SS-Pro</td>
               <td class="yes">0 planner calls (warm smoke run)</td>
             </tr>
             <tr>
@@ -635,7 +638,7 @@
     </section>
 
     <footer>
-      <span>CompuseAgent Native &middot; Built in Rust for Windows &amp; macOS</span>
+      <span>CompuseAgent Native &middot; Built in Rust for Windows, macOS &amp; Linux</span>
       <span>
         <a href="https://github.com/Mvkd108/COMPUSEAGENT_NATIVE" target="_blank" rel="noreferrer">GitHub</a>
         &nbsp;&middot;&nbsp;

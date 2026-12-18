@@ -61,7 +61,17 @@ if ($FromSource) {
         }
         Write-Host "Downloading $BaseUrl/$Asset..."
         Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/$Asset" -OutFile $TempZip
-        $Digest = (Get-FileHash -LiteralPath $TempZip -Algorithm SHA256).Hash
+        $Hasher = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $Stream = [System.IO.File]::OpenRead($TempZip)
+            try {
+                $Digest = ([BitConverter]::ToString($Hasher.ComputeHash($Stream)) -replace "-", "")
+            } finally {
+                $Stream.Dispose()
+            }
+        } finally {
+            $Hasher.Dispose()
+        }
         if ($Digest -ne $Entries[0]) {
             throw "SHA256 mismatch for $Asset"
         }

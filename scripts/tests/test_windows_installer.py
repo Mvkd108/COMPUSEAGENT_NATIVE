@@ -91,9 +91,15 @@ try {
     exit 1
 }
 """
+            command = [POWERSHELL, "-NoProfile", "-NonInteractive"]
+            if os.name == "nt":
+                command.extend(["-ExecutionPolicy", "Bypass"])
+            command.extend([
+                "-EncodedCommand",
+                base64.b64encode(script.encode("utf-16-le")).decode("ascii"),
+            ])
             result = subprocess.run(
-                [POWERSHELL, "-NoProfile", "-NonInteractive", "-EncodedCommand",
-                 base64.b64encode(script.encode("utf-16-le")).decode("ascii")],
+                command,
                 env={**os.environ, "COMPUSE_INSTALL_FIXTURE": str(path),
                      "COMPUSE_INSTALL_SCRIPT": str(INSTALLER)},
                 capture_output=True,
