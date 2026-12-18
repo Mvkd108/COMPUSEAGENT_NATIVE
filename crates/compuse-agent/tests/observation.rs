@@ -64,6 +64,25 @@ fn elements_without_automation_ids_or_with_duplicate_names_are_kept() {
 }
 
 #[test]
+fn unnamed_read_only_text_with_a_value_is_observed() {
+    let mut display = element(1, "", &[]);
+    display.value = Some("12".to_owned());
+    let mut sensitive = element(2, "", &[]);
+    sensitive.value = Some("withheld".to_owned());
+    sensitive.is_password = true;
+    let mut blank = element(3, "", &[]);
+    blank.value = Some(" ".to_owned());
+    let raw = RawSnapshot {
+        application: "calculator".to_owned(),
+        elements: vec![display, sensitive, blank],
+    };
+    let snapshot = Snapshot::build(SnapshotId(1), raw, ObservationBudget::default());
+    assert_eq!(snapshot.dropped(), 2);
+    assert_eq!(snapshot.elements().len(), 1);
+    assert!(snapshot.render().contains("e1 text value=\"12\""));
+}
+
+#[test]
 fn budget_drops_labels_before_interactive_elements() {
     let mut elements = Vec::new();
     for id in 0..6 {

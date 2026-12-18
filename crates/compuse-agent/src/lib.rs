@@ -4,6 +4,7 @@ mod escalate;
 mod keys;
 mod memory;
 mod observation;
+pub mod perception;
 mod plan;
 mod policy;
 mod reflex;
@@ -24,8 +25,8 @@ pub use keys::{Key, KeyChord, KeyChordError, Modifiers};
 pub use memory::{Recipe, RecipeBook, RecipeStep, StoredAction, TargetSignature, normalize_task};
 pub use observation::{Element, ElementRef, ObservationBudget, Snapshot, SnapshotId};
 pub use plan::{
-    Command, Direction, PlanRejection, PlanStatus, ValidatedAction, ValidatedPlan, parse_plan,
-    site_of,
+    Command, Direction, PlanRejection, PlanStatus, ValidatedAction, ValidatedPlan,
+    is_credential_field, is_payment_card_field, parse_plan, site_of,
 };
 pub use policy::{Policy, Risk, derive_risk};
 pub use reflex::match_reflex;

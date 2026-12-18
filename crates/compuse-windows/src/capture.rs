@@ -3,6 +3,8 @@
 use std::ffi::c_void;
 use std::io;
 
+pub use compuse_agent::perception::CropMapping;
+use compuse_agent::perception::perceptual_dhash;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC,
@@ -28,30 +30,7 @@ pub struct CapturedFrame {
 }
 
 pub fn perceptual_dhash_rgb(rgb: &[u8], width: u32, height: u32) -> u64 {
-    let w = width as usize;
-    let h = height as usize;
-    if w == 0 || h == 0 || rgb.len() < w * h * 3 {
-        return 0;
-    }
-    let mut lum = [[0u16; 9]; 8];
-    for (gy, row) in lum.iter_mut().enumerate() {
-        let sy = (gy * h) / 8;
-        for (gx, cell) in row.iter_mut().enumerate() {
-            let sx = (gx * w) / 9;
-            let idx = (sy * w + sx) * 3;
-            let r = u16::from(rgb[idx]);
-            let g = u16::from(rgb[idx + 1]);
-            let b = u16::from(rgb[idx + 2]);
-            *cell = (r * 77 + g * 150 + b * 29) >> 8;
-        }
-    }
-    let mut bits = 0u64;
-    for row in &lum {
-        for gx in 0..8 {
-            bits = (bits << 1) | u64::from(row[gx] > row[gx + 1]);
-        }
-    }
-    bits
+    perceptual_dhash::<3>(rgb, width as usize, height as usize)
 }
 
 pub fn hamming_distance(a: u64, b: u64) -> u32 {
@@ -61,54 +40,6 @@ pub fn hamming_distance(a: u64, b: u64) -> u32 {
 impl CapturedFrame {
     pub fn to_data_url(&self) -> String {
         format!("data:image/png;base64,{}", encode_base64(&self.png_bytes))
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CropMapping {
-    pub x0: u32,
-    pub y0: u32,
-    pub crop_w: u32,
-    pub crop_h: u32,
-    pub src_w: u32,
-    pub src_h: u32,
-}
-
-impl CropMapping {
-    pub fn compute(src_w: u32, src_h: u32, cx_norm: u16, cy_norm: u16, crop_frac: f32) -> Self {
-        let frac = crop_frac.clamp(0.15, 0.85);
-        let crop_w = ((src_w as f32 * frac).round() as u32).clamp(64.min(src_w), src_w);
-        let crop_h = ((src_h as f32 * frac).round() as u32).clamp(64.min(src_h), src_h);
-        let cx = ((src_w as f32) * (f32::from(cx_norm.min(1000)) / 1000.0)).round() as u32;
-        let cy = ((src_h as f32) * (f32::from(cy_norm.min(1000)) / 1000.0)).round() as u32;
-        let x0 = cx
-            .saturating_sub(crop_w / 2)
-            .min(src_w.saturating_sub(crop_w));
-        let y0 = cy
-            .saturating_sub(crop_h / 2)
-            .min(src_h.saturating_sub(crop_h));
-        Self {
-            x0,
-            y0,
-            crop_w,
-            crop_h,
-            src_w,
-            src_h,
-        }
-    }
-
-    pub fn map_local_to_global(&self, rx_norm: u16, ry_norm: u16) -> (u16, u16) {
-        if self.src_w == 0 || self.src_h == 0 {
-            return (rx_norm.min(1000), ry_norm.min(1000));
-        }
-        let gx = (self.x0 as f64 + (f64::from(rx_norm.min(1000)) / 1000.0) * (self.crop_w as f64))
-            / (self.src_w as f64);
-        let gy = (self.y0 as f64 + (f64::from(ry_norm.min(1000)) / 1000.0) * (self.crop_h as f64))
-            / (self.src_h as f64);
-        (
-            (gx * 1000.0).round().clamp(0.0, 1000.0) as u16,
-            (gy * 1000.0).round().clamp(0.0, 1000.0) as u16,
-        )
     }
 }
 

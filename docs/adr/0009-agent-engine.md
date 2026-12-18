@@ -87,6 +87,8 @@ The run maps onto the four-outcome vocabulary:
 - `refused`: a plan failed validation twice in a row, the observed application is not allowed, a confirmation was declined, or the planner gave up.
 - `failed`: the backend or planner errored.
 
+For `switch_app`, observe the foreground executable immediately before dispatch and again after the new snapshot. Verify only if the foreground executable changed to the requested app and the new snapshot agrees. Do not treat the backend's activation return or a snapshot of a background target as evidence. A backend without foreground observation cannot verify a switch. Sample only for switch actions rather than adding foreground queries to every observation. See [Windows backend research](../research/windows-backend.md) and [macOS desktop research](../research/macos-desktop-parity.md).
+
 ### History and diagnostics
 
 - Each planner request carries the last 8 steps: action kind, ref, and outcome. The typed text is excluded.

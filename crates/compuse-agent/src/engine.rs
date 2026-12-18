@@ -37,13 +37,27 @@ pub enum PlannerError {
 
 pub trait Backend {
     fn snapshot(&mut self) -> Result<RawSnapshot, BackendError>;
+    fn foreground_application(&self) -> Option<String> {
+        None
+    }
+    fn begin_plan(&mut self) {}
     fn perform(
         &mut self,
         target: Option<&ElementHandle>,
         command: &Command,
     ) -> Result<(), BackendError>;
+    fn perform_confirmed(
+        &mut self,
+        target: Option<&ElementHandle>,
+        command: &Command,
+    ) -> Result<(), BackendError> {
+        self.perform(target, command)
+    }
     fn capture_png_data_url(&mut self) -> Option<String> {
         None
+    }
+    fn input_risk(&self, _command: &Command) -> Risk {
+        Risk::None
     }
 }
 
@@ -62,6 +76,14 @@ impl<B: Backend + ?Sized> Backend for Box<B> {
         (**self).snapshot()
     }
 
+    fn foreground_application(&self) -> Option<String> {
+        (**self).foreground_application()
+    }
+
+    fn begin_plan(&mut self) {
+        (**self).begin_plan();
+    }
+
     fn perform(
         &mut self,
         target: Option<&ElementHandle>,
@@ -72,6 +94,18 @@ impl<B: Backend + ?Sized> Backend for Box<B> {
 
     fn capture_png_data_url(&mut self) -> Option<String> {
         (**self).capture_png_data_url()
+    }
+
+    fn perform_confirmed(
+        &mut self,
+        target: Option<&ElementHandle>,
+        command: &Command,
+    ) -> Result<(), BackendError> {
+        (**self).perform_confirmed(target, command)
+    }
+
+    fn input_risk(&self, command: &Command) -> Risk {
+        (**self).input_risk(command)
     }
 }
 
@@ -291,6 +325,7 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             if started.elapsed() > self.limits.deadline {
                 return End::Indeterminate;
             }
+            self.backend.begin_plan();
             let remembered = run
                 .replay
                 .as_mut()
@@ -535,7 +570,8 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             };
             let risk = action
                 .risk
-                .max(derive_risk(&action.command, target_element.as_ref()));
+                .max(derive_risk(&action.command, target_element.as_ref()))
+                .max(self.backend.input_risk(&action.command));
             if risk.requires_confirmation() {
                 let request = ConfirmationRequest {
                     application: current.application(),
@@ -582,7 +618,16 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             }
             let handle = action.target.as_ref().map(|(_, handle)| handle);
             let clock = Instant::now();
-            let performed = self.backend.perform(handle, &action.command);
+            let foreground_before = if matches!(action.command, Command::SwitchApp(_)) {
+                self.backend.foreground_application()
+            } else {
+                None
+            };
+            let performed = if risk.requires_confirmation() {
+                self.backend.perform_confirmed(handle, &action.command)
+            } else {
+                self.backend.perform(handle, &action.command)
+            };
             run.timings.act += clock.elapsed();
             match performed {
                 Ok(()) => {}
@@ -639,13 +684,27 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                     return (current, traces, Some(end));
                 }
             };
-            let effect = observed_effect(
-                &action.command,
-                target_element.as_ref(),
-                handle,
-                &current,
-                &after,
-            );
+            let effect = if let Command::SwitchApp(expected) = &action.command {
+                foreground_before
+                    .zip(self.backend.foreground_application())
+                    .and_then(|(before, foreground)| {
+                        (!before.eq_ignore_ascii_case(&foreground)
+                            && foreground.eq_ignore_ascii_case(expected)
+                            && after.application().eq_ignore_ascii_case(expected))
+                        .then_some((
+                            "application_observed",
+                            "The requested application became the foreground application.",
+                        ))
+                    })
+            } else {
+                observed_effect(
+                    &action.command,
+                    target_element.as_ref(),
+                    handle,
+                    &current,
+                    &after,
+                )
+            };
             run.timings.verify += clock.elapsed();
             let outcome = match effect {
                 Some((code, description)) => {
@@ -843,14 +902,13 @@ fn observed_effect(
         | Command::ScrollIntoView
         | Command::Scroll(_)
         | Command::Key(_)
+        | Command::ClickPoint { .. }
+        | Command::Drag { .. }
         | Command::Navigate(_) => (previous.fingerprint() != after.fingerprint()).then_some((
             "ui_changed",
             "The application's observed state changed after the action.",
         )),
-        Command::Tool { .. }
-        | Command::ClickPoint { .. }
-        | Command::Drag { .. }
-        | Command::SwitchApp(_) => None,
+        Command::Tool { .. } | Command::SwitchApp(_) => None,
     }
 }
 

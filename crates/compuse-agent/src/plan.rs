@@ -2,7 +2,7 @@ use std::fmt;
 
 use serde::Deserialize;
 
-use crate::element::{Capability, ElementHandle};
+use crate::element::{Capability, ElementHandle, Role};
 use crate::keys::KeyChord;
 use crate::observation::{ElementRef, Snapshot, SnapshotId};
 use crate::policy::{Policy, Risk, derive_risk};
@@ -439,10 +439,10 @@ fn validate_action(
         .and_then(|reference| snapshot.element(reference))
         .ok_or(PlanRejection::UnknownRef { index })?;
     let raw = &element.raw;
-    if raw.is_password && command != Command::Focus {
+    if (raw.is_password || is_credential_field(raw.role, &raw.name)) && command != Command::Focus {
         return Err(PlanRejection::PasswordTarget { index });
     }
-    if is_payment_card_field(&raw.name) && command != Command::Focus {
+    if is_payment_card_field(raw.role, &raw.name) && command != Command::Focus {
         return Err(PlanRejection::PaymentCardTarget { index });
     }
     if !raw.capabilities.contains(capability) {
@@ -459,21 +459,246 @@ fn validate_action(
     })
 }
 
-const PAYMENT_CARD_FIELDS: [&str; 9] = [
-    "card number",
-    "credit card",
-    "debit card",
-    "cvc",
-    "cvv",
-    "security code",
-    "expiry",
-    "expiration date",
-    "cardholder",
-];
+fn value_input(role: Role) -> bool {
+    matches!(
+        role,
+        Role::Edit | Role::ComboBox | Role::RadioButton | Role::Slider
+    )
+}
 
-fn is_payment_card_field(name: &str) -> bool {
-    let lower = name.to_lowercase();
-    PAYMENT_CARD_FIELDS.iter().any(|cue| lower.contains(cue))
+fn label_tokens(label: &str) -> Vec<&str> {
+    label
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
+fn phrase(tokens: &[&str], phrase: &[&str]) -> bool {
+    tokens.windows(phrase.len()).any(|window| {
+        window
+            .iter()
+            .zip(phrase)
+            .all(|(a, b)| a.eq_ignore_ascii_case(b))
+    })
+}
+
+fn has_word(word: &str, choices: &[&str]) -> bool {
+    choices
+        .iter()
+        .any(|choice| word.eq_ignore_ascii_case(choice))
+}
+
+fn non_payment_card_qualifier(word: &str) -> bool {
+    has_word(
+        word,
+        &[
+            "membership",
+            "member",
+            "loyalty",
+            "rewards",
+            "library",
+            "student",
+            "insurance",
+            "sim",
+            "id",
+        ],
+    )
+}
+
+fn has_payment_cue(tokens: &[&str]) -> bool {
+    tokens.iter().any(|word| payment_qualifier(word))
+}
+
+fn card_number_abbreviation(label: &str, tokens: &[&str]) -> bool {
+    let payment = has_payment_cue(tokens);
+    let is_payment_card =
+        |qualifier: Option<&str>| payment || !qualifier.is_some_and(non_payment_card_qualifier);
+    tokens.windows(2).enumerate().any(|(index, pair)| {
+        pair[0].eq_ignore_ascii_case("card")
+            && has_word(pair[1], &["no", "num"])
+            && is_payment_card(index.checked_sub(1).map(|before| tokens[before]))
+    }) || label.match_indices('#').any(|(index, _)| {
+        let mut before = label[..index]
+            .rsplit(|ch: char| !ch.is_alphanumeric())
+            .filter(|word| !word.is_empty());
+        before
+            .next()
+            .is_some_and(|word| word.eq_ignore_ascii_case("card"))
+            && is_payment_card(before.next())
+    })
+}
+
+fn payment_qualifier(word: &str) -> bool {
+    has_word(
+        word,
+        &[
+            "credit",
+            "debit",
+            "billing",
+            "payment",
+            "gift",
+            "visa",
+            "mastercard",
+            "amex",
+        ],
+    )
+}
+
+fn standalone_month_year(label: &str) -> bool {
+    label
+        .trim_matches(|ch: char| !ch.is_alphanumeric() && ch != '/')
+        .split_once('/')
+        .is_some_and(|(month, year)| {
+            has_word(month.trim(), &["m", "mm"]) && has_word(year.trim(), &["y", "yy", "yyyy"])
+        })
+}
+
+fn payment_expiry(label: &str, tokens: &[&str]) -> bool {
+    if standalone_month_year(label) {
+        return true;
+    }
+    let expiry_words = ["expiration", "expiry", "exp", "expires"];
+    let expiry_phrases = [
+        ["valid", "until"],
+        ["valid", "through"],
+        ["valid", "thru"],
+        ["good", "thru"],
+        ["good", "through"],
+        ["use", "by"],
+        ["expires", "on"],
+    ];
+    let expiry_phrase = |index: usize| {
+        tokens
+            .get(index..index + 2)
+            .is_some_and(|pair| expiry_phrases.iter().any(|cue| phrase(pair, cue)))
+    };
+    let format_token = |word: &str| has_word(word, &["m", "mm", "dd", "y", "yy", "yyyy"]);
+    let explicit_payment = has_payment_cue(tokens);
+    let card = tokens.iter().enumerate().any(|(index, word)| {
+        word.eq_ignore_ascii_case("card")
+            && (explicit_payment
+                || !index
+                    .checked_sub(1)
+                    .is_some_and(|before| non_payment_card_qualifier(tokens[before])))
+    });
+    let expiry = tokens
+        .iter()
+        .enumerate()
+        .any(|(index, word)| has_word(word, &expiry_words) || expiry_phrase(index));
+    if expiry && (explicit_payment || card) {
+        return true;
+    }
+    if expiry {
+        return tokens.iter().enumerate().all(|(index, word)| {
+            has_word(word, &expiry_words)
+                || format_token(word)
+                || has_word(word, &["date", "month", "d", "day", "year"])
+                || word.bytes().all(|byte| byte.is_ascii_digit())
+                || expiry_phrase(index)
+                || index.checked_sub(1).is_some_and(expiry_phrase)
+        });
+    }
+    if tokens
+        .iter()
+        .any(|word| has_word(word, &["d", "dd", "day"]))
+    {
+        return false;
+    }
+    let card_cue = card
+        || tokens
+            .iter()
+            .any(|word| payment_qualifier(word) && !has_word(word, &["billing", "payment"]));
+    card_cue
+        && tokens
+            .iter()
+            .any(|word| format_token(word) || (card && has_word(word, &["month", "year"])))
+}
+
+pub fn is_credential_field(role: Role, label: &str) -> bool {
+    if !value_input(role) {
+        return false;
+    }
+    let tokens = label_tokens(label);
+    ["password", "passcode", "pin", "credential", "credentials"]
+        .iter()
+        .any(|word| phrase(&tokens, &[word]))
+        || phrase(&tokens, &["one", "time", "code"])
+}
+
+pub fn is_payment_card_field(role: Role, label: &str) -> bool {
+    let input = value_input(role);
+    if !input && !matches!(role, Role::Text | Role::Heading) {
+        return false;
+    }
+    let tokens = label_tokens(label);
+    let strict = ["cvv", "cvc", "cvv2", "cvc2"]
+        .iter()
+        .any(|word| phrase(&tokens, &[word]))
+        || [
+            ["card", "number"],
+            ["credit", "card"],
+            ["debit", "card"],
+            ["security", "code"],
+        ]
+        .iter()
+        .any(|cue| phrase(&tokens, cue));
+    if input {
+        strict
+            || phrase(&tokens, &["cardholder"])
+            || card_number_abbreviation(label, &tokens)
+            || payment_expiry(label, &tokens)
+    } else {
+        strict
+            || phrase(&tokens, &["credit"])
+            || phrase(&tokens, &["debit"])
+            || masked_card_digits(label)
+            || valid_card_number(label)
+    }
+}
+
+fn masked_card_digits(label: &str) -> bool {
+    let mut mask = 0;
+    for (index, ch) in label.char_indices() {
+        if matches!(ch, '•' | '●' | '*' | 'x' | 'X') {
+            mask += 1;
+        } else if !ch.is_whitespace() {
+            if ch.is_ascii_digit()
+                && mask >= 2
+                && label[index..]
+                    .bytes()
+                    .take_while(u8::is_ascii_digit)
+                    .count()
+                    == 4
+            {
+                return true;
+            }
+            mask = 0;
+        }
+    }
+    false
+}
+
+fn valid_card_number(label: &str) -> bool {
+    label
+        .split(|ch: char| !ch.is_ascii_digit() && ch != ' ' && ch != '-')
+        .any(|run| {
+            let digits = || run.bytes().filter(u8::is_ascii_digit);
+            (12..=19).contains(&digits().count())
+                && digits().any(|digit| digit != b'0')
+                && digits()
+                    .rev()
+                    .enumerate()
+                    .map(|(index, digit)| {
+                        let digit = u32::from(digit - b'0');
+                        if index % 2 == 0 {
+                            digit
+                        } else {
+                            (2 * digit) / 10 + (2 * digit) % 10
+                        }
+                    })
+                    .sum::<u32>()
+                    .is_multiple_of(10)
+        })
 }
 
 const MAX_URL_BYTES: usize = 2048;

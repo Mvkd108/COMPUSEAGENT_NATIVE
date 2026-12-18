@@ -105,6 +105,34 @@ Those are historical runs before the chooser began honoring explicit rejections.
 
 The repository contains the typed contract foundation, its canonical Protobuf v1 result representation, the v1 `drop_files` request contract, the platform-neutral agent engine ([ADR 0009](docs/adr/0009-agent-engine.md)), desktop backends for Windows (UI Automation, [ADR 0010](docs/adr/0010-windows-backend.md)) and macOS (Accessibility API, [ADR 0017](docs/adr/0017-macos-backend.md)), a browser backend (Chrome DevTools Protocol, [ADR 0016](docs/adr/0016-browser-backend.md)), planners for Claude ([ADR 0011](docs/adr/0011-anthropic-planner.md)) and any OpenAI-compatible model including Fireworks ([ADR 0013](docs/adr/0013-open-model-planner.md)), an evaluation harness ([ADR 0014](docs/adr/0014-evaluation-harness.md)), and the `compuse` CLI ([ADR 0015](docs/adr/0015-command-line-tool.md)).
 
+## macOS Quick Start
+
+The universal macOS archive supports Apple Silicon and Intel on macOS 14 or later. Download `install.sh` from a [release that lists the macOS archive](https://github.com/Mvkd108/COMPUSEAGENT_NATIVE/releases), then run it with that release's tag:
+
+```sh
+sh ./install.sh vX.Y.Z
+```
+
+Replace `vX.Y.Z` with the actual tag. The installer verifies the archive against the release's `SHA256SUMS` before installing `compuse` to `~/.local/bin` (or `COMPUSE_INSTALL_DIR`). Add the destination to your `PATH` if needed. If no release has the macOS assets yet, build from source with Rust, Xcode, and CMake: `cargo build --release -p compuse-cli --locked`.
+
+Run `compuse tray` (or `target/release/compuse tray` from a source build). Grant only the permissions for the features you use in **System Settings → Privacy & Security**. When macOS lists the launching terminal instead of Compuse, grant access to that terminal. Quit and relaunch after changing permissions.
+
+| Permission | When it is needed |
+| --- | --- |
+| **Accessibility** | Inspect and act on other apps, and match text for Job Watches. |
+| **Screen & System Audio Recording** (called **Screen Recording** on older macOS versions) | Capture the front window for Ask Screen and concurrent voice perception. |
+| **Microphone** | Record voice on demand. Start Voice once to trigger the permission request if macOS has not asked yet. |
+| **Keychain** | Compuse stores its encryption key in the default Keychain. On first use or after changing the binary, macOS may ask for access to `io.github.mvkd108.compuse.storage`. Approve only if the system dialog identifies the Compuse binary you trust. Enter your Keychain password only in the macOS prompt. |
+
+| Shortcut | Action |
+| --- | --- |
+| **Control–Option–Space** | Toggle the non-activating Companion Panel. Command–Option–Space is reserved for Finder search. |
+| **Command–Option–V** | Start voice recording. Use **Compuse → Start Voice** if the shortcut is unavailable. Restart the tray after changing keyboard layouts. |
+
+Use **Ask Screen** to query the front window. Configure a provider with `compuse config set-key fireworks` (or `openai`) before sending screen questions; the selected provider receives the captured image. Enter `watch: <text>` to watch the current app for matching text locally.
+
+For offline dictation, provide a local [Whisper GGML model](https://huggingface.co/ggerganov/whisper.cpp), then launch `COMPUSE_WHISPER_MODEL=/path/to/ggml-tiny.en.bin compuse tray`. The tray displays the transcript without uploading the audio or executing the transcript as a command. No model is downloaded or bundled.
+
 ## Repository rules
 
 Read [`AGENTS.md`](AGENTS.md) before changing anything. Its rules are: research before doing anything, think through every step, no source comments (enforced by a ratchet), measure and hill-climb performance, take what is good from open source only under the license rules, and innovate on every design but keep only what measurement proves. Decisions are recorded in [`docs/adr/`](docs/adr/README.md).

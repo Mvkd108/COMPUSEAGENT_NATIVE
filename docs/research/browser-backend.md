@@ -49,3 +49,9 @@ Researched 2026-12-03 for `crates/compuse-browser` (ADR 0016).
 - Navigation as an agent action, with an origin allowlist: needed for the "streaming service" scenario.
 - Cross-origin iframes. `getFullAXTree` takes `frameId`; out-of-process iframes need target attachment.
 - Shadow DOM and canvas apps. Vision fallback, per UFO2, is planned.
+
+## Live test startup on concurrent runners
+
+Question: how can the live fixture know that the DevTools endpoint belongs to the Chrome it just started and already serves its test page? Chromium's [remote debugging server](https://chromium.googlesource.com/chromium/src/+/0075e8c8afaf5b404cc0a9cc28312ec34178cc63/chrome/browser/devtools/remote_debugging_server.cc) selects an ephemeral port for `--remote-debugging-port=0`; its [DevTools HTTP handler](https://chromium.googlesource.com/chromium/src/+/0075e8c8afaf5b404cc0a9cc28312ec34178cc63/content/browser/devtools/devtools_http_handler.cc) publishes the selected port in the test profile's `DevToolsActivePort`. Google's [Changes to remote debugging switches to improve security](https://developer.chrome.com/blog/remote-debugging-port) (2025) confirms that Chrome 136 and later require a non-default profile.
+
+The former launcher dropped its temporary TCP listener before Chrome could bind the selected port. A TCP readiness probe could succeed without demonstrating that this Chrome was ready. On the failing Ubuntu job, connection was refused at the DevTools discovery call, before the fixture navigated anywhere. The launch-and-connect interval was about 313 ms, not the 20-second launch timeout. The logs do not distinguish a port collision from an early Chrome shutdown; neither is confirmed. The existing test passed on a subsequent Ubuntu run without changes. Let Chrome own port selection, poll discovery and attachment, and report early child exit instead of continuing after a blind wait.

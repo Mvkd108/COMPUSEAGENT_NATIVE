@@ -26,6 +26,7 @@ Researched 2026-12-02 for `crates/compuse-windows` (`docs/adr/0010-windows-backe
 | [KEYBDINPUT] | Microsoft. *KEYBDINPUT structure.* https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-keybdinput |
 | [VK] | Microsoft. *Virtual-Key Codes.* https://learn.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes |
 | [SetForegroundWindow] | Microsoft. *SetForegroundWindow function.* https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow |
+| [GetForegroundWindow] | Microsoft. *GetForegroundWindow function.* Win32 API, accessed 2026-12-17. https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getforegroundwindow |
 | [ProcessApis] | Microsoft. *GetProcessTimes* and *QueryFullProcessImageNameW.* https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getprocesstimes |
 | [windows-rs] | Microsoft. `windows` crate 0.101.0, with `windows-core` and `windows-result` 0.101.0. Source read in the cargo registry on 2026-12-02. https://crates.io/crates/windows/0.101.0 |
 | [UIA-props] | See `docs/research/agent-engine.md`. |
@@ -66,6 +67,7 @@ Researched 2026-12-02 for `crates/compuse-windows` (`docs/adr/0010-windows-backe
 - Element handles are the RuntimeId integers encoded as little-endian bytes. For acting, the live element objects from the latest snapshot are kept in a map keyed by handle. A handle missing from the map, or `UIA_E_ELEMENTNOTAVAILABLE`, is reported as a stale element.
 - Offscreen elements are kept but reported as not enabled, so the model cannot act on what the user cannot see.
 - Keys are sent only when the approved window is the foreground window, after one `SetForegroundWindow` attempt. Every pressed key is released in the same `SendInput` batch. A short insert count is a failure. A silent UIPI block is left to the engine's post-action observation to detect.
+- Does a switched snapshot prove that Windows accepted the foreground request? No: UI Automation can inspect a background window. Microsoft [GetForegroundWindow] identifies the window the user is working with and can return no window during activation changes. Resolve its executable independently of the UIA target before and after a switch. Missing foreground information leaves the action unverified. A rejected activation was reproduced in the engine fixture, not on a live Windows desktop.
 - The approved window is bound to its handle, process id, process creation time, and image file name, and re-checked before every snapshot and action, as in Muesli's `ComputerUseWindowTarget`.
 - Numeric ids (control types, property ids, virtual keys) are mirrored in a platform-neutral mapping module, so they can be tested on every OS, and asserted equal to the [windows-rs] constants at compile time on Windows.
 

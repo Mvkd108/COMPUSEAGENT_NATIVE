@@ -4,8 +4,8 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use compuse_agent::{
-    ActionOutcome, Engine, PlanRejection, PlanTrace, PlannerError, Policy, Risk, RunLimits,
-    RunReport,
+    ActionOutcome, Backend, Engine, PlanRejection, PlanTrace, PlannerError, Policy, Risk,
+    RunLimits, RunReport,
 };
 use compuse_contracts::{OperationOutcome, VerificationEvidenceKind};
 use support::{FakeApp, RecordingConfirmer, ScriptedPlanner};
@@ -133,6 +133,86 @@ fn done_before_any_action_is_indeterminate() {
         false,
     );
     assert_eq!(report.result.outcome(), OperationOutcome::Indeterminate);
+}
+
+#[test]
+fn desktop_actions_require_an_observed_change_to_commit() {
+    for (plan, code) in [
+        (
+            r#"{"snapshot":"s1","status":"continue","actions":[{"do":"click_point","x":100,"y":200}]}"#,
+            "ui_changed",
+        ),
+        (
+            r#"{"snapshot":"s1","status":"continue","actions":[{"do":"drag","from_x":100,"from_y":200,"to_x":300,"to_y":400}]}"#,
+            "ui_changed",
+        ),
+        (
+            r#"{"snapshot":"s1","status":"continue","actions":[{"do":"switch_app","app":"Other.exe"}]}"#,
+            "application_observed",
+        ),
+    ] {
+        for inert in [false, true] {
+            let mut app = FakeApp::new();
+            app.inert_desktop = inert;
+            let mut engine = Engine::new(
+                app,
+                ScriptedPlanner::new(&[plan, r#"{"snapshot":"s2","status":"done","actions":[]}"#]),
+                RecordingConfirmer::answering(true),
+                Policy::new(["Notes.exe", "Other.exe"]),
+                RunLimits::default(),
+            );
+            let report = engine.run("Use the desktop fixture");
+            assert_eq!(
+                report.result.outcome(),
+                if inert {
+                    OperationOutcome::Indeterminate
+                } else {
+                    OperationOutcome::Committed
+                }
+            );
+            assert_eq!(
+                report.result.evidence().iter().any(|item| item.kind()
+                    == VerificationEvidenceKind::ExternalSideEffectObservation
+                    && item.code() == code),
+                !inert,
+            );
+        }
+    }
+}
+
+#[test]
+fn switching_the_snapshot_target_without_foreground_change_is_unverified() {
+    let mut app = FakeApp::new();
+    app.switch_in_background = true;
+    let mut engine = Engine::new(
+        Box::new(app) as Box<dyn Backend>,
+        ScriptedPlanner::new(&[
+            r#"{"snapshot":"s1","status":"continue","actions":[{"do":"switch_app","app":"Other.exe"}]}"#,
+            r#"{"snapshot":"s2","status":"done","actions":[]}"#,
+        ]),
+        RecordingConfirmer::answering(true),
+        Policy::new(["Notes.exe", "Other.exe"]),
+        RunLimits::default(),
+    );
+    let report = engine.run("Switch to the other application");
+    assert_eq!(report.result.outcome(), OperationOutcome::Indeterminate);
+    assert_eq!(
+        report.steps[0].actions[0].outcome,
+        ActionOutcome::Unverified
+    );
+    assert!(
+        !report
+            .result
+            .evidence()
+            .iter()
+            .any(|item| { item.kind() == VerificationEvidenceKind::ExternalSideEffectObservation })
+    );
+    let (mut backend, _, _) = engine.into_parts();
+    assert_eq!(backend.snapshot().unwrap().application, "Other.exe");
+    assert_eq!(
+        backend.foreground_application().as_deref(),
+        Some("notes.exe")
+    );
 }
 
 #[test]

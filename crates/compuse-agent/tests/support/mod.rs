@@ -10,6 +10,8 @@ use compuse_agent::{
 
 pub struct FakeApp {
     pub application: String,
+    pub foreground_application: String,
+    pub switch_in_background: bool,
     pub query: String,
     pub remember: bool,
     pub results: Option<String>,
@@ -18,6 +20,7 @@ pub struct FakeApp {
     pub snapshots_taken: usize,
     pub fail_perform: bool,
     pub inert_search: bool,
+    pub inert_desktop: bool,
     pub injected_label: Option<String>,
     pub search_label: &'static str,
 }
@@ -26,6 +29,8 @@ impl FakeApp {
     pub fn new() -> Self {
         Self {
             application: "notes.exe".to_owned(),
+            foreground_application: "notes.exe".to_owned(),
+            switch_in_background: false,
             query: String::new(),
             remember: false,
             results: None,
@@ -34,6 +39,7 @@ impl FakeApp {
             snapshots_taken: 0,
             fail_perform: false,
             inert_search: false,
+            inert_desktop: false,
             injected_label: None,
             search_label: "Search",
         }
@@ -73,6 +79,10 @@ pub const INJECTED: u8 = 9;
 pub const DECORATION: u8 = 10;
 
 impl Backend for FakeApp {
+    fn foreground_application(&self) -> Option<String> {
+        Some(self.foreground_application.clone())
+    }
+
     fn snapshot(&mut self) -> Result<RawSnapshot, BackendError> {
         self.snapshots_taken += 1;
         let mut elements = vec![Self::element(WINDOW, 0, Role::Window, "Notes", &[])];
@@ -153,9 +163,24 @@ impl Backend for FakeApp {
                 self.results = Some(format!("{} results for {}", self.query.len(), self.query));
             }
             (Some(DELETE), Command::Invoke) => self.account_deleted = true,
+            (None, Command::SwitchApp(app)) if !self.inert_desktop => {
+                self.application = app.clone();
+                if !self.switch_in_background {
+                    self.foreground_application = app.clone();
+                }
+            }
+            (None, Command::ClickPoint { .. } | Command::Drag { .. }) if !self.inert_desktop => {
+                self.remember = !self.remember;
+            }
             (Some(SEARCH), Command::Invoke)
             | (Some(QUERY), Command::Focus)
-            | (None, Command::Key(_)) => {}
+            | (
+                None,
+                Command::Key(_)
+                | Command::ClickPoint { .. }
+                | Command::Drag { .. }
+                | Command::SwitchApp(_),
+            ) => {}
             _ => return Err(BackendError::Unsupported),
         }
         Ok(())

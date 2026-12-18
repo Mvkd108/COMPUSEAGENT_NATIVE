@@ -1166,9 +1166,60 @@ pub fn run_tray_daemon() -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn mac_job_watch(needle: &str, timeout: Duration, poll: Duration) -> Result<String, String> {
+    if needle.is_empty() {
+        return Err("Enter text after watch:.".to_owned());
+    }
+    let mut backend = compuse_macos::MacBackend::attach_frontmost()
+        .map_err(|error| format!("Cannot watch the front app: {error}"))?;
+    let folded = needle.to_lowercase();
+    let deadline = Instant::now() + timeout;
+    loop {
+        if backend.watch_matches(&folded) {
+            return Ok(format!("Detected \"{needle}\"!"));
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(format!("Timed out waiting for \"{needle}\"."));
+        }
+        std::thread::sleep(poll.min(remaining));
+    }
+}
+
+#[cfg(target_os = "macos")]
 pub fn run_tray_daemon() -> Result<(), String> {
-    Err("compuse tray is currently supported on Windows".to_owned())
+    if !compuse_macos::capture::request_access() {
+        eprintln!("Grant Screen Recording access in System Settings, then restart compuse tray.");
+    }
+    compuse_macos::panel::run(|question| {
+        if let Some(needle) = compuse_macos::panel::job_watch_query(&question) {
+            let result = mac_job_watch(
+                needle,
+                Duration::from_secs(600),
+                Duration::from_millis(1500),
+            );
+            if let Ok(message) = &result {
+                let _ = crate::notify::send_notification("Compuse Watch", message);
+                let _ = compuse_macos::tts::speak(message);
+            }
+            return result;
+        }
+        crate::vision::ask_mac_window(
+            &Arguments {
+                command: "see".to_owned(),
+                options: Default::default(),
+                positional: vec![question],
+            },
+            false,
+        )
+    })
+    .map_err(|error| error.to_string())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn run_tray_daemon() -> Result<(), String> {
+    Err("compuse tray requires Windows or macOS".to_owned())
 }
 
 #[cfg(test)]
