@@ -6,383 +6,301 @@
 <title>Compuse</title>
 <style>
   :root {
-    --bg: #0b0d13;
-    --surface: #121622;
-    --surface-2: #181d2c;
-    --surface-hover: #1f2638;
+    --bg-deep: #0b0c0e;
+    --bg-base: #161719;
+    --bg-raised: #202226;
+    --bg-hover: #26292f;
+    --surface-selected: #2e3340;
+    --text-primary: rgba(255, 255, 255, 0.92);
+    --text-secondary: rgba(255, 255, 255, 0.68);
+    --text-tertiary: rgba(255, 255, 255, 0.44);
+    --accent: #6ba3f7;
+    --recording: #ef4444;
+    --processing: #f59e0b;
+    --success: #34d399;
     --border: rgba(255, 255, 255, 0.08);
     --border-strong: rgba(255, 255, 255, 0.14);
-    --text: #f3f6fc;
-    --muted: #8c96aa;
-    --dim: #5c6578;
-    --accent: #3b82f6;
-    --accent-hover: #2563eb;
-    --accent-soft: rgba(59, 130, 246, 0.14);
-    --emerald: #10b981;
-    --emerald-soft: rgba(16, 185, 129, 0.14);
-    --danger: #ef4444;
-    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease: cubic-bezier(0.23, 1, 0.32, 1);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-user-select: none; user-select: none; }
   html, body {
     width: 100%; height: 100%; overflow: hidden;
-    background: radial-gradient(120% 60% at 50% 0%, rgba(59, 130, 246, 0.11), transparent 55%), var(--bg);
-    color: var(--text);
+    background: var(--bg-base);
+    color: var(--text-primary);
     font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
-    font-size: 13.5px; line-height: 1.45;
+    font-size: 13px; line-height: 1.45;
     -webkit-font-smoothing: antialiased;
   }
-  .shell {
-    display: flex; flex-direction: column; height: 100%; width: 100%;
-    border: 1px solid var(--border);
+  .island {
+    display: flex; flex-direction: column; justify-content: flex-end;
+    width: 100%; height: 100%;
+    background: var(--bg-base);
   }
-  .header {
-    display: flex; align-items: center; justify-content: space-between;
-    height: 46px; padding: 0 14px;
+
+  .drawer {
+    display: none; flex-direction: column; flex: 1; min-height: 0;
     border-bottom: 1px solid var(--border);
-    cursor: grab; flex-shrink: 0;
+    animation: fadeUp 180ms var(--ease) both;
   }
-  .header:active { cursor: grabbing; }
-  .brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
-  .orb {
-    width: 11px; height: 11px; border-radius: 50%; flex-shrink: 0;
-    background: radial-gradient(circle at 35% 30%, #93c5fd, #2563eb);
-    box-shadow: 0 0 12px rgba(59, 130, 246, 0.75);
-    transition: background 220ms var(--ease), box-shadow 220ms var(--ease), transform 220ms var(--ease);
+  .drawer.open { display: flex; }
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(6px) scale(0.985); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
   }
-  .orb.running {
-    background: radial-gradient(circle at 35% 30%, #e9d5ff, #8b5cf6);
-    box-shadow: 0 0 16px rgba(139, 92, 246, 0.9);
-    animation: pulse 1.2s ease-in-out infinite;
-  }
-  .orb.done {
-    background: radial-gradient(circle at 35% 30%, #a7f3d0, #10b981);
-    box-shadow: 0 0 12px rgba(16, 185, 129, 0.8);
-  }
-  @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.22); } }
-  .brand-name { font-weight: 600; font-size: 13.5px; letter-spacing: -0.015em; }
-  .status-pill {
-    font-size: 11.5px; color: var(--muted);
-    background: rgba(255, 255, 255, 0.045); border: 1px solid var(--border);
-    padding: 2px 8px; border-radius: 999px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 210px;
-  }
-  .header-actions { display: flex; align-items: center; gap: 6px; }
-  .icon-btn {
-    display: inline-flex; align-items: center; gap: 5px;
-    height: 28px; padding: 0 9px; border-radius: 8px;
-    border: 1px solid var(--border); background: rgba(255, 255, 255, 0.03);
-    color: var(--muted); font-size: 12px; font-weight: 500; cursor: pointer;
-    transition: all 150ms var(--ease);
-  }
-  .icon-btn:hover { color: var(--text); background: var(--surface-hover); border-color: var(--border-strong); }
-  .icon-btn.active { color: #bfdbfe; background: var(--accent-soft); border-color: rgba(59, 130, 246, 0.4); }
-  .icon-btn.close { width: 28px; padding: 0; justify-content: center; }
 
-  .mode-section { padding: 10px 14px 8px; flex-shrink: 0; }
-  .segmented {
-    display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
-    padding: 3px; border-radius: 11px;
-    background: var(--surface); border: 1px solid var(--border);
+  .drawer-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 16px 8px; flex-shrink: 0; cursor: grab;
   }
-  .seg-btn {
-    height: 30px; border: none; border-radius: 8px; background: transparent;
-    color: var(--muted); font-size: 12.5px; font-weight: 500; cursor: pointer;
-    transition: all 180ms var(--ease);
+  .drawer-head:active { cursor: grabbing; }
+  .drawer-title {
+    font-size: 12px; font-weight: 600; letter-spacing: 0.02em;
+    color: var(--text-secondary);
   }
-  .seg-btn:hover { color: var(--text); }
-  .seg-btn.active {
-    background: linear-gradient(180deg, #3b82f6, #2563eb);
-    color: #ffffff; font-weight: 600;
-    box-shadow: 0 2px 10px rgba(37, 99, 235, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  .ghost-btn {
+    height: 24px; padding: 0 8px; border-radius: 6px; border: none;
+    background: transparent; color: var(--text-tertiary);
+    font-size: 11.5px; font-weight: 500; cursor: pointer;
+    transition: background 140ms var(--ease), color 140ms var(--ease), transform 140ms var(--ease);
   }
-  .mode-hint {
-    margin-top: 7px; font-size: 11.8px; color: var(--muted);
-    display: flex; align-items: center; gap: 6px; padding: 0 2px;
-  }
-  .mode-hint .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
-
-  .body-area { position: relative; flex: 1; min-height: 0; overflow: hidden; }
-  .view {
-    position: absolute; inset: 0; display: flex; flex-direction: column;
-    transition: opacity 200ms var(--ease), transform 220ms var(--ease);
-  }
-  .view.hidden { opacity: 0; pointer-events: none; transform: translateY(8px); }
+  .ghost-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .ghost-btn:active { transform: scale(0.97); }
 
   .feed {
-    flex: 1; overflow-y: auto; padding: 6px 14px 12px;
+    flex: 1; overflow-y: auto; padding: 2px 16px 12px;
     display: flex; flex-direction: column; gap: 8px;
     -webkit-user-select: text; user-select: text;
   }
-  .feed::-webkit-scrollbar { width: 5px; }
-  .feed::-webkit-scrollbar-track { background: transparent; }
+  .feed::-webkit-scrollbar { width: 4px; }
   .feed::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 99px; }
-  .feed::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.24); }
 
-  .empty-state {
-    margin: auto 0; padding: 12px 2px; display: flex; flex-direction: column; gap: 12px;
+  .row {
+    font-size: 12.8px; line-height: 1.5; word-break: break-word; white-space: pre-wrap;
+    animation: fadeUp 160ms var(--ease) both;
   }
-  .empty-title { font-size: 15px; font-weight: 600; letter-spacing: -0.02em; color: var(--text); }
-  .empty-sub { font-size: 12.5px; color: var(--muted); margin-top: -6px; }
-  .starters { display: flex; flex-direction: column; gap: 6px; }
-  .starter {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 10px 12px; border-radius: 10px; text-align: left;
-    background: var(--surface); border: 1px solid var(--border);
-    color: var(--text); font-size: 12.8px; cursor: pointer;
-    transition: all 160ms var(--ease);
+  .row.user {
+    color: var(--text-secondary);
+    padding-left: 10px; border-left: 2px solid rgba(255, 255, 255, 0.16);
   }
-  .starter:hover { background: var(--surface-hover); border-color: var(--border-strong); transform: translateY(-1px); }
-  .starter span.tag { font-size: 11px; color: var(--muted); font-family: "Cascadia Code", Consolas, monospace; }
-
-  .msg {
-    padding: 9px 12px; border-radius: 11px; max-width: 94%;
-    font-size: 13px; white-space: pre-wrap; word-break: break-word;
-    animation: msgIn 190ms var(--ease) both;
+  .row.assistant {
+    color: var(--text-primary);
+    background: var(--bg-raised);
+    padding: 9px 12px; border-radius: 10px;
   }
-  @keyframes msgIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
-  .msg.user {
-    align-self: flex-end;
-    background: var(--accent-soft); border: 1px solid rgba(59, 130, 246, 0.28); color: #eff6ff;
-  }
-  .msg.assistant {
-    align-self: flex-start;
-    background: var(--surface); border: 1px solid var(--border); color: var(--text);
-  }
-  .msg.step {
-    align-self: flex-start; padding: 6px 10px;
-    background: rgba(255, 255, 255, 0.025); border: 1px solid var(--border);
-    color: var(--muted); font-size: 12px; font-family: "Cascadia Code", Consolas, monospace;
-  }
-  .msg-head {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    font-size: 11px; font-weight: 600; color: #93c5fd; margin-bottom: 3px;
-  }
-  .msg.user .msg-head { color: #bfdbfe; }
-  .msg.assistant.ok .msg-head { color: #34d399; }
-
-  .composer-wrap {
-    padding: 8px 14px 10px; border-top: 1px solid var(--border);
-    background: rgba(11, 13, 19, 0.92); flex-shrink: 0;
-  }
-  .composer {
-    display: flex; align-items: center; gap: 6px;
-    padding: 5px 5px 5px 12px; border-radius: 12px;
-    background: var(--surface); border: 1px solid var(--border-strong);
-    transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease);
-  }
-  .composer:focus-within {
-    border-color: rgba(59, 130, 246, 0.65);
-    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.16);
-  }
-  .composer input {
-    flex: 1; min-width: 0; height: 32px; border: none; outline: none;
-    background: transparent; color: var(--text); font-size: 13.5px;
-    font-family: inherit;
-  }
-  .composer input::placeholder { color: var(--dim); }
-  .c-btn {
-    width: 34px; height: 34px; border-radius: 9px; border: none;
-    display: inline-flex; align-items: center; justify-content: center;
-    cursor: pointer; flex-shrink: 0; transition: all 150ms var(--ease);
-  }
-  .c-btn.mic { background: transparent; color: var(--muted); }
-  .c-btn.mic:hover { background: var(--surface-hover); color: var(--text); }
-  .c-btn.send {
-    background: linear-gradient(180deg, #3b82f6, #2563eb); color: #fff;
-    box-shadow: 0 2px 10px rgba(37, 99, 235, 0.35);
-  }
-  .c-btn.send:hover { filter: brightness(1.08); }
-  .c-btn.stop {
-    width: auto; padding: 0 11px; gap: 5px; font-size: 12px; font-weight: 600;
-    background: rgba(239, 68, 68, 0.16); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35);
-  }
-  .c-btn.stop:hover { background: rgba(239, 68, 68, 0.28); color: #fff; }
-  .c-btn.hidden { display: none; }
-
-  .footer-bar {
-    margin-top: 8px; display: flex; align-items: center; justify-content: space-between;
-    font-size: 11.5px; color: var(--dim);
-  }
-  .quick-links { display: flex; gap: 6px; }
-  .q-pill {
-    border: 1px solid var(--border); background: transparent; color: var(--muted);
-    font-size: 11.5px; padding: 3px 9px; border-radius: 7px; cursor: pointer;
-    transition: all 150ms var(--ease);
-  }
-  .q-pill:hover { color: var(--text); background: var(--surface-hover); border-color: var(--border-strong); }
-
-  .setup-scroll {
-    flex: 1; overflow-y: auto; padding: 12px 14px 16px;
-    display: flex; flex-direction: column; gap: 10px;
-  }
-  .setup-scroll::-webkit-scrollbar { width: 5px; }
-  .setup-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 99px; }
-  .setup-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 2px; }
-  .setup-title { font-size: 15px; font-weight: 600; letter-spacing: -0.02em; }
-  .card {
-    padding: 12px; border-radius: 12px;
-    background: var(--surface); border: 1px solid var(--border);
-    display: flex; flex-direction: column; gap: 8px;
-  }
-  .card-head { display: flex; align-items: center; justify-content: space-between; }
-  .card-title { font-size: 13px; font-weight: 600; }
-  .badge {
-    font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
-    background: var(--emerald-soft); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.3);
-  }
-  .badge.blue { background: var(--accent-soft); color: #93c5fd; border-color: rgba(59, 130, 246, 0.3); }
-  .card-desc { font-size: 12px; color: var(--muted); }
-  .pill-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-  .pick-btn {
-    height: 34px; border-radius: 9px; border: 1px solid var(--border-strong);
-    background: var(--surface-2); color: var(--text); font-size: 12.2px; font-weight: 500;
-    cursor: pointer; transition: all 150ms var(--ease);
-  }
-  .pick-btn:hover { background: var(--accent-soft); border-color: rgba(59, 130, 246, 0.5); color: #fff; }
-  .key-row { display: flex; gap: 6px; }
-  .key-input {
-    flex: 1; height: 34px; padding: 0 10px; border-radius: 9px;
-    border: 1px solid var(--border-strong); background: var(--bg);
-    color: var(--text); font-size: 12.5px; outline: none;
+  .row.step {
+    color: var(--text-tertiary); font-size: 11.5px;
     font-family: "Cascadia Code", Consolas, monospace;
   }
-  .key-input:focus { border-color: rgba(59, 130, 246, 0.65); }
-  .save-btn {
-    height: 34px; padding: 0 13px; border-radius: 9px; border: none;
-    background: linear-gradient(180deg, #3b82f6, #2563eb); color: #fff;
-    font-size: 12.2px; font-weight: 600; cursor: pointer;
+  .row-meta {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 11px; font-weight: 600; color: var(--text-tertiary); margin-bottom: 3px;
   }
-  .save-btn:hover { filter: brightness(1.08); }
-  .detect-note { font-size: 11.5px; color: #93c5fd; min-height: 16px; }
+  .row.assistant.ok .row-meta { color: var(--success); }
+
+  .setup-body {
+    flex: 1; overflow-y: auto; padding: 4px 16px 14px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .setup-body::-webkit-scrollbar { width: 4px; }
+  .setup-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 99px; }
+  .group { display: flex; flex-direction: column; gap: 7px; }
+  .group-head { display: flex; align-items: center; justify-content: space-between; }
+  .group-label { font-size: 12px; font-weight: 600; color: var(--text-primary); }
+  .group-tag { font-size: 11px; color: var(--text-tertiary); }
+  .group-tag.ok { color: var(--success); }
+
+  .seg-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .seg-row.four { grid-template-columns: repeat(4, 1fr); }
+  .chip {
+    height: 32px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--bg-raised); color: var(--text-secondary);
+    font-size: 12px; font-weight: 500; cursor: pointer;
+    transition: background 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease), transform 140ms var(--ease);
+  }
+  .chip:hover { background: var(--bg-hover); color: var(--text-primary); border-color: var(--border-strong); }
+  .chip:active { transform: scale(0.97); }
+  .chip.active {
+    background: var(--surface-selected); color: var(--text-primary);
+    border-color: rgba(107, 163, 247, 0.45);
+  }
+
+  .key-row { display: flex; gap: 6px; }
+  .key-input {
+    flex: 1; height: 32px; padding: 0 10px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--bg-deep);
+    color: var(--text-primary); font-size: 12px; outline: none;
+    font-family: "Cascadia Code", Consolas, monospace;
+    transition: border-color 140ms var(--ease);
+  }
+  .key-input:focus { border-color: rgba(107, 163, 247, 0.55); }
+  .key-input::placeholder { color: var(--text-tertiary); }
+  .primary-btn {
+    height: 32px; padding: 0 13px; border-radius: 8px; border: none;
+    background: var(--text-primary); color: var(--bg-deep);
+    font-size: 12px; font-weight: 600; cursor: pointer;
+    transition: opacity 140ms var(--ease), transform 140ms var(--ease);
+  }
+  .primary-btn:hover { opacity: 0.9; }
+  .primary-btn:active { transform: scale(0.97); }
+  .sub-note { font-size: 11px; color: var(--text-tertiary); }
+
+  .capsule {
+    display: flex; align-items: center; gap: 8px;
+    height: 54px; padding: 0 10px 0 14px; flex-shrink: 0;
+  }
+  .wave-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 2.5px;
+    width: 28px; height: 28px; border-radius: 999px; border: none;
+    background: transparent; cursor: grab; flex-shrink: 0;
+  }
+  .wave-btn:active { cursor: grabbing; }
+  .bar {
+    width: 2.5px; border-radius: 99px; background: rgba(255, 255, 255, 0.85);
+    transition: height 180ms var(--ease), background 180ms var(--ease);
+  }
+  .bar.b1 { height: 6px; }
+  .bar.b2 { height: 11px; }
+  .bar.b3 { height: 14px; }
+  .bar.b4 { height: 11px; }
+  .bar.b5 { height: 6px; }
+  .wave-btn.running .bar { background: var(--processing); animation: eq 0.9s ease-in-out infinite; }
+  .wave-btn.listening .bar { background: var(--recording); animation: eq 0.65s ease-in-out infinite; }
+  .wave-btn.done .bar { background: var(--success); }
+  .wave-btn .b2 { animation-delay: 0.1s; }
+  .wave-btn .b3 { animation-delay: 0.2s; }
+  .wave-btn .b4 { animation-delay: 0.3s; }
+  .wave-btn .b5 { animation-delay: 0.4s; }
+  @keyframes eq { 0%, 100% { transform: scaleY(0.45); } 50% { transform: scaleY(1.1); } }
+
+  .prompt {
+    flex: 1; min-width: 0; height: 34px; border: none; outline: none;
+    background: transparent; color: var(--text-primary);
+    font-size: 13.5px; font-weight: 400; font-family: inherit;
+  }
+  .prompt::placeholder { color: var(--text-tertiary); }
+
+  .mode-pill {
+    height: 26px; padding: 0 9px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--bg-raised);
+    color: var(--text-secondary); font-size: 11.5px; font-weight: 500;
+    cursor: pointer; flex-shrink: 0;
+    transition: background 140ms var(--ease), color 140ms var(--ease), transform 140ms var(--ease);
+  }
+  .mode-pill:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .mode-pill:active { transform: scale(0.96); }
+
+  .act-btn {
+    width: 30px; height: 30px; border-radius: 999px; border: none;
+    background: transparent; color: var(--text-secondary);
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; flex-shrink: 0;
+    transition: background 140ms var(--ease), color 140ms var(--ease), transform 140ms var(--ease);
+  }
+  .act-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .act-btn:active { transform: scale(0.94); }
+  .act-btn.active { background: var(--surface-selected); color: var(--accent); }
+  .act-btn.stop { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
+  .act-btn.stop:hover { background: rgba(239, 68, 68, 0.28); color: #fff; }
+  .hidden { display: none !important; }
 </style>
 </head>
 <body>
-<div class="shell">
-  <div class="header" id="drag-bar">
-    <div class="brand">
-      <div class="orb" id="orb"></div>
-      <span class="brand-name">Compuse</span>
-      <span class="status-pill" id="status-pill">Ready</span>
+<div class="island">
+  <div class="drawer" id="drawer-feed">
+    <div class="drawer-head" id="drag-feed">
+      <span class="drawer-title" id="feed-status">Compuse · Ready</span>
+      <div style="display:flex;gap:4px;">
+        <button class="ghost-btn" id="btn-see" type="button">See Screen</button>
+        <button class="ghost-btn" id="btn-comm" type="button">Queue</button>
+        <button class="ghost-btn" id="btn-clear" type="button">Collapse</button>
+      </div>
     </div>
-    <div class="header-actions">
-      <button class="icon-btn" id="btn-setup" type="button" title="AI Brains & Setup">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2z"/></svg>
-        <span>AI Brain</span>
-      </button>
-      <button class="icon-btn close" id="btn-close" type="button" title="Hide (Esc)">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
-      </button>
+    <div class="feed" id="feed"></div>
+  </div>
+
+  <div class="drawer" id="drawer-setup">
+    <div class="drawer-head" id="drag-setup">
+      <span class="drawer-title">AI Brain &amp; Mode</span>
+      <button class="ghost-btn" id="btn-setup-done" type="button">Done</button>
+    </div>
+    <div class="setup-body">
+      <div class="group">
+        <div class="group-head">
+          <span class="group-label">Existing Subscription</span>
+          <span class="group-tag ok">$0 API fee</span>
+        </div>
+        <div class="seg-row">
+          <button class="chip" data-provider="claude-cli" type="button">Claude</button>
+          <button class="chip" data-provider="codex-cli" type="button">ChatGPT</button>
+          <button class="chip" data-provider="gemini-cli" type="button">Gemini</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-head">
+          <span class="group-label">API Key</span>
+          <span class="group-tag" id="detect-tag">DPAPI encrypted</span>
+        </div>
+        <div class="key-row">
+          <input class="key-input" id="key-input" type="password" autocomplete="off" placeholder="fw_... / sk-... / sk-ant-... / AIza..." />
+          <button class="primary-btn" id="btn-save-key" type="button">Save</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-head">
+          <span class="group-label">Private Local</span>
+          <span class="group-tag ok">1.7 GB · Offline</span>
+        </div>
+        <button class="chip" data-provider="local-tiny" type="button" style="width:100%;">Use Local Ollama (Qwen3 1.7B)</button>
+      </div>
+
+      <div class="group">
+        <div class="group-head">
+          <span class="group-label">Control Mode</span>
+          <span class="group-tag" id="mode-tag">Adapts mid-speech</span>
+        </div>
+        <div class="seg-row four">
+          <button class="chip active" data-mode="dynamic" type="button">Dynamic</button>
+          <button class="chip" data-mode="ghost" type="button">Ghost</button>
+          <button class="chip" data-mode="takeover" type="button">Takeover</button>
+          <button class="chip" data-mode="point" type="button">Point</button>
+        </div>
+        <div class="sub-note" id="mode-note">Say "take over", "drag", "in the background", or ask about your screen.</div>
+      </div>
     </div>
   </div>
 
-  <div class="mode-section" id="mode-section">
-    <div class="segmented" role="tablist">
-      <button class="seg-btn active" data-mode="dynamic" type="button">Dynamic</button>
-      <button class="seg-btn" data-mode="ghost" type="button">Ghost</button>
-      <button class="seg-btn" data-mode="takeover" type="button">Takeover</button>
-      <button class="seg-btn" data-mode="point" type="button">Point</button>
-    </div>
-    <div class="mode-hint"><span class="dot"></span><span id="mode-desc">Adapts as you talk — say "take over", "drag", "in the background", or ask about your screen.</span></div>
-  </div>
-
-  <div class="body-area">
-    <div class="view" id="view-main">
-      <div class="feed" id="feed">
-        <div class="empty-state" id="empty-state">
-          <div class="empty-title">What should we do?</div>
-          <div class="empty-sub">Speak or type naturally. Move your mouse anytime to take back control.</div>
-          <div class="starters">
-            <button class="starter" data-prompt="? what is on my screen right now" type="button">
-              <span>What's on my screen right now?</span><span class="tag">Vision</span>
-            </button>
-            <button class="starter" data-prompt="take over and help me organize this window" type="button">
-              <span>Take over and organize this window</span><span class="tag">Takeover</span>
-            </button>
-            <button class="starter" data-prompt="commitments" type="button">
-              <span>Show my open commitments &amp; queue</span><span class="tag">Memory</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div class="composer-wrap">
-        <div class="composer">
-          <input id="prompt-input" type="text" autocomplete="off" spellcheck="false" placeholder="Ask Compuse, or say &quot;take over&quot;..." />
-          <button class="c-btn stop hidden" id="btn-stop" type="button">Stop</button>
-          <button class="c-btn mic" id="btn-voice" type="button" title="Voice (Ctrl+Alt+V)">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
-          </button>
-          <button class="c-btn send" id="btn-send" type="button" title="Send (Enter)">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
-          </button>
-        </div>
-        <div class="footer-bar">
-          <div class="quick-links">
-            <button class="q-pill" id="btn-see" type="button">See Screen</button>
-            <button class="q-pill" id="btn-comm" type="button">Queue</button>
-          </div>
-          <span>Ctrl+Alt+Space · Esc</span>
-        </div>
-      </div>
-    </div>
-
-    <div class="view hidden" id="view-setup">
-      <div class="setup-scroll">
-        <div class="setup-top">
-          <div class="setup-title">Choose your AI brain</div>
-          <button class="icon-btn" id="btn-back" type="button">Back</button>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <span class="card-title">Use Existing Subscription</span>
-            <span class="badge">$0 API Fee</span>
-          </div>
-          <div class="card-desc">Sign in once with your official local CLI. Zero extra billing.</div>
-          <div class="pill-row">
-            <button class="pick-btn" data-provider="claude-cli" type="button">Claude</button>
-            <button class="pick-btn" data-provider="codex-cli" type="button">ChatGPT</button>
-            <button class="pick-btn" data-provider="gemini-cli" type="button">Gemini</button>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <span class="card-title">Paste Any API Key</span>
-            <span class="badge blue">DPAPI Encrypted</span>
-          </div>
-          <div class="card-desc">Auto-detects Fireworks, OpenAI, Anthropic, Gemini, OpenRouter, Groq, xAI.</div>
-          <div class="key-row">
-            <input class="key-input" id="key-input" type="password" autocomplete="off" placeholder="fw_... / sk-... / sk-ant-... / AIza..." />
-            <button class="save-btn" id="btn-save-key" type="button">Save</button>
-          </div>
-          <div class="detect-note" id="detect-note">Stored locally with Windows DPAPI encryption.</div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <span class="card-title">100% Private Local Mode</span>
-            <span class="badge">&lt; 2 GB VRAM</span>
-          </div>
-          <div class="card-desc">Runs offline via local Ollama (Qwen3 1.7B + Top-16 shortlist). Zero bytes leave your PC.</div>
-          <button class="pick-btn" data-provider="local-tiny" type="button" style="width:100%;">Use Local Private (Qwen3 1.7B)</button>
-        </div>
-      </div>
-    </div>
+  <div class="capsule" id="capsule">
+    <button class="wave-btn" id="wave" type="button" title="Drag pill">
+      <span class="bar b1"></span><span class="bar b2"></span><span class="bar b3"></span><span class="bar b4"></span><span class="bar b5"></span>
+    </button>
+    <input class="prompt" id="prompt" type="text" autocomplete="off" spellcheck="false" placeholder="Ask Compuse, or say &quot;take over&quot;..." />
+    <button class="mode-pill" id="mode-pill" type="button" title="Switch control mode">Dynamic</button>
+    <button class="act-btn stop hidden" id="btn-stop" type="button" title="Stop active run">
+      <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor"><rect width="10" height="10" x="1" y="1" rx="2"/></svg>
+    </button>
+    <button class="act-btn" id="btn-voice" type="button" title="Speak (Ctrl+Alt+V)">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+    </button>
+    <button class="act-btn" id="btn-setup" type="button" title="AI Brain &amp; Setup">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+    </button>
   </div>
 </div>
 
 <script>
-const MODE_DESCS = {
-  dynamic: 'Adapts as you talk — say "take over", "drag", "in the background", or ask about your screen.',
-  ghost: 'Works in background — never touches your mouse or steals window focus.',
-  takeover: 'Controls mouse, drag & keyboard on your active window — yields instantly if you move your mouse.',
-  point: 'Highlights the matching UI element on screen without clicking.'
+const MODES = ['dynamic', 'ghost', 'takeover', 'point'];
+const MODE_META = {
+  dynamic: ['Dynamic', 'Adapts mid-speech', 'Say "take over", "drag", "in the background", or ask about your screen.'],
+  ghost: ['Ghost', 'No mouse takeover', 'Works in background without touching your mouse or stealing focus.'],
+  takeover: ['Takeover', 'Full cursor control', 'Uses mouse, drag & keyboard — yields instantly if you move your mouse.'],
+  point: ['Point', 'Highlight only', 'Draws a visual guide around the target element without clicking.']
 };
 
+let activeMode = 'dynamic';
 let currentRunId = 0;
-let setupOpen = false;
+let activeDrawer = 'none';
 
 function post(payload) {
   if (window.ipc && window.ipc.postMessage) {
@@ -390,24 +308,49 @@ function post(payload) {
   }
 }
 
-function toggleSetup(force) {
-  setupOpen = typeof force === 'boolean' ? force : !setupOpen;
-  document.getElementById('view-main').classList.toggle('hidden', setupOpen);
-  document.getElementById('view-setup').classList.toggle('hidden', !setupOpen);
-  document.getElementById('mode-section').style.display = setupOpen ? 'none' : 'block';
-  document.getElementById('btn-setup').classList.toggle('active', setupOpen);
-  if (!setupOpen) {
-    setTimeout(() => document.getElementById('prompt-input').focus(), 40);
+function setDrawer(next) {
+  activeDrawer = next;
+  document.getElementById('drawer-feed').classList.toggle('open', next === 'feed');
+  document.getElementById('drawer-setup').classList.toggle('open', next === 'setup');
+  document.getElementById('btn-setup').classList.toggle('active', next === 'setup');
+  const h = next === 'setup' ? 378 : next === 'feed' ? 316 : 54;
+  post({ type: 'resize', height: h });
+  if (next !== 'setup') {
+    setTimeout(() => document.getElementById('prompt').focus(), 30);
   }
 }
 
-document.getElementById('drag-bar').addEventListener('mousedown', (e) => {
-  if (e.target.closest('button')) return;
-  post({ type: 'drag' });
+function selectMode(mode) {
+  activeMode = mode;
+  const [label, tag, note] = MODE_META[mode] || MODE_META.dynamic;
+  document.getElementById('mode-pill').textContent = label;
+  document.getElementById('mode-tag').textContent = tag;
+  document.getElementById('mode-note').textContent = note;
+  document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+  post({ type: 'mode', mode });
+}
+
+['wave', 'drag-feed', 'drag-setup'].forEach((id) => {
+  document.getElementById(id).addEventListener('mousedown', (e) => {
+    if (e.target.closest('button') && id !== 'wave') return;
+    post({ type: 'drag' });
+  });
 });
-document.getElementById('btn-close').addEventListener('click', () => post({ type: 'hide' }));
-document.getElementById('btn-setup').addEventListener('click', () => toggleSetup());
-document.getElementById('btn-back').addEventListener('click', () => toggleSetup(false));
+
+document.getElementById('mode-pill').addEventListener('click', () => {
+  const next = MODES[(MODES.indexOf(activeMode) + 1) % MODES.length];
+  selectMode(next);
+});
+
+document.querySelectorAll('[data-mode]').forEach((btn) => {
+  btn.addEventListener('click', () => selectMode(btn.dataset.mode));
+});
+
+document.getElementById('btn-setup').addEventListener('click', () => {
+  setDrawer(activeDrawer === 'setup' ? 'none' : 'setup');
+});
+document.getElementById('btn-setup-done').addEventListener('click', () => setDrawer('none'));
+document.getElementById('btn-clear').addEventListener('click', () => setDrawer('none'));
 document.getElementById('btn-voice').addEventListener('click', () => post({ type: 'voice' }));
 document.getElementById('btn-see').addEventListener('click', () => post({ type: 'see' }));
 document.getElementById('btn-comm').addEventListener('click', () => post({ type: 'commitments' }));
@@ -415,43 +358,26 @@ document.getElementById('btn-stop').addEventListener('click', () => {
   if (currentRunId) post({ type: 'stop', id: currentRunId });
 });
 
-document.querySelectorAll('.seg-btn').forEach((btn) => {
+document.querySelectorAll('[data-provider]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    const mode = btn.dataset.mode;
-    document.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
-    document.getElementById('mode-desc').textContent = MODE_DESCS[mode] || '';
-    post({ type: 'mode', mode });
-  });
-});
-
-document.querySelectorAll('.starter').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const text = btn.dataset.prompt;
-    if (text) post({ type: 'submit', text });
-  });
-});
-
-document.querySelectorAll('.pick-btn').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const provider = btn.dataset.provider;
-    post({ type: 'submit', text: 'provider: ' + provider });
-    toggleSetup(false);
+    post({ type: 'submit', text: 'provider: ' + btn.dataset.provider });
+    setDrawer('feed');
   });
 });
 
 const keyInput = document.getElementById('key-input');
-const detectNote = document.getElementById('detect-note');
+const detectTag = document.getElementById('detect-tag');
 keyInput.addEventListener('input', () => {
   const v = keyInput.value.trim();
-  let label = 'Stored locally with Windows DPAPI encryption.';
-  if (v.startsWith('fw_')) label = 'Detected: Fireworks AI (auto-routed Flash + Qwen4-Max)';
-  else if (v.startsWith('sk-ant-')) label = 'Detected: Anthropic Claude';
-  else if (v.startsWith('sk-or-')) label = 'Detected: OpenRouter';
-  else if (v.startsWith('AIza')) label = 'Detected: Google Gemini';
-  else if (v.startsWith('gsk_')) label = 'Detected: Groq';
-  else if (v.startsWith('xai-')) label = 'Detected: xAI Grok';
-  else if (v.startsWith('sk-')) label = 'Detected: OpenAI';
-  detectNote.textContent = label;
+  let label = 'DPAPI encrypted';
+  if (v.startsWith('fw_')) label = 'Fireworks AI';
+  else if (v.startsWith('sk-ant-')) label = 'Anthropic Claude';
+  else if (v.startsWith('sk-or-')) label = 'OpenRouter';
+  else if (v.startsWith('AIza')) label = 'Google Gemini';
+  else if (v.startsWith('gsk_')) label = 'Groq';
+  else if (v.startsWith('xai-')) label = 'xAI Grok';
+  else if (v.startsWith('sk-')) label = 'OpenAI';
+  detectTag.textContent = label;
 });
 
 document.getElementById('btn-save-key').addEventListener('click', () => {
@@ -459,43 +385,46 @@ document.getElementById('btn-save-key').addEventListener('click', () => {
   if (!key) return;
   post({ type: 'save_key', key });
   keyInput.value = '';
-  toggleSetup(false);
+  setDrawer('feed');
 });
 
-const promptInput = document.getElementById('prompt-input');
-function submitPrompt() {
-  const text = promptInput.value.trim();
+const promptEl = document.getElementById('prompt');
+function sendPrompt() {
+  const text = promptEl.value.trim();
   if (!text) return;
-  promptInput.value = '';
+  promptEl.value = '';
+  setDrawer('feed');
   post({ type: 'submit', text });
 }
-document.getElementById('btn-send').addEventListener('click', submitPrompt);
-promptInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') { e.preventDefault(); submitPrompt(); }
-  else if (e.key === 'Escape') { e.preventDefault(); post({ type: 'hide' }); }
+promptEl.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); sendPrompt(); }
+  else if (e.key === 'Escape') {
+    e.preventDefault();
+    if (activeDrawer !== 'none') setDrawer('none');
+    else post({ type: 'hide' });
+  }
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    if (setupOpen) toggleSetup(false);
+    if (activeDrawer !== 'none') setDrawer('none');
     else post({ type: 'hide' });
   }
 });
 
 window.__compuse = {
   append(speaker, text) {
-    const empty = document.getElementById('empty-state');
-    if (empty) empty.remove();
+    if (activeDrawer !== 'setup') setDrawer('feed');
     const feed = document.getElementById('feed');
     const div = document.createElement('div');
     const isUser = speaker === 'You';
     const isStep = speaker === 'Step';
-    const isOk = text.includes('Committed') || text.includes('Done') || text.includes('Active AI brain');
-    div.className = 'msg ' + (isUser ? 'user' : isStep ? 'step' : 'assistant' + (isOk ? ' ok' : ''));
-    if (!isStep) {
-      const head = document.createElement('div');
-      head.className = 'msg-head';
-      head.textContent = speaker;
-      div.appendChild(head);
+    const isOk = text.includes('Committed') || text.includes('Done') || text.includes('Active AI brain') || text.includes('Saved ');
+    div.className = 'row ' + (isUser ? 'user' : isStep ? 'step' : 'assistant' + (isOk ? ' ok' : ''));
+    if (!isStep && !isUser) {
+      const meta = document.createElement('div');
+      meta.className = 'row-meta';
+      meta.textContent = speaker;
+      div.appendChild(meta);
     }
     const body = document.createElement('div');
     body.textContent = text;
@@ -504,21 +433,21 @@ window.__compuse = {
     feed.scrollTop = feed.scrollHeight;
   },
   setStatus(text) {
-    const pill = document.getElementById('status-pill');
     const clean = text.replace(/^Compuse Companion\s*[•·-]\s*/i, '');
-    pill.textContent = clean;
-    const orb = document.getElementById('orb');
+    document.getElementById('feed-status').textContent = 'Compuse · ' + clean;
+    const wave = document.getElementById('wave');
     const lower = clean.toLowerCase();
-    orb.classList.toggle('running', lower.includes('running') || lower.includes('listening') || lower.includes('looking'));
-    orb.classList.toggle('done', lower.includes('ready') || lower.includes('done'));
+    wave.classList.toggle('listening', lower.includes('listening'));
+    wave.classList.toggle('running', lower.includes('running') || lower.includes('looking'));
+    wave.classList.toggle('done', lower.includes('ready') || lower.includes('done'));
   },
   setRun(id) {
     currentRunId = id || 0;
     document.getElementById('btn-stop').classList.toggle('hidden', currentRunId === 0);
-    document.getElementById('btn-send').classList.toggle('hidden', currentRunId !== 0);
+    document.getElementById('btn-voice').classList.toggle('hidden', currentRunId !== 0);
   },
-  openSetup() { toggleSetup(true); },
-  focusInput() { if (!setupOpen) promptInput.focus(); }
+  openSetup() { setDrawer('setup'); },
+  focusInput() { if (activeDrawer !== 'setup') promptEl.focus(); }
 };
 </script>
 </body>

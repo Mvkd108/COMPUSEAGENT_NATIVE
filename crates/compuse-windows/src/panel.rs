@@ -22,19 +22,19 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetClientRect,
-    GetMessageW, GetSystemMetrics, GetWindowLongPtrW, HTCAPTION, IsWindowVisible, MSG,
-    PostMessageW, PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_HIDE, SW_SHOW,
-    SendMessageW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, TranslateMessage, WM_APP,
-    WM_CLOSE, WM_DESTROY, WM_ERASEBKGND, WM_NCLBUTTONDOWN, WM_SIZE, WNDCLASSW, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, HTCAPTION, IsWindowVisible,
+    MSG, PostMessageW, PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_HIDE, SW_SHOW,
+    SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, TranslateMessage, WM_APP, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND,
+    WM_NCLBUTTONDOWN, WM_SIZE, WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::w;
 use wry::dpi::{PhysicalPosition, PhysicalSize};
 use wry::{Rect, WebView, WebViewBuilder};
 
 const PANEL_HTML: &str = include_str!("panel_ui.html");
-const PANEL_WIDTH: i32 = 464;
-const PANEL_HEIGHT: i32 = 568;
+const PANEL_WIDTH: i32 = 468;
+const PANEL_HEIGHT: i32 = 54;
 
 const WM_PANEL_TOGGLE: u32 = WM_APP + 10;
 const WM_PANEL_SHOW: u32 = WM_APP + 11;
@@ -42,9 +42,10 @@ const WM_PANEL_EVAL: u32 = WM_APP + 12;
 const WM_PANEL_QUIT: u32 = WM_APP + 14;
 const WM_PANEL_DRAG: u32 = WM_APP + 16;
 const WM_PANEL_HIDE: u32 = WM_APP + 17;
+const WM_PANEL_RESIZE: u32 = WM_APP + 18;
 
-const COLOR_BG: COLORREF = COLORREF(0x0013_0D0B);
-const COLOR_WINDOW_BORDER: u32 = 0x002E_221C;
+const COLOR_BG: COLORREF = COLORREF(0x0019_1716);
+const COLOR_WINDOW_BORDER: u32 = 0x002C_2926;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PanelMode {
@@ -265,6 +266,14 @@ fn handle_ipc_message(raw: &str, hwnd_raw: usize, events: &Sender<PanelEvent>) {
         "hide" => unsafe {
             let _ = PostMessageW(Some(hwnd), WM_PANEL_HIDE, WPARAM(0), LPARAM(0));
         },
+        "resize" => {
+            if let Some(h) = val.get("height").and_then(serde_json::Value::as_u64) {
+                let clamped = (h as usize).clamp(54, 460);
+                unsafe {
+                    let _ = PostMessageW(Some(hwnd), WM_PANEL_RESIZE, WPARAM(clamped), LPARAM(0));
+                }
+            }
+        }
         "submit" => {
             if let Some(text) = val.get("text").and_then(serde_json::Value::as_str) {
                 let trimmed = text.trim();
@@ -339,8 +348,8 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
 
     let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
     let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
-    let x = (screen_w - PANEL_WIDTH - 24).max(16);
-    let y = (screen_h - PANEL_HEIGHT - 112).max(24);
+    let x = ((screen_w - PANEL_WIDTH) / 2).max(16);
+    let y = (screen_h - PANEL_HEIGHT - 64).max(24);
 
     let hwnd = match unsafe {
         CreateWindowExW(
@@ -379,7 +388,7 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
     let ipc_events = events.clone();
     let webview = match WebViewBuilder::new()
         .with_html(PANEL_HTML)
-        .with_background_color((11, 13, 19, 255))
+        .with_background_color((22, 23, 25, 255))
         .with_bounds(Rect {
             position: PhysicalPosition::new(0, 0).into(),
             size: PhysicalSize::new(width, height).into(),
@@ -488,6 +497,26 @@ unsafe extern "system" fn panel_window_proc(
         WM_PANEL_HIDE => {
             unsafe {
                 let _ = ShowWindow(hwnd, SW_HIDE);
+            }
+            LRESULT(0)
+        }
+        WM_PANEL_RESIZE => {
+            let new_h = wparam.0 as i32;
+            let mut wr = RECT::default();
+            if unsafe { GetWindowRect(hwnd, &mut wr) }.is_ok() {
+                let width = (wr.right - wr.left).max(PANEL_WIDTH);
+                let new_top = (wr.bottom - new_h).max(20);
+                unsafe {
+                    let _ = SetWindowPos(
+                        hwnd,
+                        None,
+                        wr.left,
+                        new_top,
+                        width,
+                        new_h,
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
             }
             LRESULT(0)
         }
