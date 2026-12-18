@@ -1140,8 +1140,9 @@ pub fn run_tray_daemon() -> Result<(), String> {
         "Compuse Ready",
         "Click the Voice Orb or press Ctrl+Alt+Space (Panel) / Ctrl+Alt+V (Voice).",
     );
-    if !crate::config::has_any_api_key() {
-        prompt_and_save_api_key();
+    if !crate::config::has_any_api_key() && crate::config::load_config().default_provider.is_none()
+    {
+        panel.open_setup();
     }
     let mut last_active_app: Option<String> = foreground_non_compuse_app();
     while !stopped.load(Ordering::SeqCst) {
@@ -1204,11 +1205,23 @@ pub fn run_tray_daemon() -> Result<(), String> {
                     panel.append_line("Commitments", &summary);
                 }
                 compuse_windows::panel::PanelEvent::ConfigureKey => {
-                    panel.append_line(
-                        "Setup",
-                        "Paste any API key in the dialog, OR type `provider: claude-cli`, `provider: codex-cli`, `provider: gemini-cli` ($0 existing sub), or `provider: local-tiny` (<2GB private local).",
-                    );
-                    prompt_and_save_api_key();
+                    panel.open_setup();
+                }
+                compuse_windows::panel::PanelEvent::SaveKey(raw_key) => {
+                    match crate::config::save_detected_key(&raw_key) {
+                        Ok(provider) => {
+                            panel.append_line(
+                                "Compuse",
+                                &format!(
+                                    "Saved {provider} API key securely with Windows DPAPI encryption."
+                                ),
+                            );
+                            panel.set_status(&format!("Ready · {provider}"));
+                        }
+                        Err(error) => {
+                            panel.append_line("Compuse", &format!("Could not save key: {error}"));
+                        }
+                    }
                 }
                 compuse_windows::panel::PanelEvent::SetMode(mode) => {
                     selected_mode = mode;

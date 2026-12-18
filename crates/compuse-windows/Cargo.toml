@@ -10,8 +10,11 @@ compuse-agent.workspace = true
 compuse-observer.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6.2"
+serde_json.workspace = true
 windows = { workspace = true, features = ["Win32_UI_Controls"] }
 windows-core.workspace = true
+wry = "0.58.2"
 
 [lints.rust]
 unsafe_code = "deny"

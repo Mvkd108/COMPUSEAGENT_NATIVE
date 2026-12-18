@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Compuse</title>
+<style>
+  :root {
+    --bg: #0b0d13;
+    --surface: #121622;
+    --surface-2: #181d2c;
+    --surface-hover: #1f2638;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --text: #f3f6fc;
+    --muted: #8c96aa;
+    --dim: #5c6578;
+    --accent: #3b82f6;
+    --accent-hover: #2563eb;
+    --accent-soft: rgba(59, 130, 246, 0.14);
+    --emerald: #10b981;
+    --emerald-soft: rgba(16, 185, 129, 0.14);
+    --danger: #ef4444;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-user-select: none; user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: radial-gradient(120% 60% at 50% 0%, rgba(59, 130, 246, 0.11), transparent 55%), var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-size: 13.5px; line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell {
+    display: flex; flex-direction: column; height: 100%; width: 100%;
+    border: 1px solid var(--border);
+  }
+  .header {
+    display: flex; align-items: center; justify-content: space-between;
+    height: 46px; padding: 0 14px;
+    border-bottom: 1px solid var(--border);
+    cursor: grab; flex-shrink: 0;
+  }
+  .header:active { cursor: grabbing; }
+  .brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .orb {
+    width: 11px; height: 11px; border-radius: 50%; flex-shrink: 0;
+    background: radial-gradient(circle at 35% 30%, #93c5fd, #2563eb);
+    box-shadow: 0 0 12px rgba(59, 130, 246, 0.75);
+    transition: background 220ms var(--ease), box-shadow 220ms var(--ease), transform 220ms var(--ease);
+  }
+  .orb.running {
+    background: radial-gradient(circle at 35% 30%, #e9d5ff, #8b5cf6);
+    box-shadow: 0 0 16px rgba(139, 92, 246, 0.9);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  .orb.done {
+    background: radial-gradient(circle at 35% 30%, #a7f3d0, #10b981);
+    box-shadow: 0 0 12px rgba(16, 185, 129, 0.8);
+  }
+  @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.22); } }
+  .brand-name { font-weight: 600; font-size: 13.5px; letter-spacing: -0.015em; }
+  .status-pill {
+    font-size: 11.5px; color: var(--muted);
+    background: rgba(255, 255, 255, 0.045); border: 1px solid var(--border);
+    padding: 2px 8px; border-radius: 999px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 210px;
+  }
+  .header-actions { display: flex; align-items: center; gap: 6px; }
+  .icon-btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 28px; padding: 0 9px; border-radius: 8px;
+    border: 1px solid var(--border); background: rgba(255, 255, 255, 0.03);
+    color: var(--muted); font-size: 12px; font-weight: 500; cursor: pointer;
+    transition: all 150ms var(--ease);
+  }
+  .icon-btn:hover { color: var(--text); background: var(--surface-hover); border-color: var(--border-strong); }
+  .icon-btn.active { color: #bfdbfe; background: var(--accent-soft); border-color: rgba(59, 130, 246, 0.4); }
+  .icon-btn.close { width: 28px; padding: 0; justify-content: center; }
+
+  .mode-section { padding: 10px 14px 8px; flex-shrink: 0; }
+  .segmented {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+    padding: 3px; border-radius: 11px;
+    background: var(--surface); border: 1px solid var(--border);
+  }
+  .seg-btn {
+    height: 30px; border: none; border-radius: 8px; background: transparent;
+    color: var(--muted); font-size: 12.5px; font-weight: 500; cursor: pointer;
+    transition: all 180ms var(--ease);
+  }
+  .seg-btn:hover { color: var(--text); }
+  .seg-btn.active {
+    background: linear-gradient(180deg, #3b82f6, #2563eb);
+    color: #ffffff; font-weight: 600;
+    box-shadow: 0 2px 10px rgba(37, 99, 235, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  }
+  .mode-hint {
+    margin-top: 7px; font-size: 11.8px; color: var(--muted);
+    display: flex; align-items: center; gap: 6px; padding: 0 2px;
+  }
+  .mode-hint .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
+
+  .body-area { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+  .view {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    transition: opacity 200ms var(--ease), transform 220ms var(--ease);
+  }
+  .view.hidden { opacity: 0; pointer-events: none; transform: translateY(8px); }
+
+  .feed {
+    flex: 1; overflow-y: auto; padding: 6px 14px 12px;
+    display: flex; flex-direction: column; gap: 8px;
+    -webkit-user-select: text; user-select: text;
+  }
+  .feed::-webkit-scrollbar { width: 5px; }
+  .feed::-webkit-scrollbar-track { background: transparent; }
+  .feed::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 99px; }
+  .feed::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.24); }
+
+  .empty-state {
+    margin: auto 0; padding: 12px 2px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .empty-title { font-size: 15px; font-weight: 600; letter-spacing: -0.02em; color: var(--text); }
+  .empty-sub { font-size: 12.5px; color: var(--muted); margin-top: -6px; }
+  .starters { display: flex; flex-direction: column; gap: 6px; }
+  .starter {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 12px; border-radius: 10px; text-align: left;
+    background: var(--surface); border: 1px solid var(--border);
+    color: var(--text); font-size: 12.8px; cursor: pointer;
+    transition: all 160ms var(--ease);
+  }
+  .starter:hover { background: var(--surface-hover); border-color: var(--border-strong); transform: translateY(-1px); }
+  .starter span.tag { font-size: 11px; color: var(--muted); font-family: "Cascadia Code", Consolas, monospace; }
+
+  .msg {
+    padding: 9px 12px; border-radius: 11px; max-width: 94%;
+    font-size: 13px; white-space: pre-wrap; word-break: break-word;
+    animation: msgIn 190ms var(--ease) both;
+  }
+  @keyframes msgIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+  .msg.user {
+    align-self: flex-end;
+    background: var(--accent-soft); border: 1px solid rgba(59, 130, 246, 0.28); color: #eff6ff;
+  }
+  .msg.assistant {
+    align-self: flex-start;
+    background: var(--surface); border: 1px solid var(--border); color: var(--text);
+  }
+  .msg.step {
+    align-self: flex-start; padding: 6px 10px;
+    background: rgba(255, 255, 255, 0.025); border: 1px solid var(--border);
+    color: var(--muted); font-size: 12px; font-family: "Cascadia Code", Consolas, monospace;
+  }
+  .msg-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    font-size: 11px; font-weight: 600; color: #93c5fd; margin-bottom: 3px;
+  }
+  .msg.user .msg-head { color: #bfdbfe; }
+  .msg.assistant.ok .msg-head { color: #34d399; }
+
+  .composer-wrap {
+    padding: 8px 14px 10px; border-top: 1px solid var(--border);
+    background: rgba(11, 13, 19, 0.92); flex-shrink: 0;
+  }
+  .composer {
+    display: flex; align-items: center; gap: 6px;
+    padding: 5px 5px 5px 12px; border-radius: 12px;
+    background: var(--surface); border: 1px solid var(--border-strong);
+    transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease);
+  }
+  .composer:focus-within {
+    border-color: rgba(59, 130, 246, 0.65);
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.16);
+  }
+  .composer input {
+    flex: 1; min-width: 0; height: 32px; border: none; outline: none;
+    background: transparent; color: var(--text); font-size: 13.5px;
+    font-family: inherit;
+  }
+  .composer input::placeholder { color: var(--dim); }
+  .c-btn {
+    width: 34px; height: 34px; border-radius: 9px; border: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; flex-shrink: 0; transition: all 150ms var(--ease);
+  }
+  .c-btn.mic { background: transparent; color: var(--muted); }
+  .c-btn.mic:hover { background: var(--surface-hover); color: var(--text); }
+  .c-btn.send {
+    background: linear-gradient(180deg, #3b82f6, #2563eb); color: #fff;
+    box-shadow: 0 2px 10px rgba(37, 99, 235, 0.35);
+  }
+  .c-btn.send:hover { filter: brightness(1.08); }
+  .c-btn.stop {
+    width: auto; padding: 0 11px; gap: 5px; font-size: 12px; font-weight: 600;
+    background: rgba(239, 68, 68, 0.16); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35);
+  }
+  .c-btn.stop:hover { background: rgba(239, 68, 68, 0.28); color: #fff; }
+  .c-btn.hidden { display: none; }
+
+  .footer-bar {
+    margin-top: 8px; display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; color: var(--dim);
+  }
+  .quick-links { display: flex; gap: 6px; }
+  .q-pill {
+    border: 1px solid var(--border); background: transparent; color: var(--muted);
+    font-size: 11.5px; padding: 3px 9px; border-radius: 7px; cursor: pointer;
+    transition: all 150ms var(--ease);
+  }
+  .q-pill:hover { color: var(--text); background: var(--surface-hover); border-color: var(--border-strong); }
+
+  .setup-scroll {
+    flex: 1; overflow-y: auto; padding: 12px 14px 16px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .setup-scroll::-webkit-scrollbar { width: 5px; }
+  .setup-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 99px; }
+  .setup-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 2px; }
+  .setup-title { font-size: 15px; font-weight: 600; letter-spacing: -0.02em; }
+  .card {
+    padding: 12px; border-radius: 12px;
+    background: var(--surface); border: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .card-head { display: flex; align-items: center; justify-content: space-between; }
+  .card-title { font-size: 13px; font-weight: 600; }
+  .badge {
+    font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+    background: var(--emerald-soft); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.3);
+  }
+  .badge.blue { background: var(--accent-soft); color: #93c5fd; border-color: rgba(59, 130, 246, 0.3); }
+  .card-desc { font-size: 12px; color: var(--muted); }
+  .pill-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .pick-btn {
+    height: 34px; border-radius: 9px; border: 1px solid var(--border-strong);
+    background: var(--surface-2); color: var(--text); font-size: 12.2px; font-weight: 500;
+    cursor: pointer; transition: all 150ms var(--ease);
+  }
+  .pick-btn:hover { background: var(--accent-soft); border-color: rgba(59, 130, 246, 0.5); color: #fff; }
+  .key-row { display: flex; gap: 6px; }
+  .key-input {
+    flex: 1; height: 34px; padding: 0 10px; border-radius: 9px;
+    border: 1px solid var(--border-strong); background: var(--bg);
+    color: var(--text); font-size: 12.5px; outline: none;
+    font-family: "Cascadia Code", Consolas, monospace;
+  }
+  .key-input:focus { border-color: rgba(59, 130, 246, 0.65); }
+  .save-btn {
+    height: 34px; padding: 0 13px; border-radius: 9px; border: none;
+    background: linear-gradient(180deg, #3b82f6, #2563eb); color: #fff;
+    font-size: 12.2px; font-weight: 600; cursor: pointer;
+  }
+  .save-btn:hover { filter: brightness(1.08); }
+  .detect-note { font-size: 11.5px; color: #93c5fd; min-height: 16px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="header" id="drag-bar">
+    <div class="brand">
+      <div class="orb" id="orb"></div>
+      <span class="brand-name">Compuse</span>
+      <span class="status-pill" id="status-pill">Ready</span>
+    </div>
+    <div class="header-actions">
+      <button class="icon-btn" id="btn-setup" type="button" title="AI Brains & Setup">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2z"/></svg>
+        <span>AI Brain</span>
+      </button>
+      <button class="icon-btn close" id="btn-close" type="button" title="Hide (Esc)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="mode-section" id="mode-section">
+    <div class="segmented" role="tablist">
+      <button class="seg-btn active" data-mode="dynamic" type="button">Dynamic</button>
+      <button class="seg-btn" data-mode="ghost" type="button">Ghost</button>
+      <button class="seg-btn" data-mode="takeover" type="button">Takeover</button>
+      <button class="seg-btn" data-mode="point" type="button">Point</button>
+    </div>
+    <div class="mode-hint"><span class="dot"></span><span id="mode-desc">Adapts as you talk — say "take over", "drag", "in the background", or ask about your screen.</span></div>
+  </div>
+
+  <div class="body-area">
+    <div class="view" id="view-main">
+      <div class="feed" id="feed">
+        <div class="empty-state" id="empty-state">
+          <div class="empty-title">What should we do?</div>
+          <div class="empty-sub">Speak or type naturally. Move your mouse anytime to take back control.</div>
+          <div class="starters">
+            <button class="starter" data-prompt="? what is on my screen right now" type="button">
+              <span>What's on my screen right now?</span><span class="tag">Vision</span>
+            </button>
+            <button class="starter" data-prompt="take over and help me organize this window" type="button">
+              <span>Take over and organize this window</span><span class="tag">Takeover</span>
+            </button>
+            <button class="starter" data-prompt="commitments" type="button">
+              <span>Show my open commitments &amp; queue</span><span class="tag">Memory</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="composer-wrap">
+        <div class="composer">
+          <input id="prompt-input" type="text" autocomplete="off" spellcheck="false" placeholder="Ask Compuse, or say &quot;take over&quot;..." />
+          <button class="c-btn stop hidden" id="btn-stop" type="button">Stop</button>
+          <button class="c-btn mic" id="btn-voice" type="button" title="Voice (Ctrl+Alt+V)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+          </button>
+          <button class="c-btn send" id="btn-send" type="button" title="Send (Enter)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+          </button>
+        </div>
+        <div class="footer-bar">
+          <div class="quick-links">
+            <button class="q-pill" id="btn-see" type="button">See Screen</button>
+            <button class="q-pill" id="btn-comm" type="button">Queue</button>
+          </div>
+          <span>Ctrl+Alt+Space · Esc</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="view hidden" id="view-setup">
+      <div class="setup-scroll">
+        <div class="setup-top">
+          <div class="setup-title">Choose your AI brain</div>
+          <button class="icon-btn" id="btn-back" type="button">Back</button>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Use Existing Subscription</span>
+            <span class="badge">$0 API Fee</span>
+          </div>
+          <div class="card-desc">Sign in once with your official local CLI. Zero extra billing.</div>
+          <div class="pill-row">
+            <button class="pick-btn" data-provider="claude-cli" type="button">Claude</button>
+            <button class="pick-btn" data-provider="codex-cli" type="button">ChatGPT</button>
+            <button class="pick-btn" data-provider="gemini-cli" type="button">Gemini</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Paste Any API Key</span>
+            <span class="badge blue">DPAPI Encrypted</span>
+          </div>
+          <div class="card-desc">Auto-detects Fireworks, OpenAI, Anthropic, Gemini, OpenRouter, Groq, xAI.</div>
+          <div class="key-row">
+            <input class="key-input" id="key-input" type="password" autocomplete="off" placeholder="fw_... / sk-... / sk-ant-... / AIza..." />
+            <button class="save-btn" id="btn-save-key" type="button">Save</button>
+          </div>
+          <div class="detect-note" id="detect-note">Stored locally with Windows DPAPI encryption.</div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">100% Private Local Mode</span>
+            <span class="badge">&lt; 2 GB VRAM</span>
+          </div>
+          <div class="card-desc">Runs offline via local Ollama (Qwen3 1.7B + Top-16 shortlist). Zero bytes leave your PC.</div>
+          <button class="pick-btn" data-provider="local-tiny" type="button" style="width:100%;">Use Local Private (Qwen3 1.7B)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const MODE_DESCS = {
+  dynamic: 'Adapts as you talk — say "take over", "drag", "in the background", or ask about your screen.',
+  ghost: 'Works in background — never touches your mouse or steals window focus.',
+  takeover: 'Controls mouse, drag & keyboard on your active window — yields instantly if you move your mouse.',
+  point: 'Highlights the matching UI element on screen without clicking.'
+};
+
+let currentRunId = 0;
+let setupOpen = false;
+
+function post(payload) {
+  if (window.ipc && window.ipc.postMessage) {
+    window.ipc.postMessage(JSON.stringify(payload));
+  }
+}
+
+function toggleSetup(force) {
+  setupOpen = typeof force === 'boolean' ? force : !setupOpen;
+  document.getElementById('view-main').classList.toggle('hidden', setupOpen);
+  document.getElementById('view-setup').classList.toggle('hidden', !setupOpen);
+  document.getElementById('mode-section').style.display = setupOpen ? 'none' : 'block';
+  document.getElementById('btn-setup').classList.toggle('active', setupOpen);
+  if (!setupOpen) {
+    setTimeout(() => document.getElementById('prompt-input').focus(), 40);
+  }
+}
+
+document.getElementById('drag-bar').addEventListener('mousedown', (e) => {
+  if (e.target.closest('button')) return;
+  post({ type: 'drag' });
+});
+document.getElementById('btn-close').addEventListener('click', () => post({ type: 'hide' }));
+document.getElementById('btn-setup').addEventListener('click', () => toggleSetup());
+document.getElementById('btn-back').addEventListener('click', () => toggleSetup(false));
+document.getElementById('btn-voice').addEventListener('click', () => post({ type: 'voice' }));
+document.getElementById('btn-see').addEventListener('click', () => post({ type: 'see' }));
+document.getElementById('btn-comm').addEventListener('click', () => post({ type: 'commitments' }));
+document.getElementById('btn-stop').addEventListener('click', () => {
+  if (currentRunId) post({ type: 'stop', id: currentRunId });
+});
+
+document.querySelectorAll('.seg-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const mode = btn.dataset.mode;
+    document.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    document.getElementById('mode-desc').textContent = MODE_DESCS[mode] || '';
+    post({ type: 'mode', mode });
+  });
+});
+
+document.querySelectorAll('.starter').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const text = btn.dataset.prompt;
+    if (text) post({ type: 'submit', text });
+  });
+});
+
+document.querySelectorAll('.pick-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const provider = btn.dataset.provider;
+    post({ type: 'submit', text: 'provider: ' + provider });
+    toggleSetup(false);
+  });
+});
+
+const keyInput = document.getElementById('key-input');
+const detectNote = document.getElementById('detect-note');
+keyInput.addEventListener('input', () => {
+  const v = keyInput.value.trim();
+  let label = 'Stored locally with Windows DPAPI encryption.';
+  if (v.startsWith('fw_')) label = 'Detected: Fireworks AI (auto-routed Flash + Qwen4-Max)';
+  else if (v.startsWith('sk-ant-')) label = 'Detected: Anthropic Claude';
+  else if (v.startsWith('sk-or-')) label = 'Detected: OpenRouter';
+  else if (v.startsWith('AIza')) label = 'Detected: Google Gemini';
+  else if (v.startsWith('gsk_')) label = 'Detected: Groq';
+  else if (v.startsWith('xai-')) label = 'Detected: xAI Grok';
+  else if (v.startsWith('sk-')) label = 'Detected: OpenAI';
+  detectNote.textContent = label;
+});
+
+document.getElementById('btn-save-key').addEventListener('click', () => {
+  const key = keyInput.value.trim();
+  if (!key) return;
+  post({ type: 'save_key', key });
+  keyInput.value = '';
+  toggleSetup(false);
+});
+
+const promptInput = document.getElementById('prompt-input');
+function submitPrompt() {
+  const text = promptInput.value.trim();
+  if (!text) return;
+  promptInput.value = '';
+  post({ type: 'submit', text });
+}
+document.getElementById('btn-send').addEventListener('click', submitPrompt);
+promptInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); submitPrompt(); }
+  else if (e.key === 'Escape') { e.preventDefault(); post({ type: 'hide' }); }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (setupOpen) toggleSetup(false);
+    else post({ type: 'hide' });
+  }
+});
+
+window.__compuse = {
+  append(speaker, text) {
+    const empty = document.getElementById('empty-state');
+    if (empty) empty.remove();
+    const feed = document.getElementById('feed');
+    const div = document.createElement('div');
+    const isUser = speaker === 'You';
+    const isStep = speaker === 'Step';
+    const isOk = text.includes('Committed') || text.includes('Done') || text.includes('Active AI brain');
+    div.className = 'msg ' + (isUser ? 'user' : isStep ? 'step' : 'assistant' + (isOk ? ' ok' : ''));
+    if (!isStep) {
+      const head = document.createElement('div');
+      head.className = 'msg-head';
+      head.textContent = speaker;
+      div.appendChild(head);
+    }
+    const body = document.createElement('div');
+    body.textContent = text;
+    div.appendChild(body);
+    feed.appendChild(div);
+    feed.scrollTop = feed.scrollHeight;
+  },
+  setStatus(text) {
+    const pill = document.getElementById('status-pill');
+    const clean = text.replace(/^Compuse Companion\s*[•·-]\s*/i, '');
+    pill.textContent = clean;
+    const orb = document.getElementById('orb');
+    const lower = clean.toLowerCase();
+    orb.classList.toggle('running', lower.includes('running') || lower.includes('listening') || lower.includes('looking'));
+    orb.classList.toggle('done', lower.includes('ready') || lower.includes('done'));
+  },
+  setRun(id) {
+    currentRunId = id || 0;
+    document.getElementById('btn-stop').classList.toggle('hidden', currentRunId === 0);
+    document.getElementById('btn-send').classList.toggle('hidden', currentRunId !== 0);
+  },
+  openSetup() { toggleSetup(true); },
+  focusInput() { if (!setupOpen) promptInput.focus(); }
+};
+</script>
+</body>
+</html>
