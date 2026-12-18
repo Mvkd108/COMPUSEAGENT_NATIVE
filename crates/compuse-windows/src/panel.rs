@@ -19,6 +19,9 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetClientRect,
@@ -44,8 +47,8 @@ const WM_PANEL_DRAG: u32 = WM_APP + 16;
 const WM_PANEL_HIDE: u32 = WM_APP + 17;
 const WM_PANEL_RESIZE: u32 = WM_APP + 18;
 
-const COLOR_BG: COLORREF = COLORREF(0x0019_1716);
-const COLOR_WINDOW_BORDER: u32 = 0x002C_2926;
+const COLOR_BG: COLORREF = COLORREF(0x0015_100E);
+const COLOR_WINDOW_BORDER: u32 = 0x0034_2D27;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PanelMode {
@@ -322,7 +325,16 @@ fn handle_ipc_message(raw: &str, hwnd_raw: usize, events: &Sender<PanelEvent>) {
     }
 }
 
+fn scale_dip(hwnd: HWND, dip: i32) -> i32 {
+    let dpi = unsafe { GetDpiForWindow(hwnd) };
+    let factor = if dpi == 0 { 96 } else { dpi as i32 };
+    (dip * factor + 48) / 96
+}
+
 fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) {
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
     let com_ok = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
     let hinstance = match unsafe { GetModuleHandleW(None) } {
         Ok(h) => h,
@@ -379,6 +391,22 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
 
     apply_win11_frameless_dark(hwnd);
 
+    let phys_w = scale_dip(hwnd, PANEL_WIDTH);
+    let phys_h = scale_dip(hwnd, PANEL_HEIGHT);
+    let centered_x = ((screen_w - phys_w) / 2).max(16);
+    let anchored_y = (screen_h - phys_h - scale_dip(hwnd, 56)).max(24);
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            centered_x,
+            anchored_y,
+            phys_w,
+            phys_h,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+
     let mut rect = RECT::default();
     let _ = unsafe { GetClientRect(hwnd, &mut rect) };
     let width = (rect.right - rect.left).max(1) as u32;
@@ -388,7 +416,7 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
     let ipc_events = events.clone();
     let webview = match WebViewBuilder::new()
         .with_html(PANEL_HTML)
-        .with_background_color((22, 23, 25, 255))
+        .with_background_color((14, 16, 21, 255))
         .with_bounds(Rect {
             position: PhysicalPosition::new(0, 0).into(),
             size: PhysicalSize::new(width, height).into(),
@@ -501,10 +529,10 @@ unsafe extern "system" fn panel_window_proc(
             LRESULT(0)
         }
         WM_PANEL_RESIZE => {
-            let new_h = wparam.0 as i32;
+            let new_h = scale_dip(hwnd, wparam.0 as i32);
             let mut wr = RECT::default();
             if unsafe { GetWindowRect(hwnd, &mut wr) }.is_ok() {
-                let width = (wr.right - wr.left).max(PANEL_WIDTH);
+                let width = (wr.right - wr.left).max(scale_dip(hwnd, PANEL_WIDTH));
                 let new_top = (wr.bottom - new_h).max(20);
                 unsafe {
                     let _ = SetWindowPos(
