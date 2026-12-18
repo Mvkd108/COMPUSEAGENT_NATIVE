@@ -156,9 +156,16 @@
   .primary-btn:active { transform: scale(0.97); }
   .sub-note { font-size: 11px; color: var(--text-tertiary); }
 
+  .mini-pill {
+    display: none; align-items: center; justify-content: center;
+    width: 100%; height: 100%; cursor: pointer;
+    background: transparent; border: none;
+  }
+  .island.mini .mini-pill { display: flex; }
+  .island.mini .capsule, .island.mini .drawer { display: none !important; }
   .capsule {
-    display: flex; align-items: center; gap: 8px;
-    height: 54px; padding: 0 10px 0 14px; flex-shrink: 0;
+    display: flex; align-items: center; gap: 6px;
+    height: 54px; padding: 0 8px 0 12px; flex-shrink: 0;
   }
   .wave-btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 2.5px;
@@ -218,7 +225,12 @@
 </style>
 </head>
 <body>
-<div class="island">
+<div class="island" id="island">
+  <button class="mini-pill" id="mini-pill" type="button" title="Click to expand Compuse (Ctrl+Alt+Space)">
+    <span class="wave-btn" id="mini-wave" style="cursor:pointer;">
+      <span class="bar b1"></span><span class="bar b2"></span><span class="bar b3"></span><span class="bar b4"></span><span class="bar b5"></span>
+    </span>
+  </button>
   <div class="drawer" id="drawer-feed">
     <div class="drawer-head" id="drag-feed">
       <span class="drawer-title" id="feed-status">Compuse · Ready</span>
@@ -299,6 +311,9 @@
     <button class="act-btn" id="btn-setup" type="button" title="AI Brain &amp; Setup">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
     </button>
+    <button class="act-btn" id="btn-mini" type="button" title="Minimize to small pill (Esc)">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M5 12h14"/></svg>
+    </button>
   </div>
 </div>
 
@@ -314,6 +329,7 @@ const MODE_META = {
 let activeMode = 'dynamic';
 let currentRunId = 0;
 let activeDrawer = 'none';
+let isMini = false;
 
 function post(payload) {
   if (window.ipc && window.ipc.postMessage) {
@@ -321,13 +337,32 @@ function post(payload) {
   }
 }
 
+function setMini(mini) {
+  isMini = mini;
+  document.getElementById('island').classList.toggle('mini', mini);
+  if (mini) {
+    activeDrawer = 'none';
+    document.getElementById('drawer-feed').classList.remove('open');
+    document.getElementById('drawer-setup').classList.remove('open');
+    document.getElementById('btn-setup').classList.remove('active');
+    post({ type: 'resize', width: 58, height: 32 });
+  } else {
+    post({ type: 'resize', width: 468, height: 54 });
+    setTimeout(() => document.getElementById('prompt').focus(), 40);
+  }
+}
+
 function setDrawer(next) {
+  if (isMini) {
+    isMini = false;
+    document.getElementById('island').classList.remove('mini');
+  }
   activeDrawer = next;
   document.getElementById('drawer-feed').classList.toggle('open', next === 'feed');
   document.getElementById('drawer-setup').classList.toggle('open', next === 'setup');
   document.getElementById('btn-setup').classList.toggle('active', next === 'setup');
   const h = next === 'setup' ? 378 : next === 'feed' ? 316 : 54;
-  post({ type: 'resize', height: h });
+  post({ type: 'resize', width: 468, height: h });
   if (next !== 'setup') {
     setTimeout(() => document.getElementById('prompt').focus(), 30);
   }
@@ -362,6 +397,8 @@ document.querySelectorAll('[data-mode]').forEach((btn) => {
 document.getElementById('btn-setup').addEventListener('click', () => {
   setDrawer(activeDrawer === 'setup' ? 'none' : 'setup');
 });
+document.getElementById('btn-mini').addEventListener('click', () => setMini(true));
+document.getElementById('mini-pill').addEventListener('click', () => setMini(false));
 document.getElementById('btn-setup-done').addEventListener('click', () => setDrawer('none'));
 document.getElementById('btn-clear').addEventListener('click', () => setDrawer('none'));
 document.getElementById('btn-voice').addEventListener('click', () => post({ type: 'voice' }));
@@ -414,13 +451,13 @@ promptEl.addEventListener('keydown', (e) => {
   else if (e.key === 'Escape') {
     e.preventDefault();
     if (activeDrawer !== 'none') setDrawer('none');
-    else post({ type: 'hide' });
+    else setMini(true);
   }
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (activeDrawer !== 'none') setDrawer('none');
-    else post({ type: 'hide' });
+    else if (!isMini) setMini(true);
   }
 });
 
@@ -450,9 +487,12 @@ window.__compuse = {
     document.getElementById('feed-status').textContent = 'Compuse · ' + clean;
     const wave = document.getElementById('wave');
     const lower = clean.toLowerCase();
-    wave.classList.toggle('listening', lower.includes('listening'));
-    wave.classList.toggle('running', lower.includes('running') || lower.includes('looking'));
-    wave.classList.toggle('done', lower.includes('ready') || lower.includes('done'));
+    for (const id of ['wave', 'mini-wave']) {
+      const el = document.getElementById(id);
+      el.classList.toggle('listening', lower.includes('listening'));
+      el.classList.toggle('running', lower.includes('running') || lower.includes('looking') || lower.includes('transcribing'));
+      el.classList.toggle('done', lower.includes('ready') || lower.includes('done'));
+    }
   },
   setRun(id) {
     currentRunId = id || 0;
@@ -460,7 +500,8 @@ window.__compuse = {
     document.getElementById('btn-voice').classList.toggle('hidden', currentRunId !== 0);
   },
   openSetup() { setDrawer('setup'); },
-  focusInput() { if (activeDrawer !== 'setup') promptEl.focus(); }
+  toggleMini() { setMini(!isMini); },
+  focusInput() { if (!isMini && activeDrawer !== 'setup') promptEl.focus(); }
 };
 </script>
 </body>

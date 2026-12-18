@@ -25,11 +25,11 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetClientRect,
-    GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, HTCAPTION, IsWindowVisible,
-    MSG, PostMessageW, PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_HIDE, SW_SHOW,
-    SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, TranslateMessage, WM_APP, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND,
-    WM_NCLBUTTONDOWN, WM_SIZE, WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, HTCAPTION, MSG, PostMessageW,
+    PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_HIDE, SW_SHOW, SWP_NOACTIVATE,
+    SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    TranslateMessage, WM_APP, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND, WM_NCLBUTTONDOWN, WM_SIZE,
+    WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::w;
 use wry::dpi::{PhysicalPosition, PhysicalSize};
@@ -270,10 +270,15 @@ fn handle_ipc_message(raw: &str, hwnd_raw: usize, events: &Sender<PanelEvent>) {
             let _ = PostMessageW(Some(hwnd), WM_PANEL_HIDE, WPARAM(0), LPARAM(0));
         },
         "resize" => {
+            let w = val
+                .get("width")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(PANEL_WIDTH as u64)
+                .clamp(54, 560) as usize;
             if let Some(h) = val.get("height").and_then(serde_json::Value::as_u64) {
-                let clamped = (h as usize).clamp(54, 460);
+                let clamped_h = (h as usize).clamp(30, 460) as isize;
                 unsafe {
-                    let _ = PostMessageW(Some(hwnd), WM_PANEL_RESIZE, WPARAM(clamped), LPARAM(0));
+                    let _ = PostMessageW(Some(hwnd), WM_PANEL_RESIZE, WPARAM(w), LPARAM(clamped_h));
                 }
             }
         }
@@ -529,18 +534,20 @@ unsafe extern "system" fn panel_window_proc(
             LRESULT(0)
         }
         WM_PANEL_RESIZE => {
-            let new_h = scale_dip(hwnd, wparam.0 as i32);
+            let new_w = scale_dip(hwnd, wparam.0 as i32);
+            let new_h = scale_dip(hwnd, lparam.0 as i32);
             let mut wr = RECT::default();
             if unsafe { GetWindowRect(hwnd, &mut wr) }.is_ok() {
-                let width = (wr.right - wr.left).max(scale_dip(hwnd, PANEL_WIDTH));
+                let center_x = (wr.left + wr.right) / 2;
+                let new_left = (center_x - new_w / 2).max(12);
                 let new_top = (wr.bottom - new_h).max(20);
                 unsafe {
                     let _ = SetWindowPos(
                         hwnd,
                         None,
-                        wr.left,
+                        new_left,
                         new_top,
-                        width,
+                        new_w,
                         new_h,
                         SWP_NOZORDER | SWP_NOACTIVATE,
                     );
@@ -549,22 +556,15 @@ unsafe extern "system" fn panel_window_proc(
             LRESULT(0)
         }
         WM_PANEL_TOGGLE => {
-            let visible = unsafe { IsWindowVisible(hwnd) }.as_bool();
-            if visible {
-                unsafe {
-                    let _ = ShowWindow(hwnd, SW_HIDE);
-                }
-            } else {
-                unsafe {
-                    let _ = ShowWindow(hwnd, SW_SHOW);
-                    let _ = SetForegroundWindow(hwnd);
-                }
-                if let Some(state) = unsafe { ptr.as_ref() }
-                    && let Some(webview) = &state.webview
-                {
-                    let _ = webview
-                        .evaluate_script("window.__compuse && window.__compuse.focusInput();");
-                }
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_SHOW);
+                let _ = SetForegroundWindow(hwnd);
+            }
+            if let Some(state) = unsafe { ptr.as_ref() }
+                && let Some(webview) = &state.webview
+            {
+                let _ =
+                    webview.evaluate_script("window.__compuse && window.__compuse.toggleMini();");
             }
             LRESULT(0)
         }

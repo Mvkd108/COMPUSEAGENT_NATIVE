@@ -689,6 +689,40 @@ fn spawn_voice_command() {
     });
 }
 
+#[cfg(windows)]
+fn spawn_panel_voice(
+    panel: &Arc<compuse_windows::panel::CompanionPanel>,
+    tx: std::sync::mpsc::Sender<String>,
+) {
+    let panel = Arc::clone(panel);
+    std::thread::spawn(move || {
+        compuse_windows::tts::stop_speaking();
+        panel.set_status("Listening...");
+        let wav = match compuse_windows::voice::record_wav_with_level(
+            8_000,
+            compuse_windows::voice::VadConfig::default(),
+            |_| {},
+        ) {
+            Ok(wav) => wav,
+            Err(error) => {
+                panel.append_line("Voice", &format!("Microphone capture failed: {error}"));
+                panel.set_status("Ready");
+                return;
+            }
+        };
+        panel.set_status("Transcribing...");
+        match crate::voice::transcribe_wav_offline(&wav) {
+            Ok(transcript) => {
+                let _ = tx.send(transcript);
+            }
+            Err(error) => {
+                panel.append_line("Voice", &format!("Could not transcribe: {error}"));
+                panel.set_status("Ready");
+            }
+        }
+    });
+}
+
 #[cfg(any(windows, test))]
 #[derive(Default)]
 struct PanelConversation {
@@ -1131,45 +1165,35 @@ pub fn run_tray_daemon() -> Result<(), String> {
     let conversation = Arc::new(Mutex::new(PanelConversation::default()));
     let mut active_run = None;
     let mut selected_mode = compuse_windows::panel::PanelMode::Auto;
-    let orb =
-        compuse_windows::orb::VoiceOrb::start(crate::config::load_config().orb_position, true).ok();
+    let (voice_tx, voice_rx) = std::sync::mpsc::channel::<String>();
     let stopped = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stopped);
     let _ = ctrlc::set_handler(move || flag.store(true, Ordering::SeqCst));
     let _ = crate::notify::send_notification(
         "Compuse Ready",
-        "Click the Voice Orb or press Ctrl+Alt+Space (Panel) / Ctrl+Alt+V (Voice).",
+        "Press Ctrl+Alt+Space (Floating Pill) or Ctrl+Alt+V (Voice).",
     );
     if !crate::config::has_any_api_key() && crate::config::load_config().default_provider.is_none()
     {
         panel.open_setup();
+    } else {
+        panel.show();
     }
     let mut last_active_app: Option<String> = foreground_non_compuse_app();
     while !stopped.load(Ordering::SeqCst) {
-        if let Some((ref _orb_handle, ref orb_rx)) = orb {
-            while let Ok(orb_ev) = orb_rx.try_recv() {
-                match orb_ev {
-                    compuse_windows::orb::OrbEvent::Repositioned(x, y) => {
-                        let mut config = crate::config::load_config();
-                        config.orb_position = Some((x, y));
-                        if crate::config::save_config(&config).is_err() {
-                            panel.append_line("Compuse", "Could not save the Voice Orb position.");
-                        }
-                    }
-                    compuse_windows::orb::OrbEvent::Clicked => {
-                        compuse_windows::tts::stop_speaking();
-                        panel.set_status("Listening...");
-                        spawn_voice_command();
-                    }
-                    compuse_windows::orb::OrbEvent::OpenPanel => {
-                        compuse_windows::tts::stop_speaking();
-                        if let Some(app) = foreground_non_compuse_app() {
-                            last_active_app = Some(app);
-                        }
-                        panel.toggle();
-                    }
-                }
-            }
+        if let Some(app) = foreground_non_compuse_app() {
+            last_active_app = Some(app);
+        }
+        while let Ok(transcript) = voice_rx.try_recv() {
+            let target = foreground_non_compuse_app().or_else(|| last_active_app.clone());
+            dispatch_panel_input(
+                &transcript,
+                target,
+                selected_mode,
+                &panel,
+                &conversation,
+                &mut active_run,
+            );
         }
         while let Ok(event) = panel_rx.try_recv() {
             match event {
@@ -1185,9 +1209,7 @@ pub fn run_tray_daemon() -> Result<(), String> {
                     );
                 }
                 compuse_windows::panel::PanelEvent::Voice => {
-                    panel.set_status("Listening...");
-                    panel.append_line("Compuse", "Listening (auto-stops on silence)...");
-                    spawn_voice_command();
+                    spawn_panel_voice(&panel, voice_tx.clone());
                 }
                 compuse_windows::panel::PanelEvent::SeeScreen => {
                     let target = foreground_non_compuse_app().or_else(|| last_active_app.clone());
@@ -1260,9 +1282,7 @@ pub fn run_tray_daemon() -> Result<(), String> {
                 );
             }
             Ok(compuse_windows::tray::TrayEvent::VoiceCommand) => {
-                compuse_windows::tts::stop_speaking();
-                panel.set_status("Listening...");
-                spawn_voice_command();
+                spawn_panel_voice(&panel, voice_tx.clone());
             }
             Ok(compuse_windows::tray::TrayEvent::ConfigureKey) => {
                 prompt_and_save_api_key();

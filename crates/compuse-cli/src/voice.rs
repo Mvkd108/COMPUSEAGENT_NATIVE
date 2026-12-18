@@ -79,6 +79,8 @@ pub fn transcribe_wav_offline(wav_bytes: &[u8]) -> Result<String, String> {
         && out.status.success()
     {
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    } else if let Some(text) = transcribe_wav_faster_whisper(&tmp_wav) {
+        Ok(text)
     } else {
         let script = concat!(
             "Add-Type -AssemblyName System.Speech; ",
@@ -108,6 +110,35 @@ pub fn transcribe_wav_offline(wav_bytes: &[u8]) -> Result<String, String> {
         return Err("no speech detected offline".to_owned());
     }
     Ok(transcript)
+}
+
+#[cfg(windows)]
+fn transcribe_wav_faster_whisper(wav_path: &std::path::Path) -> Option<String> {
+    let script = concat!(
+        "import os, sys; ",
+        "from faster_whisper import WhisperModel; ",
+        "wav = os.environ['COMPUSE_WAV_PATH']; ",
+        "text = ''; ",
+        "for name in ('small.en', 'base.en'):\n",
+        "    try:\n",
+        "        m = WhisperModel(name, device='auto', compute_type='int8', local_files_only=True)\n",
+        "        segs, _ = m.transcribe(wav, beam_size=1)\n",
+        "        text = ' '.join(s.text.strip() for s in segs).strip()\n",
+        "        break\n",
+        "    except Exception:\n",
+        "        continue\n",
+        "print(text)"
+    );
+    let out = std::process::Command::new("python")
+        .args(["-c", script])
+        .env("COMPUSE_WAV_PATH", wav_path)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    (!text.is_empty()).then_some(text)
 }
 
 #[cfg(windows)]
