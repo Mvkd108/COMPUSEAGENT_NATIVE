@@ -259,3 +259,9 @@ Warm passes made zero planner calls. Plan is the sum of step plan durations, ave
 [Research, screening, and full seeded comparisons](../research/local-qwen-zoom-latency.md). On the 159-row ScreenSpot-v2 Windows split, a 5% edge margin triggered stage 2 on 40/159 rows for each seed. Seeds 17 and 73 both matched full zoom at 140/159 versus 138/159 raw. Median latency was 1,686.8 and 1,716.3 ms (1.035× and 1.060× raw), compared with 3,170.0 and 3,113.0 ms for full zoom. Mean latency was 1.217× and 1.231× raw. The gate was selected on saved replies from the same split, so this is a repeatability result, not a holdout win.
 
 **Decision:** Keep only the opt-in evaluator flag `--zoom-edge-margin` for `zoom_raw`. Leave the default unchanged. Stage-2 resize/crop and compact-prompt screening did not meet the targets. The next bottleneck is stage-1 image/prompt processing, not warm model load.
+
+## T4 Qwen3-VL-4B: edge-gate holdout and visual token budget
+
+[Holdout tables, token measurements, methods, and artifacts](../research/local-qwen-holdout.md). With the edge margin fixed at 0.05, raw/full zoom/edge-gated hit 130/125/131 of 147 on macOS and 126/128/127 of 150 on the seeded web/mobile sample. Edge gating took 1.409× and 1.317× raw median latency respectively, above the 1.2× target. Do not recommend it generally; keep raw as the default and the existing gate opt-in. No retuning.
+
+Ollama's 1,024 visual-token floor explains why a client resize to 480 px barely changed prompt time. Median total prompt count was 1,111 at all four caps, although one larger input did use more tokens at the highest cap. Standalone llama-server's 1,024 ceiling kept 29/32 with only about 5% lower median request time; a 512 floor plus a 480 px client cap lowered median request time from 1,645.1 to 913.8 ms but dropped accuracy to 28/32. No token-budget change retained.
