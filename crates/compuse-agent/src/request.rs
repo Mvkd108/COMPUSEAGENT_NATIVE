@@ -16,6 +16,7 @@ Actions:
 {\"do\":\"key\",\"keys\":\"ctrl+l\"} keys go to the focused element; modifiers ctrl, alt, shift, meta.
 {\"do\":\"navigate\",\"ref\":\"eN\",\"url\":\"https://...\"} only on a document offering navigate, and only to sites in the task's allowlist.
 {\"do\":\"click_point\",\"x\":500,\"y\":500} normalized 0..1000 window coordinates when a visual frame is attached or no UI ref exists.
+{\"do\":\"type_text\",\"text\":\"...\"} types text into the currently focused field after click_point when no UI ref exists.
 {\"do\":\"drag\",\"from_x\":100,\"from_y\":500,\"to_x\":800,\"to_y\":500} normalized 0..1000 drag across the window.
 {\"do\":\"switch_app\",\"app\":\"notepad.exe\"} switch to another allowlisted open application.
 Only use a ref whose {actions} list the action. Refs are valid only for the snapshot that shows them.
@@ -34,6 +35,7 @@ Actions:
 {\"do\":\"key\",\"keys\":\"ctrl+l\"} keys go to the focused element; modifiers ctrl, alt, shift, meta.
 {\"do\":\"navigate\",\"ref\":\"eN\",\"url\":\"https://...\"} only on a document offering navigate, and only to sites in the task's allowlist.
 {\"do\":\"click_point\",\"x\":500,\"y\":500} normalized 0..1000 window coordinates when a visual frame is attached or no UI ref exists.
+{\"do\":\"type_text\",\"text\":\"...\"} types text into the currently focused field after click_point when no UI ref exists.
 {\"do\":\"drag\",\"from_x\":100,\"from_y\":500,\"to_x\":800,\"to_y\":500} normalized 0..1000 drag across the window.
 {\"do\":\"switch_app\",\"app\":\"notepad.exe\"} switch to another allowlisted open application.
 {\"do\":\"tool\",\"name\":\"<name from tools>\",\"args\":\"{\\\"key\\\":\\\"value\\\"}\"} args is a JSON object encoded as a string. The result appears in history next step.

@@ -118,6 +118,30 @@ pub fn capture_window_png_with_grid(
     capture_window_png_inner(hwnd_raw, max_width, true)
 }
 
+pub fn capture_window_visual_hash(hwnd_raw: isize) -> Option<u64> {
+    let hwnd = HWND(hwnd_raw as *mut c_void);
+    if unsafe { IsIconic(hwnd) }.as_bool() {
+        return None;
+    }
+    let mut rect = RECT::default();
+    unsafe { GetWindowRect(hwnd, &mut rect) }.ok()?;
+    let src_w = u32::try_from(rect.right - rect.left).ok()?;
+    let src_h = u32::try_from(rect.bottom - rect.top).ok()?;
+    if src_w == 0 || src_h == 0 {
+        return None;
+    }
+    let bgra = capture_print_window(hwnd, src_w, src_h)
+        .filter(|buf| !is_blank_bgra(buf, src_w, src_h))
+        .or_else(|| capture_screen_rect(rect.left, rect.top, src_w, src_h))?;
+    let (_, _, rgb) = downscale_bgra_to_rgb(&bgra, src_w, src_h, 256);
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in rgb {
+        hash ^= u64::from(byte & 0xF8);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    Some(hash)
+}
+
 fn capture_window_png_inner(
     hwnd_raw: isize,
     max_width: Option<u32>,

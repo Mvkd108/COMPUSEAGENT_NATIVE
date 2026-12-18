@@ -832,7 +832,8 @@ impl Backend for MacBackend {
             | Command::Tool { .. }
             | Command::ClickPoint { .. }
             | Command::Drag { .. }
-            | Command::SwitchApp(_) => Err(BackendError::Unsupported),
+            | Command::SwitchApp(_)
+            | Command::TypeText(_) => Err(BackendError::Unsupported),
         }
     }
 

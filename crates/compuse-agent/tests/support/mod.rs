@@ -179,7 +179,8 @@ impl Backend for FakeApp {
                 Command::Key(_)
                 | Command::ClickPoint { .. }
                 | Command::Drag { .. }
-                | Command::SwitchApp(_),
+                | Command::SwitchApp(_)
+                | Command::TypeText(_),
             ) => {}
             _ => return Err(BackendError::Unsupported),
         }

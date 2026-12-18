@@ -278,7 +278,8 @@ impl Backend for BrowserBackend {
             | Command::Tool { .. }
             | Command::ClickPoint { .. }
             | Command::Drag { .. }
-            | Command::SwitchApp(_) => return Err(BackendError::Unsupported),
+            | Command::SwitchApp(_)
+            | Command::TypeText(_) => return Err(BackendError::Unsupported),
         };
         if result == json!("password") {
             Err(BackendError::Unsupported)

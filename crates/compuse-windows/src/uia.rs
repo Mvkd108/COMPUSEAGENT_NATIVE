@@ -37,9 +37,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
     KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
 };
-use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowThreadProcessId, IsWindow, SetForegroundWindow,
-};
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindow, SetForegroundWindow};
 use windows::core::{BSTR, Interface, PWSTR};
 
 use crate::mapping::{self, PatternAvailability, TraversalLimits, pattern, property};
@@ -176,13 +174,15 @@ impl WindowTarget {
         if raw_handle == 0 || !unsafe { IsWindow(Some(window)) }.as_bool() {
             return Err(AttachError::NoWindow);
         }
-        let mut process_id = 0u32;
-        unsafe { GetWindowThreadProcessId(window, Some(&mut process_id)) };
-        if process_id == 0 {
-            return Err(AttachError::NoWindow);
-        }
-        let (process_created, image_name) =
+        let (process_id, resolved_image) =
+            crate::desktop::resolve_identity(window).ok_or(AttachError::NoWindow)?;
+        let (process_created, fallback_image) =
             process_identity(process_id).ok_or(AttachError::ProcessUnavailable)?;
+        let image_name = if resolved_image.is_empty() {
+            fallback_image
+        } else {
+            resolved_image
+        };
         Ok(Self {
             raw_handle,
             process_id,
@@ -244,6 +244,7 @@ pub struct WindowsBackend {
     live: HashMap<ElementHandle, IUIAutomationElement>,
     limits: TraversalLimits,
     apartment: ComApartment,
+    uia_unavailable: bool,
 }
 
 impl WindowsBackend {
@@ -283,6 +284,7 @@ impl WindowsBackend {
             live: HashMap::new(),
             limits,
             apartment,
+            uia_unavailable: false,
         })
     }
 
@@ -516,7 +518,8 @@ fn act(element: &IUIAutomationElement, command: &Command) -> Result<(), BackendE
             | Command::Tool { .. }
             | Command::ClickPoint { .. }
             | Command::Drag { .. }
-            | Command::SwitchApp(_) => {
+            | Command::SwitchApp(_)
+            | Command::TypeText(_) => {
                 return Err(BackendError::Unsupported);
             }
         }
@@ -531,10 +534,29 @@ impl Backend for WindowsBackend {
 
     fn snapshot(&mut self) -> Result<RawSnapshot, BackendError> {
         self.require_target()?;
-        let root = unsafe { self.automation.ElementFromHandle(self.target.window()) }
-            .map_err(|_| BackendError::Unavailable)?;
-        let root =
-            unsafe { root.BuildUpdatedCache(&self.cache) }.map_err(|error| map_error(&error))?;
+        if self.uia_unavailable {
+            self.live.clear();
+            return Ok(RawSnapshot {
+                application: self.target.image_name.clone(),
+                elements: Vec::new(),
+            });
+        }
+        let Ok(root) = (unsafe { self.automation.ElementFromHandle(self.target.window()) }) else {
+            self.uia_unavailable = true;
+            self.live.clear();
+            return Ok(RawSnapshot {
+                application: self.target.image_name.clone(),
+                elements: Vec::new(),
+            });
+        };
+        let Ok(root) = (unsafe { root.BuildUpdatedCache(&self.cache) }) else {
+            self.uia_unavailable = true;
+            self.live.clear();
+            return Ok(RawSnapshot {
+                application: self.target.image_name.clone(),
+                elements: Vec::new(),
+            });
+        };
         let mut elements = Vec::new();
         let mut live = HashMap::new();
         let mut pending = vec![(root, 0u16)];
@@ -551,17 +573,13 @@ impl Backend for WindowsBackend {
             if depth >= self.limits.max_depth {
                 continue;
             }
-            match unsafe { element.GetCachedChildren() } {
-                Ok(children) => {
-                    let count = unsafe { children.Length() }.unwrap_or(0);
-                    for index in (0..count).rev() {
-                        if let Ok(child) = unsafe { children.GetElement(index) } {
-                            pending.push((child, depth + 1));
-                        }
+            if let Ok(children) = unsafe { element.GetCachedChildren() } {
+                let count = unsafe { children.Length() }.unwrap_or(0);
+                for index in (0..count).rev() {
+                    if let Ok(child) = unsafe { children.GetElement(index) } {
+                        pending.push((child, depth + 1));
                     }
                 }
-                Err(error) if error.code().is_ok() => {}
-                Err(error) => return Err(map_error(&error)),
             }
         }
         self.live = live;
@@ -580,7 +598,23 @@ impl Backend for WindowsBackend {
         if let Command::Key(chord) = command {
             return self.send_keys(chord);
         }
+        if let Command::TypeText(text) = command {
+            if let Ok(focused) = unsafe { self.automation.GetFocusedElement() }
+                && current(&focused, property::IS_PASSWORD)
+                    .and_then(|value| value.as_bool())
+                    .unwrap_or(false)
+            {
+                return Err(BackendError::Unsupported);
+            }
+            let _ = crate::desktop::activate_window(self.target.raw_handle);
+            return if crate::desktop::type_focused_unicode(text) {
+                Ok(())
+            } else {
+                Err(BackendError::Failed)
+            };
+        }
         if let Command::ClickPoint { x, y } = command {
+            let _ = crate::desktop::activate_window(self.target.raw_handle);
             let (left, top, width, height) =
                 crate::desktop::window_rect(self.target.raw_handle).ok_or(BackendError::Failed)?;
             let px = left + ((width * i32::from(*x)) / 1000);
@@ -598,6 +632,7 @@ impl Backend for WindowsBackend {
             to_y,
         } = command
         {
+            let _ = crate::desktop::activate_window(self.target.raw_handle);
             let (left, top, width, height) =
                 crate::desktop::window_rect(self.target.raw_handle).ok_or(BackendError::Failed)?;
             let sx = left + ((width * i32::from(*from_x)) / 1000);
@@ -617,6 +652,7 @@ impl Backend for WindowsBackend {
                 WindowTarget::from_raw_handle(win.hwnd).map_err(|_| BackendError::Unavailable)?;
             self.target = next_target;
             self.live.clear();
+            self.uia_unavailable = false;
             return Ok(());
         }
         let element = target
@@ -626,9 +662,13 @@ impl Backend for WindowsBackend {
     }
 
     fn capture_png_data_url(&mut self) -> Option<String> {
-        crate::capture::capture_window_png(self.target.raw_handle, Some(768))
+        crate::capture::capture_window_png(self.target.raw_handle, Some(960))
             .ok()
             .map(|frame| frame.to_data_url())
+    }
+
+    fn visual_fingerprint(&mut self) -> Option<u64> {
+        crate::capture::capture_window_visual_hash(self.target.raw_handle)
     }
 }
 

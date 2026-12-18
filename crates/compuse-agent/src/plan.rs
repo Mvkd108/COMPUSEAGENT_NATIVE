@@ -44,6 +44,7 @@ pub enum Command {
         to_y: u16,
     },
     SwitchApp(String),
+    TypeText(String),
 }
 
 impl Command {
@@ -64,6 +65,7 @@ impl Command {
             Self::ClickPoint { .. } => "click_point",
             Self::Drag { .. } => "drag",
             Self::SwitchApp(_) => "switch_app",
+            Self::TypeText(_) => "type_text",
         }
     }
 
@@ -81,7 +83,8 @@ impl Command {
             | Self::Tool { .. }
             | Self::ClickPoint { .. }
             | Self::Drag { .. }
-            | Self::SwitchApp(_) => None,
+            | Self::SwitchApp(_)
+            | Self::TypeText(_) => None,
             Self::Navigate(_) => Some(Capability::Navigate),
         }
     }
@@ -236,6 +239,7 @@ enum ReplyKind {
     ClickPoint,
     Drag,
     SwitchApp,
+    TypeText,
 }
 
 pub fn parse_plan(
@@ -346,6 +350,19 @@ fn validate_action(
                 return Err(PlanRejection::DisallowedApp { index });
             }
             Command::SwitchApp(app)
+        }
+        ReplyKind::TypeText => {
+            if action.direction.is_some() || action.keys.is_some() {
+                return Err(malformed());
+            }
+            if action.reference.is_some() {
+                return Err(PlanRejection::UnexpectedRef { index });
+            }
+            let text = action.text.ok_or_else(malformed)?;
+            if !valid_text(&text, policy.max_text_chars) {
+                return Err(PlanRejection::InvalidText { index });
+            }
+            Command::TypeText(text)
         }
         ReplyKind::Tool => {
             if action.text.is_some() || action.direction.is_some() || action.keys.is_some() {

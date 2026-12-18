@@ -619,3 +619,76 @@ fn compact_shortlist_caps_rendered_elements_for_tiny_local_models() {
         "target element missing:\n{text}"
     );
 }
+
+#[test]
+fn vision_only_app_commits_via_click_point_type_text_and_visual_fingerprint() {
+    use compuse_agent::*;
+    struct VisionOnlyApp {
+        frame_hash: u64,
+        typed: String,
+    }
+    impl Backend for VisionOnlyApp {
+        fn snapshot(&mut self) -> Result<RawSnapshot, BackendError> {
+            Ok(RawSnapshot {
+                application: "whatsapp.root.exe".to_owned(),
+                elements: Vec::new(),
+            })
+        }
+
+        fn perform(
+            &mut self,
+            _target: Option<&ElementHandle>,
+            command: &Command,
+        ) -> Result<(), BackendError> {
+            match command {
+                Command::ClickPoint { .. } => {
+                    self.frame_hash = self.frame_hash.wrapping_add(1);
+                    Ok(())
+                }
+                Command::TypeText(text) => {
+                    self.typed.push_str(text);
+                    self.frame_hash = self.frame_hash.wrapping_add(1);
+                    Ok(())
+                }
+                _ => Err(BackendError::Unsupported),
+            }
+        }
+
+        fn capture_png_data_url(&mut self) -> Option<String> {
+            Some("data:image/png;base64,AA==".to_owned())
+        }
+
+        fn visual_fingerprint(&mut self) -> Option<u64> {
+            Some(self.frame_hash)
+        }
+    }
+    let planner = ScriptedPlanner::new(&[
+        r#"{"snapshot":"s1","status":"continue","actions":[{"do":"click_point","x":300,"y":950},{"do":"type_text","text":"draft"}]}"#,
+        r#"{"snapshot":"s3","status":"done","actions":[]}"#,
+    ]);
+    struct Deny;
+    impl Confirmer for Deny {
+        fn confirm(&mut self, _request: &ConfirmationRequest<'_>) -> bool {
+            false
+        }
+    }
+    let mut engine = Engine::new(
+        VisionOnlyApp {
+            frame_hash: 42,
+            typed: String::new(),
+        },
+        planner,
+        Deny,
+        Policy::new(["whatsapp.root.exe"]),
+        RunLimits::default(),
+    );
+    let report = engine.run("draft message");
+    assert_eq!(report.result.outcome(), OperationOutcome::Committed);
+    assert!(
+        report
+            .result
+            .evidence()
+            .iter()
+            .any(|item| item.code() == "visual_changed")
+    );
+}

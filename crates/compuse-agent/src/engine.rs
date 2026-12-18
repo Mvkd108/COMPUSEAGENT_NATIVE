@@ -56,6 +56,9 @@ pub trait Backend {
     fn capture_png_data_url(&mut self) -> Option<String> {
         None
     }
+    fn visual_fingerprint(&mut self) -> Option<u64> {
+        None
+    }
     fn input_risk(&self, _command: &Command) -> Risk {
         Risk::None
     }
@@ -94,6 +97,10 @@ impl<B: Backend + ?Sized> Backend for Box<B> {
 
     fn capture_png_data_url(&mut self) -> Option<String> {
         (**self).capture_png_data_url()
+    }
+
+    fn visual_fingerprint(&mut self) -> Option<u64> {
+        (**self).visual_fingerprint()
     }
 
     fn perform_confirmed(
@@ -639,6 +646,11 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             } else {
                 None
             };
+            let visual_before = if current.elements().is_empty() {
+                self.backend.visual_fingerprint()
+            } else {
+                None
+            };
             let performed = if risk.requires_confirmation() {
                 self.backend.perform_confirmed(handle, &action.command)
             } else {
@@ -720,6 +732,15 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                     &current,
                     &after,
                 )
+                .or_else(|| {
+                    let before = visual_before?;
+                    std::thread::sleep(Duration::from_millis(80));
+                    let after_hash = self.backend.visual_fingerprint()?;
+                    (before != after_hash).then_some((
+                        "visual_changed",
+                        "The window's rendered pixels changed after the action.",
+                    ))
+                })
             };
             run.timings.verify += clock.elapsed();
             let outcome = match effect {
@@ -920,7 +941,8 @@ fn observed_effect(
         | Command::Key(_)
         | Command::ClickPoint { .. }
         | Command::Drag { .. }
-        | Command::Navigate(_) => (previous.fingerprint() != after.fingerprint()).then_some((
+        | Command::Navigate(_)
+        | Command::TypeText(_) => (previous.fingerprint() != after.fingerprint()).then_some((
             "ui_changed",
             "The application's observed state changed after the action.",
         )),

@@ -2,8 +2,19 @@
 
 use std::ffi::c_void;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::thread;
 use std::time::Duration;
+
+static AGENT_CURSOR_SUPPRESS: AtomicBool = AtomicBool::new(false);
+static HAS_EXPECTED_CURSOR: AtomicBool = AtomicBool::new(false);
+static EXPECTED_CURSOR_X: AtomicI32 = AtomicI32::new(0);
+static EXPECTED_CURSOR_Y: AtomicI32 = AtomicI32::new(0);
+
+pub fn reset_mouse_yield_origin() {
+    AGENT_CURSOR_SUPPRESS.store(false, Ordering::SeqCst);
+    HAS_EXPECTED_CURSOR.store(false, Ordering::SeqCst);
+}
 
 use windows::Win32::Foundation::{COLORREF, CloseHandle, HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
@@ -135,7 +146,12 @@ pub fn lock_foreground(locked: bool) -> bool {
 }
 
 pub fn click_screen_point(x: i32, y: i32) -> bool {
+    AGENT_CURSOR_SUPPRESS.store(true, Ordering::SeqCst);
+    EXPECTED_CURSOR_X.store(x, Ordering::SeqCst);
+    EXPECTED_CURSOR_Y.store(y, Ordering::SeqCst);
+    HAS_EXPECTED_CURSOR.store(true, Ordering::SeqCst);
     if unsafe { SetCursorPos(x, y) }.is_err() {
+        AGENT_CURSOR_SUPPRESS.store(false, Ordering::SeqCst);
         return false;
     }
     let down = INPUT {
@@ -157,6 +173,7 @@ pub fn click_screen_point(x: i32, y: i32) -> bool {
         },
     };
     let sent = unsafe { SendInput(&[down, up], i32::try_from(size_of::<INPUT>()).unwrap_or(0)) };
+    AGENT_CURSOR_SUPPRESS.store(false, Ordering::SeqCst);
     sent == 2
 }
 
@@ -170,7 +187,12 @@ pub fn window_rect(hwnd_raw: isize) -> Option<(i32, i32, i32, i32)> {
 }
 
 pub fn drag_screen_points(from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> bool {
+    AGENT_CURSOR_SUPPRESS.store(true, Ordering::SeqCst);
+    EXPECTED_CURSOR_X.store(to_x, Ordering::SeqCst);
+    EXPECTED_CURSOR_Y.store(to_y, Ordering::SeqCst);
+    HAS_EXPECTED_CURSOR.store(true, Ordering::SeqCst);
     if unsafe { SetCursorPos(from_x, from_y) }.is_err() {
+        AGENT_CURSOR_SUPPRESS.store(false, Ordering::SeqCst);
         return false;
     }
     let down = INPUT {
@@ -193,6 +215,7 @@ pub fn drag_screen_points(from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> boo
     };
     let size = i32::try_from(size_of::<INPUT>()).unwrap_or(0);
     if unsafe { SendInput(&[down], size) } != 1 {
+        AGENT_CURSOR_SUPPRESS.store(false, Ordering::SeqCst);
         return false;
     }
     for step in 1..=8 {
@@ -202,7 +225,49 @@ pub fn drag_screen_points(from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> boo
         thread::sleep(Duration::from_millis(12));
     }
     let sent = unsafe { SendInput(&[up], size) };
+    AGENT_CURSOR_SUPPRESS.store(false, Ordering::SeqCst);
     sent == 1
+}
+
+pub fn type_focused_unicode(text: &str) -> bool {
+    let size = i32::try_from(size_of::<INPUT>()).unwrap_or(0);
+    let key_input = |vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: scan,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    let mut events = Vec::with_capacity(text.len() * 2);
+    for ch in text.chars() {
+        if ch == '\r' {
+            continue;
+        }
+        if ch == '\n' {
+            events.push(key_input(VK_RETURN, 0, KEYBD_EVENT_FLAGS(0)));
+            events.push(key_input(VK_RETURN, 0, KEYEVENTF_KEYUP));
+        } else {
+            let mut units = [0u16; 2];
+            for unit in ch.encode_utf16(&mut units) {
+                events.push(key_input(VIRTUAL_KEY(0), *unit, KEYEVENTF_UNICODE));
+                events.push(key_input(
+                    VIRTUAL_KEY(0),
+                    *unit,
+                    KEYEVENTF_UNICODE | KEYEVENTF_KEYUP,
+                ));
+            }
+        }
+    }
+    if events.is_empty() {
+        return true;
+    }
+    let sent = unsafe { SendInput(&events, size) };
+    sent as usize == events.len()
 }
 
 pub fn replace_focused_with_unicode(text: &str) -> bool {
@@ -261,11 +326,22 @@ pub fn cursor_position() -> Option<(i32, i32)> {
 }
 
 pub fn mouse_moved_far(origin: (i32, i32), threshold_px: i32) -> bool {
+    if AGENT_CURSOR_SUPPRESS.load(Ordering::SeqCst) {
+        return false;
+    }
     let Some((x, y)) = cursor_position() else {
         return false;
     };
-    let dx = (x - origin.0).abs();
-    let dy = (y - origin.1).abs();
+    let (base_x, base_y) = if HAS_EXPECTED_CURSOR.load(Ordering::SeqCst) {
+        (
+            EXPECTED_CURSOR_X.load(Ordering::SeqCst),
+            EXPECTED_CURSOR_Y.load(Ordering::SeqCst),
+        )
+    } else {
+        origin
+    };
+    let dx = (x - base_x).abs();
+    let dy = (y - base_y).abs();
     dx > threshold_px || dy > threshold_px
 }
 
@@ -487,7 +563,7 @@ fn describe_window(hwnd: HWND, foreground: HWND, own_pid: u32) -> Option<Desktop
     })
 }
 
-fn resolve_identity(hwnd: HWND) -> Option<(u32, String)> {
+pub(crate) fn resolve_identity(hwnd: HWND) -> Option<(u32, String)> {
     let mut pid: u32 = 0;
     unsafe {
         let _ = GetWindowThreadProcessId(hwnd, Some(&mut pid));

@@ -565,6 +565,7 @@ fn run(arguments: &Arguments) -> Result<(), String> {
     if mode == mode::ExecutionMode::Foreground
         && let Some(origin) = compuse_windows::desktop::cursor_position()
     {
+        compuse_windows::desktop::reset_mouse_yield_origin();
         let watch_done = Arc::clone(&run_done);
         let watch_cancel = Arc::clone(&flag);
         std::thread::spawn(move || {

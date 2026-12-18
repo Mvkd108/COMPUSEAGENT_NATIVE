@@ -53,6 +53,9 @@ pub enum StoredAction {
     SwitchApp {
         app: String,
     },
+    TypeText {
+        text: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -324,6 +327,7 @@ pub(crate) fn stored(command: &Command) -> StoredAction {
             to_y: *to_y,
         },
         Command::SwitchApp(app) => StoredAction::SwitchApp { app: app.clone() },
+        Command::TypeText(text) => StoredAction::TypeText { text: text.clone() },
     }
 }
 

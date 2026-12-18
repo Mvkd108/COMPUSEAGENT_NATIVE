@@ -409,6 +409,7 @@ impl Backend for LinuxBackend {
                 self.scroll_direction(*direction)
             }
             Command::Key(chord) => self.send_key(*chord),
+            Command::TypeText(text) => self.type_text(text),
             Command::ClickPoint { x, y } => {
                 let b = self.bounds();
                 let px = norm_to_pixel(*x, b.x, b.width);

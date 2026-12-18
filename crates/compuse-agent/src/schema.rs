@@ -75,12 +75,16 @@ pub fn plan_schema() -> Value {
         json!({"const": "switch_app"}),
         &[("app", json!({"type": "string"}))],
     );
+    let type_text = action(
+        json!({"const": "type_text"}),
+        &[("text", json!({"type": "string"}))],
+    );
     json!({
         "type": "object",
         "properties": {
             "snapshot": {"type": "string"},
             "status": {"type": "string", "enum": ["continue", "done", "give_up"]},
-            "actions": {"type": "array", "items": {"anyOf": [targeted, set_value, scroll, key, navigate, tool, click_point, drag, switch_app]}},
+            "actions": {"type": "array", "items": {"anyOf": [targeted, set_value, scroll, key, navigate, tool, click_point, drag, switch_app, type_text]}},
         },
         "required": ["snapshot", "status", "actions"],
         "additionalProperties": false,
