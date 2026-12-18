@@ -83,6 +83,7 @@ pub fn build_request(task: &str, history: &[HistoryEntry], snapshot: &Snapshot) 
 }
 
 const DEFAULT_SELECTED_ELEMENTS: usize = 80;
+pub const COMPACT_SHORTLIST_ELEMENTS: usize = 16;
 
 pub fn build_request_with_tools(
     task: &str,
@@ -90,7 +91,18 @@ pub fn build_request_with_tools(
     snapshot: &Snapshot,
     tools: &[ToolSpec],
 ) -> PlannerRequest {
-    let estimated = snapshot.elements().len().min(DEFAULT_SELECTED_ELEMENTS);
+    build_request_with_shortlist(task, history, snapshot, tools, DEFAULT_SELECTED_ELEMENTS)
+}
+
+pub fn build_request_with_shortlist(
+    task: &str,
+    history: &[HistoryEntry],
+    snapshot: &Snapshot,
+    tools: &[ToolSpec],
+    max_elements: usize,
+) -> PlannerRequest {
+    let limit = max_elements.max(1);
+    let estimated = snapshot.elements().len().min(limit);
     let mut text = String::with_capacity(task.len() + 96 * history.len() + 48 * estimated + 128);
     text.push_str("task: ");
     text.push_str(&escape(task, 4096));
@@ -115,7 +127,7 @@ pub fn build_request_with_tools(
         let _ = writeln!(text, "- {entry}");
     }
     text.push_str("observation:\n");
-    snapshot.render_selected_into(task, DEFAULT_SELECTED_ELEMENTS, &mut text);
+    snapshot.render_selected_into(task, limit, &mut text);
     PlannerRequest {
         system: if tools.is_empty() {
             PLANNER_CONTRACT

@@ -527,3 +527,95 @@ fn stuck_loop_triggers_reflection_and_visual_escalation() {
     assert!(seen_reflection.load(std::sync::atomic::Ordering::SeqCst));
     assert!(seen_image.load(std::sync::atomic::Ordering::SeqCst));
 }
+
+#[test]
+fn compact_shortlist_caps_rendered_elements_for_tiny_local_models() {
+    use compuse_agent::*;
+    struct CrowdedApp;
+    impl Backend for CrowdedApp {
+        fn snapshot(&mut self) -> Result<RawSnapshot, BackendError> {
+            let mut elements = Vec::new();
+            for index in 0..40u8 {
+                let name = if index == 35 {
+                    "Export PDF".to_owned()
+                } else {
+                    format!("Item {index}")
+                };
+                elements.push(RawElement {
+                    handle: ElementHandle::new(vec![index]),
+                    automation_id: None,
+                    role: Role::Button,
+                    name,
+                    value: None,
+                    bounds: Bounds {
+                        x: 0,
+                        y: i32::from(index) * 20,
+                        width: 100,
+                        height: 20,
+                    },
+                    depth: 1,
+                    is_password: false,
+                    states: ElementStates {
+                        enabled: true,
+                        ..Default::default()
+                    },
+                    capabilities: Capabilities::of(&[Capability::Invoke]),
+                });
+            }
+            Ok(RawSnapshot {
+                application: "docs.exe".to_owned(),
+                elements,
+            })
+        }
+
+        fn perform(
+            &mut self,
+            _target: Option<&ElementHandle>,
+            _command: &Command,
+        ) -> Result<(), BackendError> {
+            Ok(())
+        }
+    }
+    let rendered = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    struct InspectPlanner {
+        rendered: std::sync::Arc<std::sync::Mutex<String>>,
+    }
+    impl Planner for InspectPlanner {
+        fn plan(&mut self, request: &PlannerRequest) -> Result<PlannerReply, PlannerError> {
+            *self.rendered.lock().unwrap() = request.text.clone();
+            Ok(PlannerReply::text(
+                r#"{"snapshot":"s1","status":"give_up","actions":[]}"#,
+            ))
+        }
+    }
+    struct Deny;
+    impl Confirmer for Deny {
+        fn confirm(&mut self, _request: &ConfirmationRequest<'_>) -> bool {
+            false
+        }
+    }
+    let mut engine = Engine::new(
+        CrowdedApp,
+        InspectPlanner {
+            rendered: std::sync::Arc::clone(&rendered),
+        },
+        Deny,
+        Policy::new(["docs.exe"]),
+        RunLimits::default(),
+    )
+    .with_compact_shortlist(compuse_agent::COMPACT_SHORTLIST_ELEMENTS);
+    let _ = engine.run("export pdf document");
+    let text = rendered.lock().unwrap().clone();
+    let element_lines = text
+        .lines()
+        .filter(|line| line.trim_start().starts_with('e') && line.contains(" button "))
+        .count();
+    assert!(
+        element_lines <= 16,
+        "expected <= 16 elements, got {element_lines}:\n{text}"
+    );
+    assert!(
+        text.contains("Export PDF"),
+        "target element missing:\n{text}"
+    );
+}

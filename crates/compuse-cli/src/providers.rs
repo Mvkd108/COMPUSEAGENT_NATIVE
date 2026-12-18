@@ -5,7 +5,7 @@ use compuse_openai::{OpenAiCompatibleConfig, OpenAiCompatiblePlanner};
 use crate::args::Arguments;
 use crate::cli_planner::{CliBrain, CliSubprocessPlanner};
 
-pub const PROVIDERS: [&str; 13] = [
+pub const PROVIDERS: [&str; 14] = [
     "anthropic",
     "openai",
     "gemini",
@@ -17,6 +17,7 @@ pub const PROVIDERS: [&str; 13] = [
     "claude-cli",
     "codex-cli",
     "gemini-cli",
+    "local-tiny",
     "ollama",
     "vllm",
 ];
@@ -38,6 +39,7 @@ fn effort(value: &str) -> Result<Effort, String> {
 
 pub struct ProviderChoice {
     pub label: String,
+    pub compact_shortlist: Option<usize>,
     build: Box<dyn Fn() -> Box<dyn Planner>>,
 }
 
@@ -85,10 +87,12 @@ pub fn choose(arguments: &Arguments) -> Result<ProviderChoice, String> {
             arguments.value("fallback-effort"),
         )?;
         let label = format!("{}->{}", primary.label, fallback.label);
+        let compact_shortlist = primary.compact_shortlist;
         let build_primary = primary.build;
         let build_fallback = fallback.build;
         return Ok(ProviderChoice {
             label,
+            compact_shortlist,
             build: Box::new(move || {
                 Box::new(EscalatingPlanner::new(
                     build_primary(),
@@ -118,10 +122,12 @@ pub fn choose(arguments: &Arguments) -> Result<ProviderChoice, String> {
         arguments.value("effort"),
     )?;
     let label = format!("{}->{}", primary.label, vision_fallback.label);
+    let compact_shortlist = primary.compact_shortlist;
     let build_primary = primary.build;
     let build_fallback = vision_fallback.build;
     Ok(ProviderChoice {
         label,
+        compact_shortlist,
         build: Box::new(move || {
             Box::new(EscalatingPlanner::new(
                 build_primary(),
@@ -143,6 +149,7 @@ fn build_one(
         let label = format!("{provider}:{}", config.model);
         ProviderChoice {
             label,
+            compact_shortlist: None,
             build: Box::new(move || Box::new(OpenAiCompatiblePlanner::new(config.clone()))),
         }
     };
@@ -161,6 +168,7 @@ fn build_one(
             let label = format!("anthropic:{}:{}", config.model, config.effort.as_str());
             Ok(ProviderChoice {
                 label,
+                compact_shortlist: None,
                 build: Box::new(move || Box::new(AnthropicPlanner::new(config.clone()))),
             })
         }
@@ -251,6 +259,7 @@ fn build_one(
             };
             Ok(ProviderChoice {
                 label,
+                compact_shortlist: None,
                 build: Box::new(move || {
                     Box::new(CliSubprocessPlanner::new(CliBrain::Claude, model.clone()))
                 }),
@@ -263,6 +272,7 @@ fn build_one(
             };
             Ok(ProviderChoice {
                 label,
+                compact_shortlist: None,
                 build: Box::new(move || {
                     Box::new(CliSubprocessPlanner::new(CliBrain::Codex, model.clone()))
                 }),
@@ -275,10 +285,21 @@ fn build_one(
             };
             Ok(ProviderChoice {
                 label,
+                compact_shortlist: None,
                 build: Box::new(move || {
                     Box::new(CliSubprocessPlanner::new(CliBrain::Gemini, model.clone()))
                 }),
             })
+        }
+        "local-tiny" => {
+            let model = model.unwrap_or_else(|| "qwen3:0.6b".to_owned());
+            let mut config = OpenAiCompatibleConfig::ollama(model);
+            if let Some(url) = base_url {
+                config.base_url = url;
+            }
+            let mut choice = openai(config);
+            choice.compact_shortlist = Some(compuse_agent::COMPACT_SHORTLIST_ELEMENTS);
+            Ok(choice)
         }
         "ollama" => {
             let model =

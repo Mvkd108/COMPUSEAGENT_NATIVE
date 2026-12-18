@@ -49,12 +49,13 @@ From anywhere on Windows:
 - **`Ctrl+Alt+S`** — show switchboard & open commitments.
 - **`Ctrl+Alt+P`** — pause/resume companion watcher.
 
-### Use Your Existing Subscription or Run 100% Free Locally
+### Use Your Existing Subscription or Run 100% Free Locally (`< 1–2 GB` RAM)
 ```powershell
-compuse run --provider claude-cli --app notepad.exe "type hello"     # uses your official local `claude` CLI ($0 API fee)
-compuse run --provider codex-cli --app notepad.exe "type hello"      # uses your official local `codex` CLI ($0 API fee)
-compuse run --provider ollama --model qwen2.5vl:3b --app notepad.exe "type hello"  # 100% local ($0)
-compuse routines export-jsonl traces.jsonl                           # export redacted verified traces for fine-tuning
+compuse run --provider local-tiny --app notepad.exe "type hello"                      # < 1 GB RAM (Ollama qwen3:0.6b + Top-16 shortlist, $0)
+compuse run --provider local-tiny --model qwen3:1.7b --app notepad.exe "type hello"   # 1–2 GB RAM (stronger local multi-step, $0)
+compuse run --provider claude-cli --app notepad.exe "type hello"                      # uses your official local `claude` CLI ($0 API fee)
+compuse run --provider codex-cli --app notepad.exe "type hello"                       # uses your official local `codex` CLI ($0 API fee)
+compuse routines export-jsonl traces.jsonl                                            # export redacted verified traces for LoRA fine-tuning
 ```
 
 Other commands:

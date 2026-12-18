@@ -29,10 +29,11 @@ pub use plan::{
     is_credential_field, is_payment_card_field, parse_plan, site_of,
 };
 pub use policy::{Policy, Risk, derive_risk};
-pub use reflex::match_reflex;
+pub use reflex::{SpeculativeMatch, SpeculativeVoiceMatcher, match_reflex};
 pub use request::{
-    PLANNER_CONTRACT, PLANNER_CONTRACT_WITH_TOOLS, PlannerReply, PlannerRequest, TokenUsage,
-    build_request, build_request_with_tools,
+    COMPACT_SHORTLIST_ELEMENTS, PLANNER_CONTRACT, PLANNER_CONTRACT_WITH_TOOLS, PlannerReply,
+    PlannerRequest, TokenUsage, build_request, build_request_with_shortlist,
+    build_request_with_tools,
 };
 pub use schema::plan_schema;
 pub use tools::{MAX_TOOL_RESULT_CHARS, MAX_TOOLS_IN_CATALOG, ToolCheck, ToolHost, ToolSpec};

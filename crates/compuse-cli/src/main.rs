@@ -101,7 +101,7 @@ BACKEND OPTIONS:
            --url URL          navigate the first page there before starting
 
 PROVIDER OPTIONS:
-  --provider anthropic|openai|deepseek|fireworks|ollama|vllm|oracle   (default anthropic)
+  --provider anthropic|openai|deepseek|fireworks|local-tiny|ollama|vllm|oracle   (default anthropic; local-tiny uses sub-1GB Ollama qwen3:0.6b with a 16-item shortlist)
   --model NAME   --effort low|medium|high|xhigh|max   --base-url URL
   --fallback-provider PROVIDER   --fallback-model NAME   (escalate from cheap primary to frontier fallback)
   --vision-model NAME            (route vision/screenshot steps to a high-precision model; fireworks defaults to qwen4-max)
@@ -578,6 +578,9 @@ fn run(arguments: &Arguments) -> Result<(), String> {
 
     if let Some(book) = load_memory(arguments)? {
         engine = engine.with_memory(book);
+    }
+    if let Some(limit) = choice.compact_shortlist {
+        engine = engine.with_compact_shortlist(limit);
     }
     if let Some(host) = companion::mcp_host(arguments)? {
         engine = engine.with_tools(Box::new(host));
