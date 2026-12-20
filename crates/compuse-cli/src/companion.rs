@@ -270,10 +270,11 @@ fn connect(arguments: &Arguments, skip: usize) -> Result<(String, Client<Stdio>)
 
 pub fn mcp(arguments: &Arguments) -> Result<(), String> {
     match arguments.positional.first().map(String::as_str) {
+        None => crate::mcp_server::run(arguments),
         Some("tools") => mcp_tools(arguments),
         Some("call") => mcp_call(arguments),
         Some("serve") => crate::mcp_server::serve(arguments),
-        _ => Err("usage: compuse mcp tools|call|serve [options]".to_owned()),
+        _ => Err("usage: compuse mcp [tools|call|serve] [options]".to_owned()),
     }
 }
 

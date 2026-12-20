@@ -89,6 +89,8 @@ MEMORY:
                    [--timeout-minutes N] [--prepare] [--dry-run]
       Hand a task to your own Claude Code or Codex, headless, in a private job folder.
       It drafts only: anything that would need permission is denied. Asks before starting.
+  compuse mcp
+      Run the packed stdio MCP server (apps + computer) for external coding agents.
   compuse mcp tools [--trust] -- SERVER COMMAND...
       List an MCP server's tools and the risk compuse assigns each.
   compuse mcp call --tool NAME [--args JSON] [--trust] [--read-only TOOL] [--deny TOOL] -- SERVER COMMAND...
