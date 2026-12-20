@@ -174,6 +174,7 @@ pub struct Engine<B, P, C> {
     step_observer: Option<StepObserver>,
     conversation: Option<String>,
     compact_shortlist: Option<usize>,
+    initial_vision: bool,
 }
 
 #[derive(PartialEq, Eq)]
@@ -224,6 +225,7 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
             step_observer: None,
             conversation: None,
             compact_shortlist: None,
+            initial_vision: false,
         }
     }
 
@@ -254,6 +256,11 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
 
     pub fn with_compact_shortlist(mut self, max_elements: usize) -> Self {
         self.compact_shortlist = Some(max_elements.max(1));
+        self
+    }
+
+    pub fn with_initial_vision(mut self, enabled: bool) -> Self {
+        self.initial_vision = enabled;
         self
     }
 
@@ -387,7 +394,10 @@ impl<B: Backend, P: Planner, C: Confirmer> Engine<B, P, C> {
                         .iter()
                         .filter(|element| !element.raw.capabilities.is_empty())
                         .count();
-                    if interactive_count < 5 || consecutive_no_effect >= 2 {
+                    if (self.initial_vision && step == 1)
+                        || interactive_count < 5
+                        || consecutive_no_effect >= 2
+                    {
                         request.image_data_url = self.backend.capture_png_data_url();
                     }
                     if consecutive_no_effect >= 2 {

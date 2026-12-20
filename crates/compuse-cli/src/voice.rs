@@ -113,25 +113,153 @@ pub fn transcribe_wav_offline(wav_bytes: &[u8]) -> Result<String, String> {
 }
 
 #[cfg(windows)]
+const FASTER_WHISPER_PROMPT: &str = "Computer use voice command for Windows apps like Chrome, WhatsApp, YouTube, Spotify, Calculator, Notepad, File Explorer, VS Code, Settings, and Compuse.";
+
+#[cfg(windows)]
+const WARM_WORKER_SCRIPT: &str = concat!(
+    "import os, sys, json\n",
+    "from faster_whisper import WhisperModel\n",
+    "prompt = os.environ.get('COMPUSE_ASR_PROMPT', '')\n",
+    "model = None\n",
+    "for name in ('small.en', 'base.en'):\n",
+    "    for dev, ct in (('cuda', 'float16'), ('cpu', 'int8')):\n",
+    "        try:\n",
+    "            model = WhisperModel(name, device=dev, compute_type=ct, local_files_only=True)\n",
+    "            break\n",
+    "        except Exception:\n",
+    "            continue\n",
+    "    if model is not None:\n",
+    "        break\n",
+    "if model is None:\n",
+    "    print('ERR:no_model', flush=True)\n",
+    "    sys.exit(1)\n",
+    "print('READY', flush=True)\n",
+    "for line in sys.stdin:\n",
+    "    wav = line.strip()\n",
+    "    if not wav:\n",
+    "        continue\n",
+    "    try:\n",
+    "        segs, _ = model.transcribe(wav, beam_size=5, vad_filter=True, condition_on_previous_text=False, initial_prompt=prompt)\n",
+    "        text = ' '.join(s.text.strip() for s in segs).strip()\n",
+    "        print(json.dumps({'ok': True, 'text': text}), flush=True)\n",
+    "    except Exception as e:\n",
+    "        print(json.dumps({'ok': False, 'err': str(e)}), flush=True)\n"
+);
+
+#[cfg(windows)]
+struct WarmWorker {
+    child: std::process::Child,
+    stdin: std::process::ChildStdin,
+    stdout: std::io::BufReader<std::process::ChildStdout>,
+}
+
+#[cfg(windows)]
+static WARM_ASR: std::sync::OnceLock<std::sync::Mutex<Option<WarmWorker>>> =
+    std::sync::OnceLock::new();
+
+#[cfg(windows)]
+fn spawn_warm_worker() -> Option<WarmWorker> {
+    use std::io::BufRead;
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut child = std::process::Command::new("python")
+        .args(["-u", "-c", WARM_WORKER_SCRIPT])
+        .env("COMPUSE_ASR_PROMPT", FASTER_WHISPER_PROMPT)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .ok()?;
+    let stdin = child.stdin.take()?;
+    let mut stdout = std::io::BufReader::new(child.stdout.take()?);
+    let mut ready = String::new();
+    if stdout.read_line(&mut ready).ok()? == 0 || ready.trim() != "READY" {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    }
+    Some(WarmWorker {
+        child,
+        stdin,
+        stdout,
+    })
+}
+
+#[cfg(windows)]
+pub fn warm_local_asr_async() {
+    std::thread::spawn(|| {
+        let cell = WARM_ASR.get_or_init(|| std::sync::Mutex::new(None));
+        let mut guard = cell.lock().unwrap();
+        if guard.is_none() {
+            *guard = spawn_warm_worker();
+        }
+    });
+}
+
+#[cfg(windows)]
+fn transcribe_wav_warm(wav_path: &std::path::Path) -> Option<String> {
+    use std::io::{BufRead, Write};
+    let cell = WARM_ASR.get_or_init(|| std::sync::Mutex::new(None));
+    let mut guard = cell.lock().unwrap();
+    if guard.is_none() {
+        *guard = spawn_warm_worker();
+    }
+    let worker = guard.as_mut()?;
+    let line = format!("{}\n", wav_path.display());
+    if worker.stdin.write_all(line.as_bytes()).is_err() || worker.stdin.flush().is_err() {
+        let _ = worker.child.kill();
+        let _ = worker.child.wait();
+        *guard = None;
+        return None;
+    }
+    let mut resp = String::new();
+    if worker.stdout.read_line(&mut resp).ok()? == 0 {
+        let _ = worker.child.kill();
+        let _ = worker.child.wait();
+        *guard = None;
+        return None;
+    }
+    let parsed: serde_json::Value = serde_json::from_str(resp.trim()).ok()?;
+    if parsed.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
+        return None;
+    }
+    let text = parsed
+        .get("text")
+        .and_then(serde_json::Value::as_str)?
+        .trim()
+        .to_owned();
+    (!text.is_empty()).then_some(text)
+}
+
+#[cfg(windows)]
 fn transcribe_wav_faster_whisper(wav_path: &std::path::Path) -> Option<String> {
+    if let Some(text) = transcribe_wav_warm(wav_path) {
+        return Some(text);
+    }
     let script = concat!(
-        "import os, sys; ",
-        "from faster_whisper import WhisperModel; ",
-        "wav = os.environ['COMPUSE_WAV_PATH']; ",
-        "text = ''; ",
+        "import os\n",
+        "from faster_whisper import WhisperModel\n",
+        "wav = os.environ['COMPUSE_WAV_PATH']\n",
+        "prompt = os.environ.get('COMPUSE_ASR_PROMPT', '')\n",
+        "text = ''\n",
         "for name in ('small.en', 'base.en'):\n",
-        "    try:\n",
-        "        m = WhisperModel(name, device='auto', compute_type='int8', local_files_only=True)\n",
-        "        segs, _ = m.transcribe(wav, beam_size=1)\n",
-        "        text = ' '.join(s.text.strip() for s in segs).strip()\n",
+        "    for dev, ct in (('cuda', 'float16'), ('cpu', 'int8')):\n",
+        "        try:\n",
+        "            m = WhisperModel(name, device=dev, compute_type=ct, local_files_only=True)\n",
+        "            segs, _ = m.transcribe(wav, beam_size=5, vad_filter=True, condition_on_previous_text=False, initial_prompt=prompt)\n",
+        "            text = ' '.join(s.text.strip() for s in segs).strip()\n",
+        "            break\n",
+        "        except Exception:\n",
+        "            continue\n",
+        "    if text:\n",
         "        break\n",
-        "    except Exception:\n",
-        "        continue\n",
-        "print(text)"
+        "print(text)\n"
     );
     let out = std::process::Command::new("python")
         .args(["-c", script])
         .env("COMPUSE_WAV_PATH", wav_path)
+        .env("COMPUSE_ASR_PROMPT", FASTER_WHISPER_PROMPT)
         .output()
         .ok()?;
     if !out.status.success() {

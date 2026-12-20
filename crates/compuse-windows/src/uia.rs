@@ -277,6 +277,7 @@ impl WindowsBackend {
                 .SetAutomationElementMode(AutomationElementMode_Full)
                 .map_err(com)?;
         }
+        let uia_unavailable = target.image_name.eq_ignore_ascii_case("whatsapp.root.exe");
         Ok(Self {
             automation,
             cache,
@@ -284,7 +285,7 @@ impl WindowsBackend {
             live: HashMap::new(),
             limits,
             apartment,
-            uia_unavailable: false,
+            uia_unavailable,
         })
     }
 
@@ -652,7 +653,10 @@ impl Backend for WindowsBackend {
                 WindowTarget::from_raw_handle(win.hwnd).map_err(|_| BackendError::Unavailable)?;
             self.target = next_target;
             self.live.clear();
-            self.uia_unavailable = false;
+            self.uia_unavailable = self
+                .target
+                .image_name
+                .eq_ignore_ascii_case("whatsapp.root.exe");
             return Ok(());
         }
         let element = target

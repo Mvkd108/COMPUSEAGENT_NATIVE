@@ -1,8 +1,12 @@
 use std::process::Command;
 
 fn compuse(arguments: &[&str]) -> (i32, String, String) {
+    let empty = std::env::temp_dir().join(format!("compuse-test-home-{}", std::process::id()));
     let output = Command::new(env!("CARGO_BIN_EXE_compuse"))
         .args(arguments)
+        .env("APPDATA", &empty)
+        .env("LOCALAPPDATA", &empty)
+        .env("HOME", &empty)
         .env_remove("ANTHROPIC_API_KEY")
         .env_remove("ANTHROPIC_AUTH_TOKEN")
         .env_remove("FIREWORKS_API_KEY")

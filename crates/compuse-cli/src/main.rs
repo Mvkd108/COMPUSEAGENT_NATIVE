@@ -586,6 +586,9 @@ fn run(arguments: &Arguments) -> Result<(), String> {
     if let Some(limit) = choice.compact_shortlist {
         engine = engine.with_compact_shortlist(limit);
     }
+    if arguments.value("vision-first").is_some() {
+        engine = engine.with_initial_vision(true);
+    }
     if let Some(host) = companion::mcp_host(arguments)? {
         engine = engine.with_tools(Box::new(host));
     }

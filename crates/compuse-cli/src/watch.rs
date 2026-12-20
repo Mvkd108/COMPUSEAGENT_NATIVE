@@ -693,23 +693,37 @@ fn spawn_voice_command() {
 fn spawn_panel_voice(
     panel: &Arc<compuse_windows::panel::CompanionPanel>,
     tx: std::sync::mpsc::Sender<String>,
+    listening: &Arc<AtomicBool>,
+    stop: &Arc<AtomicBool>,
 ) {
+    if listening.load(Ordering::SeqCst) {
+        stop.store(true, Ordering::SeqCst);
+        panel.set_status("Transcribing...");
+        return;
+    }
+    listening.store(true, Ordering::SeqCst);
+    stop.store(false, Ordering::SeqCst);
     let panel = Arc::clone(panel);
+    let listening = Arc::clone(listening);
+    let stop = Arc::clone(stop);
     std::thread::spawn(move || {
         compuse_windows::tts::stop_speaking();
-        panel.set_status("Listening...");
-        let wav = match compuse_windows::voice::record_wav_with_level(
-            8_000,
+        panel.set_status("Listening… (click mic to stop)");
+        let wav = match compuse_windows::voice::record_wav_with_stop(
+            15_000,
             compuse_windows::voice::VadConfig::default(),
+            &stop,
             |_| {},
         ) {
             Ok(wav) => wav,
             Err(error) => {
+                listening.store(false, Ordering::SeqCst);
                 panel.append_line("Voice", &format!("Microphone capture failed: {error}"));
                 panel.set_status("Ready");
                 return;
             }
         };
+        listening.store(false, Ordering::SeqCst);
         panel.set_status("Transcribing...");
         match crate::voice::transcribe_wav_offline(&wav) {
             Ok(transcript) => {
@@ -721,6 +735,116 @@ fn spawn_panel_voice(
             }
         }
     });
+}
+
+#[cfg(windows)]
+fn safe_open_apps_for_run(primary: &str) -> Vec<String> {
+    const BLOCKED: &[&str] = &[
+        "compuse.exe",
+        "cmd.exe",
+        "powershell.exe",
+        "pwsh.exe",
+        "windowsterminal.exe",
+        "wt.exe",
+        "conhost.exe",
+        "regedit.exe",
+        "credentialuibroker.exe",
+        "consent.exe",
+        "lockapp.exe",
+        "1password.exe",
+        "keepass.exe",
+        "keepassxc.exe",
+        "bitwarden.exe",
+        "sechealthui.exe",
+    ];
+    let mut apps = vec![primary.to_owned()];
+    for win in compuse_windows::desktop::list_windows() {
+        let lower = win.image_name.to_lowercase();
+        if BLOCKED.contains(&lower.as_str()) {
+            continue;
+        }
+        if !apps
+            .iter()
+            .any(|existing| existing.eq_ignore_ascii_case(&win.image_name))
+        {
+            apps.push(win.image_name);
+        }
+        if apps.len() >= 12 {
+            break;
+        }
+    }
+    apps
+}
+
+#[cfg(windows)]
+fn try_instant_desktop_intent(
+    trimmed: &str,
+    panel: &Arc<compuse_windows::panel::CompanionPanel>,
+) -> bool {
+    let lower = trimmed.trim().to_lowercase();
+    if let Some(query) = lower
+        .strip_prefix("search youtube for ")
+        .or_else(|| lower.strip_prefix("youtube search "))
+        .or_else(|| {
+            lower
+                .strip_prefix("play ")
+                .filter(|_| lower.contains("on youtube"))
+        })
+    {
+        let cleaned = query
+            .trim()
+            .trim_end_matches("on youtube")
+            .trim()
+            .replace(' ', "+");
+        if !cleaned.is_empty() {
+            let url = format!("https://www.youtube.com/results?search_query={cleaned}");
+            if compuse_windows::desktop::open_url_in_default_browser(&url) {
+                panel.append_line("Compuse", &format!("Opened YouTube search: {url}"));
+                panel.set_status("Ready");
+                return true;
+            }
+        }
+    }
+    if (lower == "open youtube" || lower == "go to youtube")
+        && compuse_windows::desktop::open_url_in_default_browser("https://www.youtube.com")
+    {
+        panel.append_line("Compuse", "Opened YouTube.");
+        panel.set_status("Ready");
+        return true;
+    }
+    if let Some(target) = lower
+        .strip_prefix("open ")
+        .or_else(|| lower.strip_prefix("switch to "))
+    {
+        let target = target.trim().trim_end_matches('.');
+        let mapped: Option<(&str, &str)> = match target {
+            "calculator" | "calc" => Some(("calculatorapp.exe", "calc.exe")),
+            "notepad" => Some(("notepad.exe", "notepad.exe")),
+            "chrome" | "google chrome" | "browser" => Some(("chrome.exe", "chrome.exe")),
+            "file explorer" | "explorer" | "files" => Some(("explorer.exe", "explorer.exe")),
+            "settings" => Some(("systemsettings.exe", "ms-settings:")),
+            "whatsapp" => Some(("whatsapp.root.exe", "")),
+            "spotify" => Some(("spotify.exe", "spotify:")),
+            _ => None,
+        };
+        if let Some((image, launch)) = mapped {
+            if let Some(win) = compuse_windows::desktop::find_window(image) {
+                let _ = compuse_windows::desktop::activate_window(win.hwnd);
+                panel.append_line("Compuse", &format!("Switched to {}.", win.title));
+                panel.set_status("Ready");
+                return true;
+            }
+            if !launch.is_empty() {
+                let _ = std::process::Command::new("cmd")
+                    .args(["/C", "start", "", launch])
+                    .spawn();
+                panel.append_line("Compuse", &format!("Launching {target}…"));
+                panel.set_status("Ready");
+                return true;
+            }
+        }
+    }
+    false
 }
 
 #[cfg(any(windows, test))]
@@ -866,6 +990,9 @@ fn dispatch_panel_input(
         panel.set_status("Ready");
         return;
     }
+    if try_instant_desktop_intent(trimmed, panel) {
+        return;
+    }
     let Some((explicit_app, body)) = compuse_windows::hud::parse_command(trimmed) else {
         return;
     };
@@ -994,15 +1121,17 @@ fn dispatch_panel_input(
                 let outcome = match std::env::current_exe() {
                     Ok(exe) => {
                         let mut cmd = std::process::Command::new(exe);
+                        cmd.arg("run");
+                        for allowed in safe_open_apps_for_run(&app) {
+                            cmd.args(["--app", &allowed]);
+                        }
                         cmd.args([
-                            "run",
-                            "--app",
-                            &app,
                             "--mode",
                             &mode_arg,
                             "--gui-confirm",
                             "--stream",
                             "--panel-run",
+                            "--vision-first",
                         ]);
                         if let Some(dir) = data_directory() {
                             cmd.arg("--memory").arg(dir.join("memory.json"));
@@ -1166,6 +1295,9 @@ pub fn run_tray_daemon() -> Result<(), String> {
     let mut active_run = None;
     let mut selected_mode = compuse_windows::panel::PanelMode::Auto;
     let (voice_tx, voice_rx) = std::sync::mpsc::channel::<String>();
+    let voice_listening = Arc::new(AtomicBool::new(false));
+    let voice_stop = Arc::new(AtomicBool::new(false));
+    crate::voice::warm_local_asr_async();
     let stopped = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stopped);
     let _ = ctrlc::set_handler(move || flag.store(true, Ordering::SeqCst));
@@ -1209,7 +1341,7 @@ pub fn run_tray_daemon() -> Result<(), String> {
                     );
                 }
                 compuse_windows::panel::PanelEvent::Voice => {
-                    spawn_panel_voice(&panel, voice_tx.clone());
+                    spawn_panel_voice(&panel, voice_tx.clone(), &voice_listening, &voice_stop);
                 }
                 compuse_windows::panel::PanelEvent::SeeScreen => {
                     let target = foreground_non_compuse_app().or_else(|| last_active_app.clone());
@@ -1282,7 +1414,7 @@ pub fn run_tray_daemon() -> Result<(), String> {
                 );
             }
             Ok(compuse_windows::tray::TrayEvent::VoiceCommand) => {
-                spawn_panel_voice(&panel, voice_tx.clone());
+                spawn_panel_voice(&panel, voice_tx.clone(), &voice_listening, &voice_stop);
             }
             Ok(compuse_windows::tray::TrayEvent::ConfigureKey) => {
                 prompt_and_save_api_key();

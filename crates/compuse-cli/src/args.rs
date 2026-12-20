@@ -7,7 +7,7 @@ pub struct Arguments {
     pub positional: Vec<String>,
 }
 
-const FLAGS: [&str; 15] = [
+const FLAGS: [&str; 16] = [
     "help",
     "dry-run",
     "trust",
@@ -20,6 +20,7 @@ const FLAGS: [&str; 15] = [
     "trace",
     "stream",
     "panel-run",
+    "vision-first",
     "live",
     "offline",
     "fireworks",
