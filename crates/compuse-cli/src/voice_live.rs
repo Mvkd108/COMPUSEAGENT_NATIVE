@@ -76,6 +76,24 @@ fn audio_append(pcm: &[u8]) -> Value {
     json!({"type": "input_audio_buffer.append", "audio": STANDARD.encode(pcm)})
 }
 
+fn image_item(data_url: &str) -> Value {
+    json!({
+        "type": "conversation.item.create",
+        "item": {
+            "type": "message",
+            "role": "user",
+            "content": [{"type": "input_image", "image_url": data_url}]
+        }
+    })
+}
+
+fn should_push_frame(last_dhash: Option<u64>, next_dhash: u64) -> bool {
+    match last_dhash {
+        None => true,
+        Some(prev) => compuse_windows::capture::hamming_distance(prev, next_dhash) >= 4,
+    }
+}
+
 fn send(socket: &mut Socket, event: Value) -> Result<(), String> {
     socket
         .send(Message::Text(event.to_string().into()))
@@ -193,14 +211,15 @@ pub fn run(arguments: &Arguments) -> Result<(), String> {
             break;
         }
     }
-    let active_app = compuse_windows::desktop::list_windows()
+    let active_win = compuse_windows::desktop::list_windows()
         .into_iter()
-        .find(|w| w.is_foreground && !w.image_name.eq_ignore_ascii_case("compuse.exe"))
-        .map(|w| w.image_name);
+        .find(|w| w.is_foreground && !w.image_name.eq_ignore_ascii_case("compuse.exe"));
+    let active_app = active_win.as_ref().map(|w| w.image_name.clone());
+    let active_hwnd = active_win.map(|w| w.hwnd);
     compuse_windows::tts::stop_speaking();
     let pill = compuse_windows::pill::StatusPill::show("Compuse Live: Listening (OpenAI)").ok();
     eprintln!("Listening via OpenAI Realtime (max {seconds} s)...");
-    let transcript = exchange(&mut socket, seconds)?;
+    let transcript = exchange(&mut socket, seconds, active_hwnd)?;
     let _ = socket.close(None);
     drop(pill);
     if arguments.value("dry-run").is_some() {
@@ -213,7 +232,11 @@ pub fn run(arguments: &Arguments) -> Result<(), String> {
     Ok(())
 }
 
-fn exchange(socket: &mut Socket, seconds: u64) -> Result<String, String> {
+fn exchange(
+    socket: &mut Socket,
+    seconds: u64,
+    target_hwnd: Option<isize>,
+) -> Result<String, String> {
     let mut mic = Some(Microphone::start().map_err(|e| e.to_string())?);
     let mut speaker = Speaker::open().map_err(|e| e.to_string())?;
     let vad_config = VadConfig::default();
@@ -221,12 +244,30 @@ fn exchange(socket: &mut Socket, seconds: u64) -> Result<String, String> {
     let mut heard_speech = false;
     let mut turn = Turn::default();
     let start = Instant::now();
+    let mut last_frame_at: Option<Instant> = None;
+    let mut last_frame_dhash: Option<u64> = None;
+    let mut frames_sent: usize = 0;
     let mut input_bytes = 0;
     let mut output_bytes = 0;
     loop {
         let elapsed = start.elapsed();
         if elapsed >= Duration::from_secs(seconds + 25) {
             return Err("OpenAI Realtime turn timed out".to_owned());
+        }
+        if mic.is_some()
+            && frames_sent < 3
+            && let Some(hwnd) = target_hwnd
+            && last_frame_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
+        {
+            last_frame_at = Some(Instant::now());
+            if let Ok((dhash, data_url)) =
+                compuse_windows::capture::capture_window_jpeg_with_dhash(hwnd, Some(640))
+                && should_push_frame(last_frame_dhash, dhash)
+            {
+                last_frame_dhash = Some(dhash);
+                frames_sent += 1;
+                let _ = send(socket, image_item(&data_url));
+            }
         }
         let mut stop = elapsed >= Duration::from_secs(seconds);
         if let Some(mic) = &mut mic
@@ -313,5 +354,15 @@ mod tests {
         assert!(turn.transcript.is_none());
         turn.accept(parse_event(r#"{"type":"conversation.item.input_audio_transcription.completed","item_id":"mic","transcript":" open calculator "}"#).unwrap()).unwrap();
         assert_eq!(turn.transcript.as_deref(), Some("open calculator"));
+    }
+
+    #[test]
+    fn live_vision_frame_item_and_dhash_dedup() {
+        let item = image_item("data:image/jpeg;base64,AA==");
+        assert_eq!(item["type"], "conversation.item.create");
+        assert_eq!(item["item"]["content"][0]["type"], "input_image");
+        assert!(should_push_frame(None, 0));
+        assert!(!should_push_frame(Some(0), 0b111));
+        assert!(should_push_frame(Some(0), 0b1111));
     }
 }

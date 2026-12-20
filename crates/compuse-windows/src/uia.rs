@@ -666,9 +666,7 @@ impl Backend for WindowsBackend {
     }
 
     fn capture_png_data_url(&mut self) -> Option<String> {
-        crate::capture::capture_window_png(self.target.raw_handle, Some(960))
-            .ok()
-            .map(|frame| frame.to_data_url())
+        crate::capture::capture_window_jpeg_data_url(self.target.raw_handle, Some(960)).ok()
     }
 
     fn visual_fingerprint(&mut self) -> Option<u64> {

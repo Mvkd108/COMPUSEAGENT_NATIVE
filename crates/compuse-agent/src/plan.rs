@@ -140,7 +140,7 @@ impl PlanRejection {
             Self::Malformed => "reply was not one JSON object matching the contract".to_owned(),
             Self::WrongSnapshot => "reply did not name the current snapshot".to_owned(),
             Self::ActionCount => {
-                "continue needs 1 to 3 actions; done and give_up need none".to_owned()
+                "continue needs 1 to 10 actions; done and give_up need none".to_owned()
             }
             Self::UnknownRef { index } => format!("action {index} names a ref not in the snapshot"),
             Self::MissingRef { index } => format!("action {index} needs a ref"),

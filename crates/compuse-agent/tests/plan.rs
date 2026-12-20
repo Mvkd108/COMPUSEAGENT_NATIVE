@@ -88,7 +88,7 @@ fn semantic_violations_are_specific() {
             PlanRejection::ActionCount,
         ),
         (
-            r#"{"snapshot":"s1","status":"continue","actions":[{"do":"focus","ref":"e2"},{"do":"focus","ref":"e2"},{"do":"focus","ref":"e2"},{"do":"focus","ref":"e2"}]}"#,
+            r#"{"snapshot":"s1","status":"continue","actions":[{"do":"focus","ref":"e2"},{"do":"focus","ref":"e2"},{"do":"focus","ref":"e2"},{"do":"focus","ref":"e2"},{"do":"focus","ref":"e2"},{"do":"focus","ref":"e2"},{"do":"focus","ref":"e2"},{"do":"focus","ref":"e2"},{"do":"focus","ref":"e2"},{"do":"focus","ref":"e2"},{"do":"focus","ref":"e2"}]}"#,
             PlanRejection::ActionCount,
         ),
         (

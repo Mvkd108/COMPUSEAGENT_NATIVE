@@ -44,7 +44,7 @@ impl Policy {
                 .map(|application| application.into().to_lowercase())
                 .collect(),
             allowed_tools: Vec::new(),
-            max_actions_per_plan: 3,
+            max_actions_per_plan: 10,
             max_text_chars: 4096,
             max_reply_bytes: 16 * 1024,
         }

@@ -121,3 +121,18 @@ fn orb_rms_level_clamps_smoothly_to_unit_interval() {
     assert!(mid > 0.4 && mid < 0.6);
     assert_eq!(compuse_windows::orb::rms_to_orb_level(20_000.0), 1.0);
 }
+
+#[test]
+fn wic_jpeg_encoder_produces_compact_jpeg() {
+    let width = 320u32;
+    let height = 180u32;
+    let mut rgb = vec![0u8; (width * height * 3) as usize];
+    for (idx, byte) in rgb.iter_mut().enumerate() {
+        *byte = ((idx * 37) % 251) as u8;
+    }
+    let jpeg = compuse_windows::capture::encode_rgb_jpeg(width, height, &rgb).unwrap();
+    assert!(jpeg.starts_with(&[0xFF, 0xD8]));
+    assert!(jpeg.ends_with(&[0xFF, 0xD9]));
+    let png = compuse_windows::capture::encode_rgb_png(width, height, &rgb);
+    assert!(jpeg.len() * 3 < png.len());
+}

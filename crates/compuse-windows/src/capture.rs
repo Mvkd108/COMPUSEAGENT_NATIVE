@@ -5,13 +5,22 @@ use std::io;
 
 pub use compuse_agent::perception::CropMapping;
 use compuse_agent::perception::perceptual_dhash;
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Foundation::{HGLOBAL, HWND, RECT};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC,
     DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, HGDIOBJ, ReleaseDC, SRCCOPY,
     SelectObject,
 };
+use windows::Win32::Graphics::Imaging::{
+    CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppRGB,
+    IWICBitmapFrameEncode, IWICImagingFactory, WICBitmapEncoderNoCache,
+};
 use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
+use windows::Win32::System::Com::StructuredStorage::{CreateStreamOnHGlobal, GetHGlobalFromStream};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+};
+use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsIconic};
 
 const PW_RENDERFULLCONTENT: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(2);
@@ -116,6 +125,89 @@ pub fn capture_window_png_with_grid(
     max_width: Option<u32>,
 ) -> io::Result<CapturedFrame> {
     capture_window_png_inner(hwnd_raw, max_width, true)
+}
+
+pub fn capture_window_jpeg_with_dhash(
+    hwnd_raw: isize,
+    max_width: Option<u32>,
+) -> io::Result<(u64, String)> {
+    let hwnd = HWND(hwnd_raw as *mut c_void);
+    if unsafe { IsIconic(hwnd) }.as_bool() {
+        return Err(io::Error::other("cannot capture a minimized window"));
+    }
+    let mut rect = RECT::default();
+    unsafe { GetWindowRect(hwnd, &mut rect) }
+        .map_err(|error| io::Error::other(format!("GetWindowRect failed: {error}")))?;
+    let src_w = u32::try_from(rect.right - rect.left).unwrap_or(0);
+    let src_h = u32::try_from(rect.bottom - rect.top).unwrap_or(0);
+    if src_w == 0 || src_h == 0 {
+        return Err(io::Error::other("window has zero visible area"));
+    }
+    let bgra = capture_print_window(hwnd, src_w, src_h)
+        .filter(|buf| !is_blank_bgra(buf, src_w, src_h))
+        .or_else(|| capture_screen_rect(rect.left, rect.top, src_w, src_h))
+        .ok_or_else(|| io::Error::other("window capture returned empty pixels"))?;
+    let limit = max_width.unwrap_or(DEFAULT_MAX_WIDTH).max(64);
+    let (out_w, out_h, rgb) = downscale_bgra_to_rgb(&bgra, src_w, src_h, limit);
+    let dhash = perceptual_dhash_rgb(&rgb, out_w, out_h);
+    let data_url = if let Some(jpeg) = encode_rgb_jpeg(out_w, out_h, &rgb) {
+        format!("data:image/jpeg;base64,{}", encode_base64(&jpeg))
+    } else {
+        let png = encode_rgb_png(out_w, out_h, &rgb);
+        format!("data:image/png;base64,{}", encode_base64(&png))
+    };
+    Ok((dhash, data_url))
+}
+
+pub fn capture_window_jpeg_data_url(hwnd_raw: isize, max_width: Option<u32>) -> io::Result<String> {
+    capture_window_jpeg_with_dhash(hwnd_raw, max_width).map(|(_, url)| url)
+}
+
+pub fn encode_rgb_jpeg(width: u32, height: u32, rgb: &[u8]) -> Option<Vec<u8>> {
+    if width == 0 || height == 0 || rgb.len() < (width as usize) * (height as usize) * 3 {
+        return None;
+    }
+    let com_hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    let need_uninit = com_hr.is_ok();
+    let result = encode_rgb_jpeg_inner(width, height, rgb);
+    if need_uninit {
+        unsafe {
+            CoUninitialize();
+        }
+    }
+    result
+}
+
+fn encode_rgb_jpeg_inner(width: u32, height: u32, rgb: &[u8]) -> Option<Vec<u8>> {
+    let factory: IWICImagingFactory =
+        unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }.ok()?;
+    let stream = unsafe { CreateStreamOnHGlobal(HGLOBAL::default(), true) }.ok()?;
+    let encoder =
+        unsafe { factory.CreateEncoder(&GUID_ContainerFormatJpeg, std::ptr::null()) }.ok()?;
+    unsafe { encoder.Initialize(&stream, WICBitmapEncoderNoCache) }.ok()?;
+    let mut frame: Option<IWICBitmapFrameEncode> = None;
+    unsafe { encoder.CreateNewFrame(&mut frame, std::ptr::null_mut()) }.ok()?;
+    let frame = frame?;
+    unsafe { frame.Initialize(None) }.ok()?;
+    unsafe { frame.SetSize(width, height) }.ok()?;
+    let mut pixel_format = GUID_WICPixelFormat24bppRGB;
+    unsafe { frame.SetPixelFormat(&mut pixel_format) }.ok()?;
+    let stride = width.checked_mul(3)?;
+    unsafe { frame.WritePixels(height, stride, rgb) }.ok()?;
+    unsafe { frame.Commit() }.ok()?;
+    unsafe { encoder.Commit() }.ok()?;
+    let hglobal = unsafe { GetHGlobalFromStream(&stream) }.ok()?;
+    let len = unsafe { GlobalSize(hglobal) };
+    if len == 0 {
+        return None;
+    }
+    let ptr = unsafe { GlobalLock(hglobal) } as *const u8;
+    if ptr.is_null() {
+        return None;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) }.to_vec();
+    let _ = unsafe { GlobalUnlock(hglobal) };
+    Some(bytes)
 }
 
 pub fn capture_window_visual_hash(hwnd_raw: isize) -> Option<u64> {
