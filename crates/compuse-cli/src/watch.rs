@@ -724,7 +724,11 @@ fn spawn_panel_voice(
             }
         };
         listening.store(false, Ordering::SeqCst);
-        panel.set_status("Transcribing...");
+        let status = match crate::voice::active_local_asr_label() {
+            Some(label) => format!("Transcribing ({label})..."),
+            None => "Transcribing...".to_owned(),
+        };
+        panel.set_status(&status);
         match crate::voice::transcribe_wav_offline(&wav) {
             Ok(transcript) => {
                 let _ = tx.send(transcript);
@@ -988,6 +992,32 @@ fn dispatch_panel_input(
         panel.append_line("Compuse", &format!("Delegating commitment #{index}..."));
         delegate_open_commitment(index);
         panel.set_status("Ready");
+        return;
+    }
+    if crate::jarvis::is_jarvis_mission(trimmed) {
+        let goal = trimmed.to_owned();
+        let panel_bg = Arc::clone(panel);
+        let conversation_bg = Arc::clone(conversation);
+        let (turn, _) = conversation.lock().unwrap().begin(trimmed);
+        panel_bg.set_status("JARVIS orchestrating...");
+        std::thread::spawn(move || {
+            let started = std::time::Instant::now();
+            match crate::jarvis::execute_mission(&goal, |speaker, line| {
+                panel_bg.append_line(speaker, line);
+            }) {
+                Ok(summary) => {
+                    let ms = started.elapsed().as_millis();
+                    panel_bg.append_line(&format!("Jarvis · {ms} ms"), &summary);
+                    conversation_bg.lock().unwrap().complete(turn, &summary);
+                }
+                Err(error) => {
+                    let msg = format!("Mission failed: {error}");
+                    panel_bg.append_line("Jarvis", &msg);
+                    conversation_bg.lock().unwrap().complete(turn, &msg);
+                }
+            }
+            panel_bg.set_status("Ready");
+        });
         return;
     }
     if try_instant_desktop_intent(trimmed, panel) {

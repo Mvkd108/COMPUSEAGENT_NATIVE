@@ -6,238 +6,868 @@
 <title>Compuse</title>
 <style>
   :root {
-    --bg-deep: #090b0f;
-    --bg-base: #0e1015;
-    --bg-raised: #171b23;
-    --bg-hover: #1e232e;
-    --surface-selected: #252c3b;
-    --text-primary: #f8fafc;
-    --text-secondary: #a1a9ba;
-    --text-tertiary: #667085;
-    --accent: #7cb3ff;
-    --recording: #f87171;
-    --processing: #fbbf24;
-    --success: #34d399;
-    --border: rgba(255, 255, 255, 0.085);
-    --border-strong: rgba(255, 255, 255, 0.16);
-    --ease: cubic-bezier(0.23, 1, 0.32, 1);
+    --bg-void: #080b11;
+    --bg-shell: #0b1018;
+    --bg-elev: #101724;
+    --bg-glass: rgba(16, 23, 36, 0.78);
+    --bg-hover: rgba(28, 39, 58, 0.88);
+    --bg-recess: #06090e;
+    --text-primary: #f1f5f9;
+    --text-secondary: #9fb0c7;
+    --text-tertiary: #64748b;
+    --accent: #38bdf8;
+    --accent-hi: #67e8f9;
+    --accent-rgb: 56, 189, 248;
+    --cyan-spec: rgba(120, 220, 255, 0.28);
+    --reticle: rgba(120, 220, 255, 0.22);
+    --border: rgba(148, 163, 184, 0.14);
+    --border-strong: rgba(148, 163, 184, 0.26);
+    --mint: #34d399;
+    --crimson: #fb7185;
+    --amber: #f59e0b;
+    --violet: #a78bfa;
+    --mono: Consolas, "Cascadia Mono", ui-monospace, monospace;
+    --sans: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-user-select: none; user-select: none; }
-  button:focus { outline: none; }
-  button:focus-visible { box-shadow: 0 0 0 2px rgba(124, 179, 255, 0.55); }
+  .island[data-mode="dynamic"] {
+    --accent: #38bdf8;
+    --accent-hi: #67e8f9;
+    --accent-rgb: 56, 189, 248;
+  }
+  .island[data-mode="ghost"] {
+    --accent: #a78bfa;
+    --accent-hi: #c4b5fd;
+    --accent-rgb: 167, 139, 250;
+  }
+  .island[data-mode="takeover"] {
+    --accent: #f59e0b;
+    --accent-hi: #fcd34d;
+    --accent-rgb: 245, 158, 11;
+  }
+  .island[data-mode="point"] {
+    --accent: #34d399;
+    --accent-hi: #6ee7b7;
+    --accent-rgb: 52, 211, 153;
+  }
+  .island[data-state="listening"] {
+    --accent: #fb7185;
+    --accent-hi: #fda4af;
+    --accent-rgb: 251, 113, 133;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  button {
+    font-family: inherit;
+    color: inherit;
+  }
+  button:focus {
+    outline: none;
+  }
+  button:focus-visible {
+    box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.78);
+  }
   html, body {
-    width: 100%; height: 100%; overflow: hidden;
-    background: radial-gradient(90% 140% at 50% 0%, rgba(124, 179, 255, 0.07), transparent 60%), var(--bg-base);
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg-void);
     color: var(--text-primary);
-    font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
-    font-size: 13px; line-height: 1.45;
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.45;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
+
   .island {
-    display: flex; flex-direction: column; justify-content: flex-end;
-    width: 100%; height: 100%;
-    background: transparent;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background:
+      radial-gradient(85% 95% at 50% 0%, rgba(var(--accent-rgb), 0.11), transparent 58%),
+      radial-gradient(60% 70% at 8% 100%, rgba(var(--accent-rgb), 0.06), transparent 65%),
+      linear-gradient(180deg, #0d121c 0%, #090d14 55%, #080b11 100%);
+    box-shadow:
+      inset 0 1px 0 var(--cyan-spec),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.04),
+      inset 0 0 0 1px rgba(120, 220, 255, 0.09);
+    transition: background 240ms var(--ease);
+  }
+  .island::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 1px;
+    pointer-events: none;
+    z-index: 4;
+    background: linear-gradient(
+      90deg,
+      transparent 3%,
+      rgba(120, 220, 255, 0.24) 20%,
+      rgba(var(--accent-rgb), 0.72) 50%,
+      rgba(120, 220, 255, 0.24) 80%,
+      transparent 97%
+    );
   }
 
-  .drawer {
-    display: none; flex-direction: column; flex: 1; min-height: 0;
-    border-bottom: 1px solid var(--border);
-    animation: fadeUp 180ms var(--ease) both;
+  .reticle {
+    position: absolute;
+    width: 6px;
+    height: 6px;
+    pointer-events: none;
+    z-index: 5;
+    border-color: var(--reticle);
+    border-style: solid;
+    border-width: 0;
+    transition: border-color 220ms var(--ease);
   }
-  .drawer.open { display: flex; }
-  @keyframes fadeUp {
-    from { opacity: 0; transform: translateY(6px) scale(0.985); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
-  }
+  .reticle.tl { top: 4px; left: 4px; border-top-width: 1px; border-left-width: 1px; }
+  .reticle.tr { top: 4px; right: 4px; border-top-width: 1px; border-right-width: 1px; }
+  .reticle.bl { bottom: 4px; left: 4px; border-bottom-width: 1px; border-left-width: 1px; }
+  .reticle.br { bottom: 4px; right: 4px; border-bottom-width: 1px; border-right-width: 1px; }
+  .island.mini .reticle { width: 4px; height: 4px; }
+  .island.mini .reticle.tl { top: 3px; left: 3px; }
+  .island.mini .reticle.tr { top: 3px; right: 3px; }
+  .island.mini .reticle.bl { bottom: 3px; left: 3px; }
+  .island.mini .reticle.br { bottom: 3px; right: 3px; }
 
-  .drawer-head {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 12px 16px 8px; flex-shrink: 0; cursor: grab;
+  .arc-svg {
+    display: block;
+    overflow: visible;
+    shape-rendering: geometricPrecision;
   }
-  .drawer-head:active { cursor: grabbing; }
-  .drawer-title {
-    font-size: 12px; font-weight: 600; letter-spacing: 0.02em;
-    color: var(--text-secondary);
+  .arc-ring-outer {
+    transform-origin: 18px 18px;
+    animation: arcSpin 14s linear infinite;
+    stroke: var(--accent);
+    transition: stroke 220ms var(--ease);
   }
-  .ghost-btn {
-    height: 24px; padding: 0 8px; border-radius: 6px; border: none;
-    background: transparent; color: var(--text-tertiary);
-    font-size: 11.5px; font-weight: 500; cursor: pointer;
-    transition: background 140ms var(--ease), color 140ms var(--ease), transform 140ms var(--ease);
+  .arc-ring-inner {
+    transform-origin: 18px 18px;
+    animation: arcSpinRev 22s linear infinite;
+    stroke: var(--accent-hi);
+    transition: stroke 220ms var(--ease);
   }
-  .ghost-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
-  .ghost-btn:active { transform: scale(0.97); }
-
-  .feed {
-    flex: 1; overflow-y: auto; padding: 2px 16px 12px;
-    display: flex; flex-direction: column; gap: 8px;
-    -webkit-user-select: text; user-select: text;
+  .arc-core-dot {
+    fill: var(--accent-hi);
+    transition: fill 220ms var(--ease);
   }
-  .feed::-webkit-scrollbar { width: 4px; }
-  .feed::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 99px; }
-
-  .row {
-    font-size: 12.8px; line-height: 1.5; word-break: break-word; white-space: pre-wrap;
-    animation: fadeUp 160ms var(--ease) both;
+  .arc-core-halo {
+    stroke: var(--accent);
+    transition: stroke 220ms var(--ease);
   }
-  .row.user {
-    color: var(--text-secondary);
-    padding-left: 10px; border-left: 2px solid rgba(255, 255, 255, 0.16);
+  .arc-ripple {
+    transform-origin: 18px 18px;
+    stroke: var(--accent);
+    opacity: 0;
   }
-  .row.assistant {
-    color: var(--text-primary);
-    background: var(--bg-raised);
-    padding: 9px 12px; border-radius: 10px;
+  .island[data-state="running"] .arc-ring-outer {
+    animation-duration: 2.4s;
   }
-  .row.step {
-    color: var(--text-tertiary); font-size: 11.5px;
-    font-family: "Cascadia Code", Consolas, monospace;
+  .island[data-state="running"] .arc-ring-inner {
+    animation-duration: 3.4s;
   }
-  .row-meta {
-    display: flex; align-items: center; gap: 6px;
-    font-size: 11px; font-weight: 600; color: var(--text-tertiary); margin-bottom: 3px;
+  .island[data-state="listening"] .arc-ring-outer {
+    animation-duration: 3.2s;
   }
-  .row.assistant.ok .row-meta { color: var(--success); }
-
-  .setup-body {
-    flex: 1; overflow-y: auto; padding: 4px 16px 14px;
-    display: flex; flex-direction: column; gap: 14px;
+  .island[data-state="listening"] .arc-ripple.r1 {
+    animation: arcRipple 1.6s ease-out infinite;
   }
-  .setup-body::-webkit-scrollbar { width: 4px; }
-  .setup-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 99px; }
-  .group { display: flex; flex-direction: column; gap: 7px; }
-  .group-head { display: flex; align-items: center; justify-content: space-between; }
-  .group-label { font-size: 12px; font-weight: 600; color: var(--text-primary); }
-  .group-tag { font-size: 11px; color: var(--text-tertiary); }
-  .group-tag.ok { color: var(--success); }
-
-  .seg-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-  .seg-row.four { grid-template-columns: repeat(4, 1fr); }
-  .chip {
-    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-    height: 33px; border-radius: 9px; border: 1px solid var(--border);
-    background: var(--bg-raised); color: var(--text-secondary);
-    font-size: 12.2px; font-weight: 500; cursor: pointer;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-    transition: background 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease), transform 140ms var(--ease);
+  .island[data-state="listening"] .arc-ripple.r2 {
+    animation: arcRipple 1.6s ease-out 0.52s infinite;
   }
-  .chip:hover { background: var(--bg-hover); color: var(--text-primary); border-color: var(--border-strong); }
-  .chip:active { transform: scale(0.97); }
-  .chip.active {
-    background: var(--surface-selected); color: var(--text-primary);
-    border-color: rgba(124, 179, 255, 0.55);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 12px rgba(124, 179, 255, 0.14);
+  .island[data-state="listening"] .arc-ripple.r3 {
+    animation: arcRipple 1.6s ease-out 1.04s infinite;
   }
-  .brand-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
-  .dot-claude { background: #e8825c; box-shadow: 0 0 8px rgba(232, 130, 92, 0.55); }
-  .dot-gpt { background: #10b981; box-shadow: 0 0 8px rgba(16, 185, 129, 0.55); }
-  .dot-gemini { background: #60a5fa; box-shadow: 0 0 8px rgba(96, 165, 250, 0.55); }
-  .dot-local { background: #a78bfa; box-shadow: 0 0 8px rgba(167, 139, 250, 0.55); }
-
-  .key-row { display: flex; gap: 6px; }
-  .key-input {
-    flex: 1; height: 32px; padding: 0 10px; border-radius: 8px;
-    border: 1px solid var(--border); background: var(--bg-deep);
-    color: var(--text-primary); font-size: 12px; outline: none;
-    font-family: "Cascadia Code", Consolas, monospace;
-    transition: border-color 140ms var(--ease);
+  @keyframes arcSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
   }
-  .key-input:focus { border-color: rgba(107, 163, 247, 0.55); }
-  .key-input::placeholder { color: var(--text-tertiary); }
-  .primary-btn {
-    height: 32px; padding: 0 13px; border-radius: 8px; border: none;
-    background: var(--text-primary); color: var(--bg-deep);
-    font-size: 12px; font-weight: 600; cursor: pointer;
-    transition: opacity 140ms var(--ease), transform 140ms var(--ease);
+  @keyframes arcSpinRev {
+    from { transform: rotate(360deg); }
+    to { transform: rotate(0deg); }
   }
-  .primary-btn:hover { opacity: 0.9; }
-  .primary-btn:active { transform: scale(0.97); }
-  .sub-note { font-size: 11px; color: var(--text-tertiary); }
+  @keyframes arcRipple {
+    0% { transform: scale(0.75); opacity: 0.72; }
+    100% { transform: scale(2.05); opacity: 0; }
+  }
+  @keyframes pulseDot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.42; transform: scale(0.84); }
+  }
+  @keyframes panelIn {
+    from { opacity: 0; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
 
   .mini-pill {
-    display: none; align-items: center; justify-content: center;
-    width: 100%; height: 100%; cursor: pointer;
-    background: transparent; border: none;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    width: 100%;
+    height: 100%;
+    padding: 0 8px;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    position: relative;
+    z-index: 2;
+  }
+  .mini-pill:hover .arc-ring-outer {
+    opacity: 1;
+  }
+  .mini-dot {
+    width: 4.5px;
+    height: 4.5px;
+    border-radius: 50%;
+    background: var(--accent-hi);
+    box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.72);
+    animation: pulseDot 2.4s ease-in-out infinite;
+    flex-shrink: 0;
+  }
+  .island[data-state="listening"] .mini-dot,
+  .island[data-state="running"] .mini-dot {
+    animation-duration: 0.9s;
   }
   .island.mini .mini-pill { display: flex; }
-  .island.mini .capsule, .island.mini .drawer { display: none !important; }
-  .capsule {
-    display: flex; align-items: center; gap: 6px;
-    height: 54px; padding: 0 8px 0 12px; flex-shrink: 0;
-  }
-  .wave-btn {
-    display: inline-flex; align-items: center; justify-content: center; gap: 2.5px;
-    width: 28px; height: 28px; border-radius: 999px; border: none;
-    background: transparent; cursor: grab; flex-shrink: 0;
-  }
-  .wave-btn:active { cursor: grabbing; }
-  .bar {
-    width: 2.5px; border-radius: 99px; background: #f8fafc;
-    box-shadow: 0 0 8px rgba(255, 255, 255, 0.32);
-    transition: height 180ms var(--ease), background 180ms var(--ease);
-  }
-  .bar.b1 { height: 6px; }
-  .bar.b2 { height: 11px; }
-  .bar.b3 { height: 14px; }
-  .bar.b4 { height: 11px; }
-  .bar.b5 { height: 6px; }
-  .wave-btn.running .bar { background: var(--processing); animation: eq 0.9s ease-in-out infinite; }
-  .wave-btn.listening .bar { background: var(--recording); animation: eq 0.65s ease-in-out infinite; }
-  .wave-btn.done .bar { background: var(--success); }
-  .wave-btn .b2 { animation-delay: 0.1s; }
-  .wave-btn .b3 { animation-delay: 0.2s; }
-  .wave-btn .b4 { animation-delay: 0.3s; }
-  .wave-btn .b5 { animation-delay: 0.4s; }
-  @keyframes eq { 0%, 100% { transform: scaleY(0.45); } 50% { transform: scaleY(1.1); } }
+  .island.mini .capsule,
+  .island.mini .drawer { display: none !important; }
 
-  .prompt {
-    flex: 1; min-width: 0; height: 34px; border: none; outline: none;
-    background: transparent; color: var(--text-primary);
-    font-size: 13.5px; font-weight: 400; font-family: inherit;
+  .drawer {
+    display: none;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    border-bottom: 1px solid rgba(120, 220, 255, 0.14);
+    animation: panelIn 170ms var(--ease) both;
+    position: relative;
+    z-index: 2;
   }
-  .prompt::placeholder { color: var(--text-tertiary); }
+  .drawer.open { display: flex; }
+
+  .drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 36px;
+    padding: 0 12px 0 14px;
+    flex-shrink: 0;
+    cursor: grab;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+    background: linear-gradient(180deg, rgba(16, 23, 36, 0.56), rgba(9, 13, 20, 0.18));
+  }
+  .drawer-head:active { cursor: grabbing; }
+  .hud-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+  .hud-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.65);
+    flex-shrink: 0;
+    animation: pulseDot 2.6s ease-in-out infinite;
+  }
+  .island[data-state="running"] .hud-dot,
+  .island[data-state="listening"] .hud-dot {
+    animation-duration: 0.85s;
+  }
+  .drawer-title {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .drawer-sub {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: rgba(var(--accent-rgb), 0.9);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .head-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .hud-btn {
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 5px;
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    background: rgba(16, 23, 36, 0.55);
+    color: var(--text-secondary);
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transition: background 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+  }
+  .hud-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+    border-color: rgba(120, 220, 255, 0.34);
+  }
+  .hud-btn:active { transform: scale(0.97); }
+  .hud-btn.danger {
+    border-color: rgba(251, 113, 133, 0.45);
+    background: rgba(251, 113, 133, 0.14);
+    color: #fda4af;
+  }
+  .hud-btn.danger:hover {
+    background: rgba(251, 113, 133, 0.26);
+    color: #fff1f2;
+    border-color: rgba(251, 113, 133, 0.72);
+  }
+  .hud-btn.icon {
+    width: 22px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .feed {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px 14px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  .feed:empty::after {
+    content: "AWAITING COMMAND";
+    margin: auto;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.18em;
+    color: rgba(100, 116, 139, 0.65);
+  }
+  .feed::-webkit-scrollbar,
+  .setup-body::-webkit-scrollbar {
+    width: 4px;
+  }
+  .feed::-webkit-scrollbar-thumb,
+  .setup-body::-webkit-scrollbar-thumb {
+    background: rgba(120, 220, 255, 0.2);
+    border-radius: 99px;
+  }
+
+  .row {
+    --rail: rgba(var(--accent-rgb), 0.72);
+    position: relative;
+    padding: 7px 11px 8px 11px;
+    border-radius: 0 7px 7px 0;
+    border-left: 2px solid var(--rail);
+    background: rgba(14, 20, 31, 0.64);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+    animation: panelIn 150ms var(--ease) both;
+  }
+  .row.user {
+    --rail: #94a3b8;
+    background: rgba(15, 23, 36, 0.38);
+  }
+  .row.assistant {
+    --rail: var(--accent);
+    background: rgba(16, 24, 38, 0.84);
+  }
+  .row.assistant.ok {
+    --rail: var(--mint);
+  }
+  .row.vision {
+    --rail: var(--mint);
+  }
+  .row.voice {
+    --rail: var(--crimson);
+  }
+  .row.watch {
+    --rail: var(--violet);
+  }
+  .row.queue {
+    --rail: var(--amber);
+  }
+  .row.step,
+  .row.run {
+    --rail: rgba(var(--accent-rgb), 0.45);
+    padding: 5px 10px 5px 10px;
+    background: rgba(10, 15, 24, 0.56);
+  }
+  .row-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 3px;
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .row-role {
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--rail);
+  }
+  .row-latency {
+    font-size: 9.5px;
+    letter-spacing: 0.06em;
+    color: var(--text-tertiary);
+  }
+  .row-body {
+    font-size: 12.6px;
+    line-height: 1.48;
+    color: var(--text-primary);
+    word-break: break-word;
+    white-space: pre-wrap;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  .row.user .row-body {
+    color: #dbe4f0;
+  }
+  .row.step .row-body,
+  .row.run .row-body {
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.42;
+    color: var(--text-secondary);
+  }
+
+  .setup-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px 14px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  .group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .group-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+  }
+  .group-tag {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-tertiary);
+  }
+  .group-tag.ok {
+    color: var(--mint);
+  }
+  .group-tag.detect {
+    color: var(--accent-hi);
+  }
+
+  .seg-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .seg-row.four {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 5px;
+    padding: 3px;
+    border-radius: 9px;
+    border: 1px solid rgba(148, 163, 184, 0.12);
+    background: var(--bg-recess);
+  }
+  .card-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 36px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    background: linear-gradient(180deg, rgba(20, 29, 44, 0.72), rgba(11, 16, 26, 0.88));
+    color: var(--text-secondary);
+    font-size: 12.2px;
+    font-weight: 500;
+    cursor: pointer;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    transition: background 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease), transform 120ms var(--ease);
+  }
+  .card-btn:hover {
+    background: linear-gradient(180deg, rgba(27, 39, 58, 0.86), rgba(16, 23, 36, 0.94));
+    color: var(--text-primary);
+    border-color: rgba(120, 220, 255, 0.32);
+  }
+  .card-btn:active { transform: scale(0.98); }
+  .card-btn.active {
+    color: var(--text-primary);
+    border-color: rgba(56, 189, 248, 0.62);
+    background: linear-gradient(180deg, rgba(56, 189, 248, 0.16), rgba(13, 21, 34, 0.95));
+    box-shadow: inset 0 1px 0 rgba(120, 220, 255, 0.28);
+  }
+  .seg-row.four .card-btn {
+    height: 30px;
+    border-radius: 6px;
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    font-size: 11.8px;
+    gap: 6px;
+  }
+  .seg-row.four .card-btn:hover {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: transparent;
+  }
+  .seg-row.four .card-btn.active {
+    background: rgba(var(--accent-rgb), 0.16);
+    border-color: rgba(var(--accent-rgb), 0.56);
+    box-shadow: inset 0 1px 0 rgba(var(--accent-rgb), 0.22);
+    color: var(--text-primary);
+  }
+
+  .brand-dot {
+    width: 6.5px;
+    height: 6.5px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .dot-claude { background: #e8825c; box-shadow: 0 0 6px rgba(232, 130, 92, 0.55); }
+  .dot-gpt { background: #10b981; box-shadow: 0 0 6px rgba(16, 185, 129, 0.55); }
+  .dot-gemini { background: #60a5fa; box-shadow: 0 0 6px rgba(96, 165, 250, 0.55); }
+  .dot-local { background: #a78bfa; box-shadow: 0 0 6px rgba(167, 139, 250, 0.55); }
+  .mode-dot {
+    width: 5.5px;
+    height: 5.5px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: currentColor;
+  }
+  [data-mode="dynamic"] .mode-dot { background: #38bdf8; }
+  [data-mode="ghost"] .mode-dot { background: #a78bfa; }
+  [data-mode="takeover"] .mode-dot { background: #f59e0b; }
+  [data-mode="point"] .mode-dot { background: #34d399; }
+
+  .key-row {
+    display: flex;
+    gap: 6px;
+  }
+  .key-input {
+    flex: 1;
+    height: 34px;
+    padding: 0 11px;
+    border-radius: 8px;
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    background: var(--bg-recess);
+    color: var(--text-primary);
+    font-family: var(--mono);
+    font-size: 11.8px;
+    outline: none;
+    caret-color: var(--accent-hi);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+    transition: border-color 140ms var(--ease);
+  }
+  .key-input:focus {
+    border-color: rgba(56, 189, 248, 0.62);
+  }
+  .key-input::placeholder {
+    color: var(--text-tertiary);
+  }
+  .primary-btn {
+    height: 34px;
+    padding: 0 16px;
+    border-radius: 8px;
+    border: 1px solid rgba(103, 232, 249, 0.62);
+    background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
+    color: #041019;
+    font-family: var(--mono);
+    font-size: 10.8px;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    cursor: pointer;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42);
+    transition: filter 140ms var(--ease), transform 120ms var(--ease);
+  }
+  .primary-btn:hover { filter: brightness(1.09); }
+  .primary-btn:active { transform: scale(0.97); }
+  .sub-note {
+    font-size: 11.2px;
+    line-height: 1.4;
+    color: var(--text-tertiary);
+    padding-left: 2px;
+  }
+
+  .capsule {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 58px;
+    padding: 0 10px 0 12px;
+    flex-shrink: 0;
+  }
+  .arc-btn {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: grab;
+    flex-shrink: 0;
+  }
+  .arc-btn:active { cursor: grabbing; }
+
+  .input-stack {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1px;
+  }
+  .status-strip {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 12px;
+    min-width: 0;
+  }
+  .status-dot {
+    width: 4.5px;
+    height: 4.5px;
+    border-radius: 50%;
+    background: var(--accent-hi);
+    flex-shrink: 0;
+    animation: pulseDot 2.8s ease-in-out infinite;
+  }
+  .island[data-state="listening"] .status-dot,
+  .island[data-state="running"] .status-dot {
+    animation-duration: 0.85s;
+  }
+  .status-badge {
+    font-family: var(--mono);
+    font-size: 9.2px;
+    font-weight: 700;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    color: rgba(var(--accent-rgb), 0.92);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .prompt {
+    width: 100%;
+    height: 24px;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--text-primary);
+    font-family: var(--sans);
+    font-size: 13.5px;
+    font-weight: 400;
+    caret-color: var(--accent-hi);
+  }
+  .prompt::placeholder {
+    color: var(--text-tertiary);
+  }
 
   .mode-pill {
-    height: 26px; padding: 0 9px; border-radius: 999px;
-    border: 1px solid var(--border); background: var(--bg-raised);
-    color: var(--text-secondary); font-size: 11.5px; font-weight: 500;
-    cursor: pointer; flex-shrink: 0;
-    transition: background 140ms var(--ease), color 140ms var(--ease), transform 140ms var(--ease);
+    height: 27px;
+    padding: 0 10px 0 8px;
+    border-radius: 999px;
+    border: 1px solid rgba(var(--accent-rgb), 0.34);
+    background: rgba(var(--accent-rgb), 0.09);
+    color: var(--text-primary);
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    flex-shrink: 0;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    transition: background 140ms var(--ease), border-color 160ms var(--ease), transform 120ms var(--ease);
   }
-  .mode-pill:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .mode-pill:hover {
+    background: rgba(var(--accent-rgb), 0.16);
+    border-color: rgba(var(--accent-rgb), 0.58);
+  }
   .mode-pill:active { transform: scale(0.96); }
+  .pill-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent-hi);
+    box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.72);
+    flex-shrink: 0;
+  }
 
   .act-btn {
-    width: 30px; height: 30px; border-radius: 999px; border: none;
-    background: transparent; color: var(--text-secondary);
-    display: inline-flex; align-items: center; justify-content: center;
-    cursor: pointer; flex-shrink: 0;
-    transition: background 140ms var(--ease), color 140ms var(--ease), transform 140ms var(--ease);
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    background: rgba(16, 23, 36, 0.68);
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    transition: background 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease), transform 120ms var(--ease);
   }
-  .act-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
-  .act-btn:active { transform: scale(0.94); }
-  .act-btn.active { background: var(--surface-selected); color: var(--accent); }
-  .act-btn.stop { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
-  .act-btn.stop:hover { background: rgba(239, 68, 68, 0.28); color: #fff; }
+  .act-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+    border-color: rgba(120, 220, 255, 0.34);
+  }
+  .act-btn:active { transform: scale(0.93); }
+  .act-btn.active {
+    background: rgba(var(--accent-rgb), 0.16);
+    border-color: rgba(var(--accent-rgb), 0.56);
+    color: var(--accent-hi);
+  }
+  .act-btn.mic-live {
+    background: rgba(251, 113, 133, 0.16);
+    border-color: rgba(251, 113, 133, 0.72);
+    color: #fda4af;
+    animation: micPulse 1.35s ease-in-out infinite;
+  }
+  @keyframes micPulse {
+    0%, 100% { box-shadow: inset 0 0 0 0 rgba(251, 113, 133, 0.28); }
+    50% { box-shadow: inset 0 0 8px 0 rgba(251, 113, 133, 0.42); }
+  }
+  .act-btn.stop {
+    background: rgba(251, 113, 133, 0.16);
+    border-color: rgba(251, 113, 133, 0.62);
+    color: #fda4af;
+  }
+  .act-btn.stop:hover {
+    background: rgba(251, 113, 133, 0.3);
+    color: #fff1f2;
+    border-color: rgba(251, 113, 133, 0.85);
+  }
+  .act-btn.mini-act {
+    width: 28px;
+    height: 28px;
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+  .act-btn.mini-act:hover {
+    background: rgba(148, 163, 184, 0.12);
+    border-color: rgba(148, 163, 184, 0.2);
+  }
   .hidden { display: none !important; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .arc-ring-outer,
+    .arc-ring-inner,
+    .arc-ripple,
+    .hud-dot,
+    .status-dot,
+    .mini-dot,
+    .act-btn.mic-live {
+      animation: none !important;
+    }
+  }
 </style>
 </head>
 <body>
-<div class="island" id="island">
-  <button class="mini-pill" id="mini-pill" type="button" title="Click to expand Compuse (Ctrl+Alt+Space)">
-    <span class="wave-btn" id="mini-wave" style="cursor:pointer;">
-      <span class="bar b1"></span><span class="bar b2"></span><span class="bar b3"></span><span class="bar b4"></span><span class="bar b5"></span>
-    </span>
+<div class="island" id="island" data-mode="dynamic" data-state="ready">
+  <span class="reticle tl"></span>
+  <span class="reticle tr"></span>
+  <span class="reticle bl"></span>
+  <span class="reticle br"></span>
+
+  <button class="mini-pill" id="mini-pill" type="button" title="Expand Compuse (Ctrl+Alt+Space)">
+    <svg class="arc-svg" id="mini-arc" width="30" height="30" viewBox="0 0 36 36" fill="none">
+      <circle class="arc-ripple r1" cx="18" cy="18" r="7" stroke-width="1" />
+      <circle class="arc-ripple r2" cx="18" cy="18" r="7" stroke-width="0.9" />
+      <circle class="arc-ripple r3" cx="18" cy="18" r="7" stroke-width="0.8" />
+      <g stroke="rgba(120,220,255,0.38)" stroke-width="1" stroke-linecap="round">
+        <line x1="18" y1="0.8" x2="18" y2="2.6" />
+        <line x1="18" y1="33.4" x2="18" y2="35.2" />
+        <line x1="0.8" y1="18" x2="2.6" y2="18" />
+        <line x1="33.4" y1="18" x2="35.2" y2="18" />
+      </g>
+      <circle class="arc-ring-outer" cx="18" cy="18" r="14.2" stroke-width="1.5" stroke-dasharray="14 5 3 5 18 5 3 5" stroke-linecap="round" opacity="0.86" />
+      <circle class="arc-ring-inner" cx="18" cy="18" r="9.8" stroke-width="1" stroke-dasharray="6 4 2 4" opacity="0.56" />
+      <circle class="arc-core-halo" cx="18" cy="18" r="5.8" stroke-width="0.85" opacity="0.48" />
+      <circle class="arc-core-dot" cx="18" cy="18" r="3.6" />
+      <circle cx="18" cy="18" r="1.5" fill="#ffffff" opacity="0.92" />
+    </svg>
+    <span class="mini-dot"></span>
   </button>
+
   <div class="drawer" id="drawer-feed">
     <div class="drawer-head" id="drag-feed">
-      <span class="drawer-title" id="feed-status">Compuse · Ready</span>
-      <div style="display:flex;gap:4px;">
-        <button class="ghost-btn" id="btn-see" type="button">See Screen</button>
-        <button class="ghost-btn" id="btn-comm" type="button">Queue</button>
-        <button class="ghost-btn" id="btn-clear" type="button">Collapse</button>
+      <div class="hud-title-wrap">
+        <span class="hud-dot"></span>
+        <span class="drawer-title">Telemetry &middot; Live</span>
+        <span class="drawer-sub" id="feed-status">Ready</span>
+      </div>
+      <div class="head-actions">
+        <button class="hud-btn danger hidden" id="btn-feed-stop" type="button" title="Abort active run">Abort</button>
+        <button class="hud-btn" id="btn-see" type="button" title="Inspect active screen">See</button>
+        <button class="hud-btn" id="btn-comm" type="button" title="View commitments queue">Queue</button>
+        <button class="hud-btn" id="btn-feed-clear" type="button" title="Clear feed history">Clear</button>
+        <button class="hud-btn icon" id="btn-clear" type="button" title="Collapse telemetry">
+          <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>
+        </button>
       </div>
     </div>
     <div class="feed" id="feed"></div>
@@ -245,29 +875,34 @@
 
   <div class="drawer" id="drawer-setup">
     <div class="drawer-head" id="drag-setup">
-      <span class="drawer-title">AI Brain &amp; Mode</span>
-      <button class="ghost-btn" id="btn-setup-done" type="button">Done</button>
+      <div class="hud-title-wrap">
+        <span class="hud-dot"></span>
+        <span class="drawer-title">AI Core &amp; Control</span>
+      </div>
+      <div class="head-actions">
+        <button class="hud-btn" id="btn-setup-done" type="button">Done</button>
+      </div>
     </div>
     <div class="setup-body">
       <div class="group">
         <div class="group-head">
           <span class="group-label">Existing Subscription</span>
-          <span class="group-tag ok">$0 API fee</span>
+          <span class="group-tag ok">$0 API</span>
         </div>
         <div class="seg-row">
-          <button class="chip" data-provider="claude-cli" type="button"><span class="brand-dot dot-claude"></span>Claude</button>
-          <button class="chip" data-provider="codex-cli" type="button"><span class="brand-dot dot-gpt"></span>ChatGPT</button>
-          <button class="chip" data-provider="gemini-cli" type="button"><span class="brand-dot dot-gemini"></span>Gemini</button>
+          <button class="card-btn" data-provider="claude-cli" type="button"><span class="brand-dot dot-claude"></span>Claude</button>
+          <button class="card-btn" data-provider="codex-cli" type="button"><span class="brand-dot dot-gpt"></span>ChatGPT</button>
+          <button class="card-btn" data-provider="gemini-cli" type="button"><span class="brand-dot dot-gemini"></span>Gemini</button>
         </div>
       </div>
 
       <div class="group">
         <div class="group-head">
           <span class="group-label">API Key</span>
-          <span class="group-tag" id="detect-tag">DPAPI encrypted</span>
+          <span class="group-tag" id="detect-tag">DPAPI Encrypted</span>
         </div>
         <div class="key-row">
-          <input class="key-input" id="key-input" type="password" autocomplete="off" placeholder="fw_... / sk-... / sk-ant-... / AIza..." />
+          <input class="key-input" id="key-input" type="password" autocomplete="off" placeholder="fw_&hellip; / sk-&hellip; / sk-ant-&hellip; / AIza&hellip;" />
           <button class="primary-btn" id="btn-save-key" type="button">Save</button>
         </div>
       </div>
@@ -275,9 +910,9 @@
       <div class="group">
         <div class="group-head">
           <span class="group-label">Private Local</span>
-          <span class="group-tag ok">1.7 GB · Offline</span>
+          <span class="group-tag ok">1.7 GB &middot; Offline</span>
         </div>
-        <button class="chip" data-provider="local-tiny" type="button" style="width:100%;"><span class="brand-dot dot-local"></span>Use Local Ollama (Qwen3 1.7B)</button>
+        <button class="card-btn" data-provider="local-tiny" type="button" style="width:100%;"><span class="brand-dot dot-local"></span>Local Ollama &middot; Qwen3 1.7B</button>
       </div>
 
       <div class="group">
@@ -286,38 +921,79 @@
           <span class="group-tag" id="mode-tag">Adapts mid-speech</span>
         </div>
         <div class="seg-row four">
-          <button class="chip active" data-mode="dynamic" type="button">Dynamic</button>
-          <button class="chip" data-mode="ghost" type="button">Ghost</button>
-          <button class="chip" data-mode="takeover" type="button">Takeover</button>
-          <button class="chip" data-mode="point" type="button">Point</button>
+          <button class="card-btn active" data-mode="dynamic" type="button"><span class="mode-dot"></span>Dynamic</button>
+          <button class="card-btn" data-mode="ghost" type="button"><span class="mode-dot"></span>Ghost</button>
+          <button class="card-btn" data-mode="takeover" type="button"><span class="mode-dot"></span>Takeover</button>
+          <button class="card-btn" data-mode="point" type="button"><span class="mode-dot"></span>Point</button>
         </div>
-        <div class="sub-note" id="mode-note">Say "take over", "drag", "in the background", or ask about your screen.</div>
+        <div class="sub-note" id="mode-note">Say &ldquo;take over&rdquo;, &ldquo;drag&rdquo;, &ldquo;in the background&rdquo;, or ask about your screen.</div>
       </div>
     </div>
   </div>
 
   <div class="capsule" id="capsule">
-    <button class="wave-btn" id="wave" type="button" title="Drag pill">
-      <span class="bar b1"></span><span class="bar b2"></span><span class="bar b3"></span><span class="bar b4"></span><span class="bar b5"></span>
+    <button class="arc-btn" id="wave" type="button" title="Drag Compuse HUD">
+      <svg class="arc-svg" id="arc-core" width="28" height="28" viewBox="0 0 36 36" fill="none">
+        <circle class="arc-ripple r1" cx="18" cy="18" r="7" stroke-width="1" />
+        <circle class="arc-ripple r2" cx="18" cy="18" r="7" stroke-width="0.9" />
+        <circle class="arc-ripple r3" cx="18" cy="18" r="7" stroke-width="0.8" />
+        <g stroke="rgba(120,220,255,0.4)" stroke-width="1" stroke-linecap="round">
+          <line x1="18" y1="0.8" x2="18" y2="2.6" />
+          <line x1="18" y1="33.4" x2="18" y2="35.2" />
+          <line x1="0.8" y1="18" x2="2.6" y2="18" />
+          <line x1="33.4" y1="18" x2="35.2" y2="18" />
+        </g>
+        <circle class="arc-ring-outer" cx="18" cy="18" r="14.2" stroke-width="1.45" stroke-dasharray="14 5 3 5 18 5 3 5" stroke-linecap="round" opacity="0.85" />
+        <circle class="arc-ring-inner" cx="18" cy="18" r="9.8" stroke-width="0.95" stroke-dasharray="6 4 2 4" opacity="0.54" />
+        <circle class="arc-core-halo" cx="18" cy="18" r="5.8" stroke-width="0.85" opacity="0.46" />
+        <circle class="arc-core-dot" cx="18" cy="18" r="3.4" />
+        <circle cx="18" cy="18" r="1.4" fill="#ffffff" opacity="0.92" />
+      </svg>
     </button>
-    <input class="prompt" id="prompt" type="text" autocomplete="off" spellcheck="false" placeholder="Ask Compuse, or say &quot;take over&quot;..." />
-    <button class="mode-pill" id="mode-pill" type="button" title="Switch control mode">Dynamic</button>
+
+    <div class="input-stack">
+      <div class="status-strip">
+        <span class="status-dot"></span>
+        <span class="status-badge" id="status-badge">Ready &middot; Dynamic</span>
+      </div>
+      <input class="prompt" id="prompt" type="text" autocomplete="off" spellcheck="false" placeholder="Ask Compuse, or say &quot;take over&quot;..." />
+    </div>
+
+    <button class="mode-pill" id="mode-pill" type="button" title="Cycle control mode">
+      <span class="pill-dot"></span>
+      <span id="mode-pill-label">Dynamic</span>
+    </button>
+
     <button class="act-btn stop hidden" id="btn-stop" type="button" title="Stop active run">
-      <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor"><rect width="10" height="10" x="1" y="1" rx="2"/></svg>
+      <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor"><rect width="9" height="9" x="1.5" y="1.5" rx="2"/></svg>
     </button>
+
     <button class="act-btn" id="btn-voice" type="button" title="Speak (Ctrl+Alt+V)">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5a3 3 0 0 0-3 3v6.5a3 3 0 0 0 6 0V5.5a3 3 0 0 0-3-3Z"/><path d="M18.5 10.5v1.5a6.5 6.5 0 0 1-13 0v-1.5"/><line x1="12" x2="12" y1="18.5" y2="21.5"/><line x1="9" x2="15" y1="21.5" y2="21.5"/></svg>
     </button>
-    <button class="act-btn" id="btn-setup" type="button" title="AI Brain &amp; Setup">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+
+    <button class="act-btn" id="btn-setup" type="button" title="AI Core &amp; Control">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2.5 20 7 20 17 12 21.5 4 17 4 7 12 2.5"/><circle cx="12" cy="12" r="2.8"/><line x1="12" y1="2.5" x2="12" y2="9.2"/><line x1="20" y1="17" x2="14.4" y2="13.5"/><line x1="4" y1="17" x2="9.6" y2="13.5"/></svg>
     </button>
-    <button class="act-btn" id="btn-mini" type="button" title="Minimize to small pill (Esc)">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M5 12h14"/></svg>
+
+    <button class="act-btn mini-act" id="btn-mini" type="button" title="Minimize to ARC pill">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 12h12"/></svg>
+    </button>
+
+    <button class="act-btn mini-act" id="btn-close" type="button" title="Hide to tray (Ctrl+Alt+Space to reopen)">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg>
     </button>
   </div>
 </div>
 
 <script>
+const PANEL_W = 596;
+const CAPSULE_H = 58;
+const FEED_H = 356;
+const SETUP_H = 418;
+const MINI_W = 64;
+const MINI_H = 34;
+
 const MODES = ['dynamic', 'ghost', 'takeover', 'point'];
 const MODE_META = {
   dynamic: ['Dynamic', 'Adapts mid-speech', 'Say "take over", "drag", "in the background", or ask about your screen.'],
@@ -326,7 +1002,21 @@ const MODE_META = {
   point: ['Point', 'Highlight only', 'Draws a visual guide around the target element without clicking.']
 };
 
+const islandEl = document.getElementById('island');
+const drawerFeed = document.getElementById('drawer-feed');
+const drawerSetup = document.getElementById('drawer-setup');
+const btnSetup = document.getElementById('btn-setup');
+const btnVoice = document.getElementById('btn-voice');
+const btnStop = document.getElementById('btn-stop');
+const btnFeedStop = document.getElementById('btn-feed-stop');
+const statusBadge = document.getElementById('status-badge');
+const feedStatus = document.getElementById('feed-status');
+const promptEl = document.getElementById('prompt');
+const keyInput = document.getElementById('key-input');
+const detectTag = document.getElementById('detect-tag');
+
 let activeMode = 'dynamic';
+let currentState = 'ready';
 let currentRunId = 0;
 let activeDrawer = 'none';
 let isMini = false;
@@ -337,45 +1027,77 @@ function post(payload) {
   }
 }
 
+function updateReadyBadge() {
+  if (currentState !== 'ready') return;
+  const label = (MODE_META[activeMode] || MODE_META.dynamic)[0];
+  statusBadge.textContent = 'Ready \u00b7 ' + label;
+}
+
 function setMini(mini) {
   isMini = mini;
-  document.getElementById('island').classList.toggle('mini', mini);
+  islandEl.classList.toggle('mini', mini);
   if (mini) {
     activeDrawer = 'none';
-    document.getElementById('drawer-feed').classList.remove('open');
-    document.getElementById('drawer-setup').classList.remove('open');
-    document.getElementById('btn-setup').classList.remove('active');
-    post({ type: 'resize', width: 58, height: 32 });
+    drawerFeed.classList.remove('open');
+    drawerSetup.classList.remove('open');
+    btnSetup.classList.remove('active');
+    post({ type: 'resize', width: MINI_W, height: MINI_H });
   } else {
-    post({ type: 'resize', width: 468, height: 54 });
-    setTimeout(() => document.getElementById('prompt').focus(), 40);
+    post({ type: 'resize', width: PANEL_W, height: CAPSULE_H });
+    setTimeout(() => promptEl.focus(), 40);
   }
 }
 
 function setDrawer(next) {
   if (isMini) {
     isMini = false;
-    document.getElementById('island').classList.remove('mini');
+    islandEl.classList.remove('mini');
   }
   activeDrawer = next;
-  document.getElementById('drawer-feed').classList.toggle('open', next === 'feed');
-  document.getElementById('drawer-setup').classList.toggle('open', next === 'setup');
-  document.getElementById('btn-setup').classList.toggle('active', next === 'setup');
-  const h = next === 'setup' ? 378 : next === 'feed' ? 316 : 54;
-  post({ type: 'resize', width: 468, height: h });
+  drawerFeed.classList.toggle('open', next === 'feed');
+  drawerSetup.classList.toggle('open', next === 'setup');
+  btnSetup.classList.toggle('active', next === 'setup');
+  const h = next === 'setup' ? SETUP_H : next === 'feed' ? FEED_H : CAPSULE_H;
+  post({ type: 'resize', width: PANEL_W, height: h });
   if (next !== 'setup') {
-    setTimeout(() => document.getElementById('prompt').focus(), 30);
+    setTimeout(() => promptEl.focus(), 30);
   }
 }
 
 function selectMode(mode) {
-  activeMode = mode;
-  const [label, tag, note] = MODE_META[mode] || MODE_META.dynamic;
-  document.getElementById('mode-pill').textContent = label;
+  activeMode = MODES.includes(mode) ? mode : 'dynamic';
+  islandEl.dataset.mode = activeMode;
+  const [label, tag, note] = MODE_META[activeMode];
+  document.getElementById('mode-pill-label').textContent = label;
   document.getElementById('mode-tag').textContent = tag;
   document.getElementById('mode-note').textContent = note;
-  document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
-  post({ type: 'mode', mode });
+  document.querySelectorAll('button[data-mode]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.mode === activeMode);
+  });
+  updateReadyBadge();
+  post({ type: 'mode', mode: activeMode });
+}
+
+function triggerStop() {
+  if (currentRunId) post({ type: 'stop', id: currentRunId });
+}
+
+function classifySpeaker(rawSpeaker) {
+  const raw = String(rawSpeaker || 'Compuse').trim();
+  const parts = raw.split(/\s*[\u00b7\u2022]\s*/);
+  const head = parts[0] || 'Compuse';
+  const latency = parts.slice(1).join(' \u00b7 ');
+  const key = head.toLowerCase();
+  if (key === 'you') return { cls: 'user', role: 'YOU', latency };
+  if (key === 'step') return { cls: 'step', role: 'STEP', latency };
+  if (key === 'run') return { cls: 'run', role: 'RUN', latency };
+  if (key === 'vision') return { cls: 'vision', role: 'VISION', latency };
+  if (key === 'voice') return { cls: 'voice', role: 'VOICE', latency };
+  if (key === 'watch') return { cls: 'watch', role: 'WATCH', latency };
+  if (key === 'commitments') return { cls: 'queue', role: 'QUEUE', latency };
+  if (key === 'mode') return { cls: 'assistant', role: 'MODE', latency };
+  if (key === 'status') return { cls: 'assistant', role: 'STATUS', latency };
+  return { cls: 'assistant', role: head.toUpperCase(), latency };
 }
 
 ['wave', 'drag-feed', 'drag-setup'].forEach((id) => {
@@ -390,55 +1112,76 @@ document.getElementById('mode-pill').addEventListener('click', () => {
   selectMode(next);
 });
 
-document.querySelectorAll('[data-mode]').forEach((btn) => {
+document.querySelectorAll('button[data-mode]').forEach((btn) => {
   btn.addEventListener('click', () => selectMode(btn.dataset.mode));
 });
 
-document.getElementById('btn-setup').addEventListener('click', () => {
+btnSetup.addEventListener('click', () => {
   setDrawer(activeDrawer === 'setup' ? 'none' : 'setup');
 });
 document.getElementById('btn-mini').addEventListener('click', () => setMini(true));
+document.getElementById('btn-close').addEventListener('click', () => {
+  setDrawer('none');
+  post({ type: 'hide' });
+});
 document.getElementById('mini-pill').addEventListener('click', () => setMini(false));
+document.getElementById('mini-pill').addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  post({ type: 'hide' });
+});
 document.getElementById('btn-setup-done').addEventListener('click', () => setDrawer('none'));
 document.getElementById('btn-clear').addEventListener('click', () => setDrawer('none'));
-document.getElementById('btn-voice').addEventListener('click', () => post({ type: 'voice' }));
+document.getElementById('btn-feed-clear').addEventListener('click', () => {
+  document.getElementById('feed').textContent = '';
+});
+btnVoice.addEventListener('click', () => post({ type: 'voice' }));
 document.getElementById('btn-see').addEventListener('click', () => post({ type: 'see' }));
 document.getElementById('btn-comm').addEventListener('click', () => post({ type: 'commitments' }));
-document.getElementById('btn-stop').addEventListener('click', () => {
-  if (currentRunId) post({ type: 'stop', id: currentRunId });
-});
+btnStop.addEventListener('click', triggerStop);
+btnFeedStop.addEventListener('click', triggerStop);
 
 document.querySelectorAll('[data-provider]').forEach((btn) => {
   btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-provider]').forEach((el) => {
+      el.classList.toggle('active', el === btn);
+    });
     post({ type: 'submit', text: 'provider: ' + btn.dataset.provider });
     setDrawer('feed');
   });
 });
 
-const keyInput = document.getElementById('key-input');
-const detectTag = document.getElementById('detect-tag');
-keyInput.addEventListener('input', () => {
-  const v = keyInput.value.trim();
-  let label = 'DPAPI encrypted';
-  if (v.startsWith('fw_')) label = 'Fireworks AI';
-  else if (v.startsWith('sk-ant-')) label = 'Anthropic Claude';
-  else if (v.startsWith('sk-or-')) label = 'OpenRouter';
-  else if (v.startsWith('AIza')) label = 'Google Gemini';
-  else if (v.startsWith('gsk_')) label = 'Groq';
-  else if (v.startsWith('xai-')) label = 'xAI Grok';
-  else if (v.startsWith('sk-')) label = 'OpenAI';
-  detectTag.textContent = label;
-});
-
-document.getElementById('btn-save-key').addEventListener('click', () => {
+function saveApiKey() {
   const key = keyInput.value.trim();
   if (!key) return;
   post({ type: 'save_key', key });
   keyInput.value = '';
+  detectTag.textContent = 'DPAPI Encrypted';
+  detectTag.classList.remove('detect');
   setDrawer('feed');
-});
+}
 
-const promptEl = document.getElementById('prompt');
+keyInput.addEventListener('input', () => {
+  const v = keyInput.value.trim();
+  let label = 'DPAPI Encrypted';
+  let detected = false;
+  if (v.startsWith('fw_')) { label = 'Fireworks AI'; detected = true; }
+  else if (v.startsWith('sk-ant-')) { label = 'Anthropic Claude'; detected = true; }
+  else if (v.startsWith('sk-or-')) { label = 'OpenRouter'; detected = true; }
+  else if (v.startsWith('AIza')) { label = 'Google Gemini'; detected = true; }
+  else if (v.startsWith('gsk_')) { label = 'Groq'; detected = true; }
+  else if (v.startsWith('xai-')) { label = 'xAI Grok'; detected = true; }
+  else if (v.startsWith('sk-')) { label = 'OpenAI'; detected = true; }
+  detectTag.textContent = label;
+  detectTag.classList.toggle('detect', detected);
+});
+keyInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    saveApiKey();
+  }
+});
+document.getElementById('btn-save-key').addEventListener('click', saveApiKey);
+
 function sendPrompt() {
   const text = promptEl.value.trim();
   if (!text) return;
@@ -446,18 +1189,23 @@ function sendPrompt() {
   setDrawer('feed');
   post({ type: 'submit', text });
 }
+
 promptEl.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') { e.preventDefault(); sendPrompt(); }
-  else if (e.key === 'Escape') {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    sendPrompt();
+  } else if (e.key === 'Escape') {
     e.preventDefault();
     if (activeDrawer !== 'none') setDrawer('none');
     else setMini(true);
   }
 });
+
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (activeDrawer !== 'none') setDrawer('none');
     else if (!isMini) setMini(true);
+    else post({ type: 'hide' });
   }
 });
 
@@ -465,43 +1213,78 @@ window.__compuse = {
   append(speaker, text) {
     if (activeDrawer !== 'setup') setDrawer('feed');
     const feed = document.getElementById('feed');
-    const div = document.createElement('div');
-    const isUser = speaker === 'You';
-    const isStep = speaker === 'Step';
-    const isOk = text.includes('Committed') || text.includes('Done') || text.includes('Active AI brain') || text.includes('Saved ');
-    div.className = 'row ' + (isUser ? 'user' : isStep ? 'step' : 'assistant' + (isOk ? ' ok' : ''));
-    if (!isStep && !isUser) {
-      const meta = document.createElement('div');
-      meta.className = 'row-meta';
-      meta.textContent = speaker;
-      div.appendChild(meta);
+    const info = classifySpeaker(speaker);
+    const bodyText = String(text == null ? '' : text);
+    const isOk =
+      info.cls === 'assistant' &&
+      (bodyText.includes('Committed') ||
+        bodyText.includes('Done') ||
+        bodyText.includes('Active AI brain') ||
+        bodyText.includes('Saved '));
+    const row = document.createElement('div');
+    row.className = 'row ' + info.cls + (isOk ? ' ok' : '');
+    const meta = document.createElement('div');
+    meta.className = 'row-meta';
+    const role = document.createElement('span');
+    role.className = 'row-role';
+    role.textContent = info.role;
+    meta.appendChild(role);
+    if (info.latency) {
+      const lat = document.createElement('span');
+      lat.className = 'row-latency';
+      lat.textContent = info.latency;
+      meta.appendChild(lat);
     }
     const body = document.createElement('div');
-    body.textContent = text;
-    div.appendChild(body);
-    feed.appendChild(div);
+    body.className = 'row-body';
+    body.textContent = bodyText;
+    row.appendChild(meta);
+    row.appendChild(body);
+    feed.appendChild(row);
     feed.scrollTop = feed.scrollHeight;
   },
   setStatus(text) {
-    const clean = text.replace(/^Compuse Companion\s*[•·-]\s*/i, '');
-    document.getElementById('feed-status').textContent = 'Compuse · ' + clean;
-    const wave = document.getElementById('wave');
+    const raw = String(text == null ? 'Ready' : text);
+    const clean = raw.replace(/^Compuse Companion\s*[\u2022\u00b7-]\s*/i, '').trim() || 'Ready';
     const lower = clean.toLowerCase();
-    for (const id of ['wave', 'mini-wave']) {
-      const el = document.getElementById(id);
-      el.classList.toggle('listening', lower.includes('listening'));
-      el.classList.toggle('running', lower.includes('running') || lower.includes('looking') || lower.includes('transcribing'));
-      el.classList.toggle('done', lower.includes('ready') || lower.includes('done'));
+    const isListening = lower.includes('listening');
+    const isRunning =
+      lower.includes('running') ||
+      lower.includes('looking') ||
+      lower.includes('transcribing') ||
+      lower.includes('watching') ||
+      lower.includes('delegating') ||
+      lower.includes('highlighting');
+    currentState = isListening ? 'listening' : isRunning ? 'running' : 'ready';
+    islandEl.dataset.state = currentState;
+    btnVoice.classList.toggle('mic-live', isListening);
+    feedStatus.textContent = clean;
+    if (isListening) {
+      statusBadge.textContent = 'Listening';
+    } else if (isRunning) {
+      statusBadge.textContent = 'Acting \u00b7 ' + clean.replace(/\.+$/, '').replace(/\u2026$/, '');
+    } else if (lower === 'ready') {
+      updateReadyBadge();
+    } else {
+      statusBadge.textContent = clean;
     }
   },
   setRun(id) {
     currentRunId = id || 0;
-    document.getElementById('btn-stop').classList.toggle('hidden', currentRunId === 0);
-    document.getElementById('btn-voice').classList.toggle('hidden', currentRunId !== 0);
+    const active = currentRunId !== 0;
+    btnStop.classList.toggle('hidden', !active);
+    btnFeedStop.classList.toggle('hidden', !active);
+    btnVoice.classList.toggle('hidden', active);
   },
-  openSetup() { setDrawer('setup'); },
-  toggleMini() { setMini(!isMini); },
-  focusInput() { if (!isMini && activeDrawer !== 'setup') promptEl.focus(); }
+  openSetup() {
+    setDrawer('setup');
+  },
+  toggleMini() {
+    setMini(!isMini);
+  },
+  focusInput() {
+    if (!isMini && activeDrawer !== 'setup') promptEl.focus();
+  }
 };
 </script>
 </body>

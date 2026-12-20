@@ -2,6 +2,7 @@ mod args;
 mod cli_planner;
 mod companion;
 mod config;
+mod jarvis;
 mod mcp_server;
 mod mode;
 mod notify;
@@ -58,6 +59,8 @@ MEMORY:
       On macOS, focus the target window and optionally crop it around normalized coordinates (0–1000).
   compuse voice [--live | --offline | --fireworks] [--seconds N] [--dry-run]
       Route a spoken command using offline recognition by default; --live uses OpenAI Realtime, --fireworks uses Fireworks Whisper.
+  compuse jarvis [--quiet] \"<mission>\"
+      Plan and run a spatial multi-app workspace or news/screen briefing mission.
   compuse config show | set-key <provider> | startup on|off
       Manage provider keys (DPAPI on Windows, Keychain on macOS) and Windows startup registration.
   compuse routines list | discover | export <file> | import <file> [--memory FILE]
@@ -652,6 +655,7 @@ fn main() {
         "point" => vision::point(&arguments),
         "see" => vision::see(&arguments),
         "voice" => voice::run_voice(&arguments),
+        "jarvis" => jarvis::run_cli(&arguments),
         "tray" => watch::run_tray_daemon(),
         "windows" => list_windows(),
         "tasks" => {

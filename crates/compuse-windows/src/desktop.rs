@@ -17,7 +17,9 @@ pub fn reset_mouse_yield_origin() {
 }
 
 use windows::Win32::Foundation::{COLORREF, CloseHandle, HWND, LPARAM, POINT, RECT};
-use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
+};
 use windows::Win32::System::Threading::{
     AttachThreadInput, GetCurrentThreadId, OpenProcess, PROCESS_NAME_FORMAT,
     PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
@@ -32,11 +34,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetCursorPos,
     GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect,
     GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IDYES, IsIconic, IsWindow,
-    IsWindowVisible, LSFW_LOCK, LSFW_UNLOCK, LWA_ALPHA, LockSetForegroundWindow, MB_ICONWARNING,
-    MB_SYSTEMMODAL, MB_TOPMOST, MB_YESNO, MessageBoxW, SW_RESTORE, SW_SHOWMINNOACTIVE,
-    SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SetCursorPos, SetForegroundWindow,
-    SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindow, WINDOWPLACEMENT, WS_EX_LAYERED,
-    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    IsWindowVisible, IsZoomed, LSFW_LOCK, LSFW_UNLOCK, LWA_ALPHA, LockSetForegroundWindow,
+    MB_ICONWARNING, MB_SYSTEMMODAL, MB_TOPMOST, MB_YESNO, MessageBoxW, SPI_GETWORKAREA, SW_RESTORE,
+    SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_NOZORDER, SWP_SHOWWINDOW,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetCursorPos, SetForegroundWindow,
+    SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW,
+    WINDOWPLACEMENT, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 use windows::core::{BOOL, PCWSTR, PWSTR, w};
 
@@ -184,6 +187,195 @@ pub fn window_rect(hwnd_raw: isize) -> Option<(i32, i32, i32, i32)> {
     let width = rect.right - rect.left;
     let height = rect.bottom - rect.top;
     (width > 0 && height > 0).then_some((rect.left, rect.top, width, height))
+}
+
+const BLOCKED_APPS: [&str; 8] = [
+    "1password",
+    "keepass",
+    "bitwarden",
+    "regedit",
+    "credentialuibroker",
+    "consent",
+    "lockapp",
+    "sechealthui",
+];
+
+fn is_blocked_app(name: &str) -> bool {
+    let lower = name.trim().to_lowercase();
+    BLOCKED_APPS.iter().any(|blocked| lower.contains(blocked))
+}
+
+fn is_safe_exe_name(name: &str) -> bool {
+    let lower = name.trim().to_lowercase();
+    lower.ends_with(".exe")
+        && lower.len() > 4
+        && !is_blocked_app(&lower)
+        && lower
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+}
+
+fn resolve_app_mapping(app_query: &str) -> Option<(&'static str, &'static str)> {
+    match app_query.trim().to_lowercase().as_str() {
+        "vscode" | "vs code" | "code" | "visual studio code" | "code.exe" => {
+            Some(("code.exe", "code"))
+        }
+        "cursor" | "cursor.exe" => Some(("cursor.exe", "cursor")),
+        "chrome" | "google chrome" | "browser" | "chrome.exe" => Some(("chrome.exe", "chrome.exe")),
+        "edge" | "microsoft edge" | "msedge.exe" => Some(("msedge.exe", "msedge.exe")),
+        "notepad" | "notepad.exe" => Some(("notepad.exe", "notepad.exe")),
+        "calculator" | "calc" | "calculatorapp.exe" | "calc.exe" => {
+            Some(("calculatorapp.exe", "calc.exe"))
+        }
+        "explorer" | "file explorer" | "files" | "explorer.exe" => {
+            Some(("explorer.exe", "explorer.exe"))
+        }
+        "spotify" | "spotify.exe" => Some(("spotify.exe", "spotify:")),
+        "settings" | "systemsettings.exe" => Some(("systemsettings.exe", "ms-settings:")),
+        "antigravity" | "antigravity.exe" => Some(("antigravity.exe", "")),
+        "whatsapp" | "whatsapp.root.exe" => Some(("whatsapp.root.exe", "")),
+        _ => None,
+    }
+}
+
+pub fn primary_work_area() -> Option<(i32, i32, i32, i32)> {
+    let mut rect = RECT::default();
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some((&mut rect as *mut RECT).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    }
+    .ok()?;
+    let width = rect.right - rect.left;
+    let height = rect.bottom - rect.top;
+    (width > 0 && height > 0).then_some((rect.left, rect.top, width, height))
+}
+
+pub fn arrange_window_fraction(
+    hwnd_raw: isize,
+    x_pct: f32,
+    y_pct: f32,
+    w_pct: f32,
+    h_pct: f32,
+) -> bool {
+    let hwnd = HWND(hwnd_raw as *mut c_void);
+    if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+        return false;
+    }
+    let Some((area_x, area_y, area_w, area_h)) = primary_work_area() else {
+        return false;
+    };
+    let x = if x_pct.is_finite() { x_pct } else { 0.0 }.clamp(0.0, 0.95);
+    let y = if y_pct.is_finite() { y_pct } else { 0.0 }.clamp(0.0, 0.95);
+    let w = if w_pct.is_finite() { w_pct } else { 0.5 }.clamp(0.1, 1.0);
+    let h = if h_pct.is_finite() { h_pct } else { 1.0 }.clamp(0.1, 1.0);
+
+    if unsafe { IsIconic(hwnd) }.as_bool() || unsafe { IsZoomed(hwnd) }.as_bool() {
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        thread::sleep(Duration::from_millis(60));
+    }
+
+    let target_left = area_x + (area_w as f32 * x).round() as i32;
+    let target_top = area_y + (area_h as f32 * y).round() as i32;
+    let target_right = area_x + (area_w as f32 * (x + w).min(1.0)).round() as i32;
+    let target_bottom = area_y + (area_h as f32 * (y + h).min(1.0)).round() as i32;
+    let target_w = (target_right - target_left).max(100);
+    let target_h = (target_bottom - target_top).max(100);
+
+    let mut win_rect = RECT::default();
+    let mut frame_rect = RECT::default();
+    let (pad_left, pad_top, pad_right, pad_bottom) =
+        if unsafe { GetWindowRect(hwnd, &mut win_rect) }.is_ok()
+            && unsafe {
+                DwmGetWindowAttribute(
+                    hwnd,
+                    DWMWA_EXTENDED_FRAME_BOUNDS,
+                    (&mut frame_rect as *mut RECT).cast(),
+                    u32::try_from(size_of::<RECT>()).unwrap_or(16),
+                )
+            }
+            .is_ok()
+        {
+            (
+                (frame_rect.left - win_rect.left).clamp(0, 48),
+                (frame_rect.top - win_rect.top).clamp(0, 48),
+                (win_rect.right - frame_rect.right).clamp(0, 48),
+                (win_rect.bottom - frame_rect.bottom).clamp(0, 48),
+            )
+        } else {
+            (0, 0, 0, 0)
+        };
+
+    let left = target_left - pad_left;
+    let top = target_top - pad_top;
+    let width = target_w + pad_left + pad_right;
+    let height = target_h + pad_top + pad_bottom;
+
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            None,
+            left,
+            top,
+            width,
+            height,
+            SWP_NOZORDER | SWP_SHOWWINDOW,
+        )
+    }
+    .is_ok()
+}
+
+pub fn launch_app_and_find(app_query: &str, timeout_ms: u64) -> Option<DesktopWindow> {
+    let trimmed = app_query.trim();
+    if trimmed.is_empty() || is_blocked_app(trimmed) {
+        return None;
+    }
+    let (image_name, launch_target) = match resolve_app_mapping(trimmed) {
+        Some(mapped) => mapped,
+        None => {
+            if is_safe_exe_name(trimmed) {
+                return find_window(trimmed);
+            }
+            return None;
+        }
+    };
+    if let Some(existing) = find_window(image_name) {
+        return Some(existing);
+    }
+    if launch_target.is_empty() {
+        return None;
+    }
+    let target_w: Vec<u16> = launch_target
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let res = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            PCWSTR(target_w.as_ptr()),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+    if (res.0 as isize) <= 32 {
+        return None;
+    }
+    let budget = Duration::from_millis(timeout_ms.clamp(500, 8000));
+    let start = std::time::Instant::now();
+    while start.elapsed() < budget {
+        thread::sleep(Duration::from_millis(250));
+        if let Some(win) = find_window(image_name) {
+            return Some(win);
+        }
+    }
+    None
 }
 
 pub fn drag_screen_points(from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> bool {

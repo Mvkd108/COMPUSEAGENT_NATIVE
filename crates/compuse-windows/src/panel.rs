@@ -36,8 +36,8 @@ use wry::dpi::{PhysicalPosition, PhysicalSize};
 use wry::{Rect, WebView, WebViewBuilder};
 
 const PANEL_HTML: &str = include_str!("panel_ui.html");
-const PANEL_WIDTH: i32 = 468;
-const PANEL_HEIGHT: i32 = 54;
+const PANEL_WIDTH: i32 = 596;
+const PANEL_HEIGHT: i32 = 58;
 
 const WM_PANEL_TOGGLE: u32 = WM_APP + 10;
 const WM_PANEL_SHOW: u32 = WM_APP + 11;
@@ -47,8 +47,8 @@ const WM_PANEL_DRAG: u32 = WM_APP + 16;
 const WM_PANEL_HIDE: u32 = WM_APP + 17;
 const WM_PANEL_RESIZE: u32 = WM_APP + 18;
 
-const COLOR_BG: COLORREF = COLORREF(0x0015_100E);
-const COLOR_WINDOW_BORDER: u32 = 0x0034_2D27;
+const COLOR_BG: COLORREF = COLORREF(0x0011_0B08);
+const COLOR_WINDOW_BORDER: u32 = 0x003E_2E1D;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PanelMode {
@@ -274,9 +274,9 @@ fn handle_ipc_message(raw: &str, hwnd_raw: usize, events: &Sender<PanelEvent>) {
                 .get("width")
                 .and_then(serde_json::Value::as_u64)
                 .unwrap_or(PANEL_WIDTH as u64)
-                .clamp(54, 560) as usize;
+                .clamp(56, 640) as usize;
             if let Some(h) = val.get("height").and_then(serde_json::Value::as_u64) {
-                let clamped_h = (h as usize).clamp(30, 460) as isize;
+                let clamped_h = (h as usize).clamp(32, 480) as isize;
                 unsafe {
                     let _ = PostMessageW(Some(hwnd), WM_PANEL_RESIZE, WPARAM(w), LPARAM(clamped_h));
                 }
@@ -421,7 +421,7 @@ fn run_panel_loop(events: Sender<PanelEvent>, ready: Sender<io::Result<usize>>) 
     let ipc_events = events.clone();
     let webview = match WebViewBuilder::new()
         .with_html(PANEL_HTML)
-        .with_background_color((14, 16, 21, 255))
+        .with_background_color((8, 11, 17, 255))
         .with_bounds(Rect {
             position: PhysicalPosition::new(0, 0).into(),
             size: PhysicalSize::new(width, height).into(),
